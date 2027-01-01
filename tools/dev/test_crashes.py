@@ -115,6 +115,32 @@ class CrashesTest(unittest.TestCase):
         self.assertIn(f"== {own.name}, the compiler itself\n", said)
         self.assertEqual(len(list(self.kept.iterdir())), 5)
 
+    def test_a_report_of_another_form_does_not_hide_the_next(self):
+        path, forms = "/Users/runner/*/rattle", 0
+        for program in ("bash", "rattle"):
+            for change in (
+                {"procPath": None},
+                {"procPath": ["a", "list"]},
+                {"threads": []},
+                {"threads": None},
+                {"threads": [None]},
+                {"threads": [{"frames": None}]},
+                {"usedImages": []},
+                {"usedImages": [None]},
+                {"faultingThread": 7},
+                {"faultingThread": "0"},
+            ):
+                head, _, body = report(path).partition("\n")
+                self.add(f"{program}-2026-12-31-1001{forms:02}.ips", f"{head}\n{json.dumps(json.loads(body) | change)}")
+                forms += 1
+        own = self.add("rattle-2026-12-31-100200.ips", report(path))
+        said = self.said(self.kept)
+        self.assertTrue(said.startswith(f"{forms + 1} reports of crashes in this job\n"), said[:200])
+        # Only the path may be wrong in a report that is still shown whole.
+        self.assertEqual(said.count("has another form, so this is not all of it"), forms - 2 * 2, said)
+        self.assertIn("thread 0, which crashed\n  rattle  +7\n", said.partition(f"== {own.name}, the compiler itself\n")[2])
+        self.assertEqual(len(list(self.kept.iterdir())), forms // 2 + 1)
+
     def test_a_report_that_cannot_be_copied_is_still_read(self):
         self.add("rattle-2026-12-31-100100.ips", report("/Users/runner/*/rattle"))
         with mock.patch.object(crashes.shutil, "copy", side_effect=OSError(28, "No space left on device")):

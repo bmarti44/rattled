@@ -84,19 +84,27 @@ def show_all(name, said):
         show_thread(said, said["threads"][number])
 
 
+def show_by_itself(how, name, said):
+    """A report of another form than usual must not take the next ones with it."""
+    try:
+        how(name, said)
+    except (AttributeError, IndexError, KeyError, TypeError) as error:
+        print(f"{name}: has another form, so this is not all of it: {error!r}")
+
+
 def main(folder=None):
     time.sleep(20)  # macOS writes them a little later
-    found = sorted(reports(folder and Path(folder)), key=lambda it: it[1]["procPath"].startswith(OURS))
+    found = sorted(reports(folder and Path(folder)), key=lambda it: str(it[1]["procPath"]).startswith(OURS))
     print(f"{len(found)} reports of crashes in this job")
     others = []
     for name, said in found:
         if COMPILER.fullmatch(name):
-            show_all(name, said)
+            show_by_itself(show_all, name, said)
         else:
             others.append((name, said))
     for name, said in others[:AT_MOST]:
-        show(name, said)
-    for path, times in Counter(said["procPath"] for _, said in others[AT_MOST:]).items():
+        show_by_itself(show, name, said)
+    for path, times in Counter(str(said["procPath"]) for _, said in others[AT_MOST:]).items():
         print(f"and {times} of {path}")
 
 
