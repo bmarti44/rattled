@@ -497,9 +497,19 @@ measure_small_build() {
 # Use more than 64 MiB so the heap won't keep that read's freed buffer for a later
 # allocation (library/heap/src/alloc/kept.rt). The test looks for a live copy.
 comment_bytes=$((72 << 20))
+
+# At a handover the session holds more and more copies of the edit, until it notices that it is past the limit. Linux can
+# report a peak that is up to 1.5 MiB too low: VmHWM takes in the exact sum of the pages only while it is read, and before that
+# a sum without the last 31 pages of each of 4 processors and each of 3 kinds. So no number of copies may end near the limit.
+# With 72 MiB three copies end at 244 MiB on ARM64 Linux, where the limit is between 240 and 251. In 31 runs the peak was 0.0
+# to 4.0 MiB past it, and once it read 0.2 MiB less. With 96 MiB two copies end at 220 MiB there and three at 316. On x86-64
+# the limit is between 159 and 167, and one copy ends at 113 MiB and two at 209. So each stays at least 20 MiB away from it.
+handover_bytes=$((96 << 20))
+
+# large_comment [BYTES]: a comment of that size.
 large_comment() {
     printf '//'
-    head -c "$comment_bytes" /dev/zero | tr '\0' ' '
+    head -c "${1:-$comment_bytes}" /dev/zero | tr '\0' ' '
     echo
 }
 
@@ -599,7 +609,7 @@ meanwhile() {
     below_limit || fail 'the first build reached the limit before the edit'
     cp with first
     cp low.rt small.rt
-    { echo; large_comment; } >> low.rt
+    { echo; large_comment "$handover_bytes"; } >> low.rt
     release_build on
     until_it has_said 'this session has reached its limit'
     [[ $(answer 0.3) == none ]] || fail 'a handover without a line gave another answer'
