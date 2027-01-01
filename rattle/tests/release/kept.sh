@@ -363,12 +363,17 @@ PATH=${PATH#*:}
 ! is "${STOPS:-}" || exit 2
 END
 chmod +x fails/find
-for it in grep realpath sha256sum; do cp fails/find fails/$it; done
+for it in grep realpath rm sha256sum; do cp fails/find fails/$it; done
 # shellcheck disable=SC2016 # the wrapper expands it
 AFTER='mkdir "$files/run-0"' FAILS='*: find * -name run-*' PATH=$PWD/fails:$PATH \
   unchanged 'antt needed a second attempt, and nothing can tell' yes
 : > "$state/sum"
-FAILS='*.theorem.cache: sha256sum*' PATH=$PWD/fails:$PATH one 'the sum is gone, and none can be made' no
+FAILS='*/.rattle-run.*/*: sha256sum*' PATH=$PWD/fails:$PATH one 'the sum is gone, and none can be made' no
+echo damaged | tee "$state"/files/*.oantt > /dev/null
+# shellcheck disable=SC2016 # the wrapper expands it
+PUT='find "$files" -type f > seen 2> /dev/null || true' FAILS='*: rm -rf -- /*' PATH=$PWD/fails:$PATH \
+  one 'the files are damaged, and nothing can remove the copies' no
+[ ! -s seen ] || { wrong 'the step could read them'; cat seen; }
 echo '== nothing can tell whether a program of one file names others'
 printf 'pub fn one() -> u8 { 1 }\n' > programs/parts.rt
 printf 'mod parts;\nfn main() -> u8 { parts::one() }\n' > programs/several.rt

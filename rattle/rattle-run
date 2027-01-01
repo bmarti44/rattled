@@ -433,10 +433,12 @@ enter() {
   touch . || true
 }
 
-# take_kept FOLDER TO: copies the files that keep_proofs left in the folder. If one isn't as it was, there is no TO.
+# take_kept FOLDER TO: copies the files that keep_proofs left in the folder. They become TO only once each is as it was. What
+# isn't goes at the latest with the folder around TO, and no step knows its name.
 take_kept() (
-  enter "$1" && [ -d state/files ] && cp -R state/files "$2" && sum=$(cd "$2" && sum_of .) && [ "$sum" = "$(< state/sum)" ] ||
-    { rm -rf -- "${2:?}"; false; }
+  new=${2%/*}/.kept
+  enter "$1" && [ -d state/files ] && cp -R state/files "$new" && sum=$(cd "$new" && sum_of .) && [ "$sum" = "$(< state/sum)" ] &&
+    mv -- "$new" "$2" || { rm -rf -- "${new:?}"; false; }
 ) 2> /dev/null
 
 # keep_proofs FOLDER FROM: keeps these in place of those before. If anything goes wrong, the next run only takes longer.
