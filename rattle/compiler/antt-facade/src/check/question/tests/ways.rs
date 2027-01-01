@@ -510,6 +510,34 @@ fn what_a_steps_own_folder_has_is_part_of_its_question() {
     assert_eq!(named(IS_SMALL), ("unknown".to_string(), None));
 }
 
+/// What a check left there names the folder only until somebody changes it.
+#[test]
+fn a_folder_that_changed_after_its_last_check_has_no_name() {
+    let build = with_logic("changed-own-folder");
+    let changes: [(&str, bool, fn(&Path)); 5] = [
+        ("fault", true, |own| fs::write(own.join(FAULT), "").unwrap()),
+        ("without-files", true, |own| fs::write(own.join("no-module-files"), "").unwrap()),
+        ("longer", false, |own| fs::write(own.join("Own.oantt"), "nothing that antt could read").unwrap()),
+        ("fewer", false, |own| fs::remove_file(own.join("Last.oantt")).unwrap()),
+        ("folder", false, |own| fs::create_dir(own.join("empty")).unwrap()),
+    ];
+    for (name, is_refused, change) in changes {
+        let own = build.place(name);
+        let state = || Own::of(&own, &Leaves::Interface(String::new())).unwrap().to_string();
+        let asked = || {
+            let mut project = build.over("checked", IS_SMALL);
+            add_library(&mut project, "Last", IS_SMALL, 3);
+            unmarked(project, &own, 2, false).unwrap().is_accepted()
+        };
+        assert!(asked() && state().starts_with("after "), "{name}");
+        change(&own);
+        assert_eq!(state(), "unknown", "{name}");
+        assert_eq!(asked(), !is_refused, "{name}");
+        // Nor does that check give it one.
+        assert_eq!(state(), "unknown", "{name}");
+    }
+}
+
 /// The host says in the folder of a logic what it began. In that of any other check this is a stray file like all others. Such a
 /// check can leave other files then, and one that is to leave no files of modules refuses anything but an empty folder.
 #[test]

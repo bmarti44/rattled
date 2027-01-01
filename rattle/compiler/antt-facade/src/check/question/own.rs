@@ -11,6 +11,7 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::PoisonError;
+use std::time::SystemTime;
 
 use antt_text::hash::Digest;
 
@@ -41,13 +42,23 @@ impl fmt::Display for Own {
     }
 }
 
-/// By folder, the questions of which this process has left something there. Each began with what the one before had left, and
-/// the first with nothing.
-static LEFT: Mutex<BTreeMap<PathBuf, Vec<Digest>>> = Mutex::new(BTreeMap::new());
+/// What this process has left in a folder.
+struct Left {
+    /// By these questions. Each began with what the one before had left, and the first with nothing.
+    names: Vec<Digest>,
+    /// All that was there after the last.
+    below: Below,
+}
+
+static LEFT: Mutex<BTreeMap<PathBuf, Left>> = Mutex::new(BTreeMap::new());
+
+/// Each file and folder below another, by its place there. A file has its length, and when it was last changed.
+type Below = BTreeMap<PathBuf, Option<(u64, SystemTime)>>;
 
 impl Own {
     pub(super) fn of(folder: &Path, leaves: &Leaves) -> io::Result<Own> {
-        let mut found = files_below(folder)?;
+        let below = below(folder)?;
+        let mut found = files_in(&below);
         let is_of_logic = matches!(leaves, Leaves::Cache);
         if is_of_logic {
             found.remove(Path::new(HOSTS));
@@ -56,11 +67,11 @@ impl Own {
         if found.is_empty() {
             left.remove(folder);
             // Whether any other check is accepted, and what it leaves, can hang on whether its folder has anything at all.
-            let has_any = folder.read_dir().is_ok_and(|mut it| it.next().is_some());
-            return Ok(if has_any && !is_of_logic { Own::Unknown } else { Own::Nothing });
+            return Ok(if below.is_empty() || is_of_logic { Own::Nothing } else { Own::Unknown });
         }
-        if let Some(names) = left.get(folder) {
-            return Ok(Own::After(names.clone()));
+        // Somebody may have changed it since. A check refuses a folder in which a mark says that antt had a fault.
+        if let Some(it) = left.get(folder).filter(|it| it.below == below) {
+            return Ok(Own::After(it.names.clone()));
         }
         found.remove(Path::new(LIST));
         let listed = Folder::open(folder).ok().filter(|it| it.has_just(&found));
@@ -76,20 +87,29 @@ impl Own {
             Own::After(names) => Some(names),
             Own::Listed(_) | Own::Unknown => None,
         };
-        match earlier.zip(question) {
-            Some((mut names, name)) => {
+        match earlier.zip(question).zip(below(folder).ok()) {
+            Some(((mut names, name), below)) => {
                 names.push(name);
-                left.insert(folder.to_path_buf(), names);
+                left.insert(folder.to_path_buf(), Left { names, below });
             }
             None => _ = left.remove(folder),
         }
     }
 }
 
-/// Their places in the folder. One that isn't there has none. It fails if something there is neither a file nor a folder, since
-/// opening that could do anything.
+/// Their places in the folder.
 pub(super) fn files_below(folder: &Path) -> io::Result<BTreeSet<PathBuf>> {
-    let (mut found, mut open) = (BTreeSet::new(), vec![PathBuf::new()]);
+    below(folder).map(|it| files_in(&it))
+}
+
+fn files_in(below: &Below) -> BTreeSet<PathBuf> {
+    below.iter().filter(|it| it.1.is_some()).map(|it| it.0.clone()).collect()
+}
+
+/// A folder that isn't there has nothing. It fails if something there is neither a file nor a folder, since opening that could do
+/// anything.
+fn below(folder: &Path) -> io::Result<Below> {
+    let (mut found, mut open) = (Below::new(), vec![PathBuf::new()]);
     while let Some(below) = open.pop() {
         let entries = match folder.join(&below).read_dir() {
             Err(error) if error.kind() == io::ErrorKind::NotFound && below.as_os_str().is_empty() => break,
@@ -99,13 +119,16 @@ pub(super) fn files_below(folder: &Path) -> io::Result<BTreeSet<PathBuf>> {
             let entry = entry?;
             let place = below.join(entry.file_name());
             if entry.file_type()?.is_dir() {
-                open.push(place);
-            } else if std::fs::metadata(entry.path())?.is_file() {
-                found.insert(place);
-            } else {
+                open.push(place.clone());
+                found.insert(place, None);
+                continue;
+            }
+            let its = std::fs::metadata(entry.path())?;
+            if !its.is_file() {
                 let what = format!("{} is no file", entry.path().display());
                 return Err(io::Error::new(io::ErrorKind::InvalidInput, what));
             }
+            found.insert(place, Some((its.len(), its.modified()?)));
         }
     }
     Ok(found)
