@@ -58,6 +58,8 @@ class Receipts(Case):
         self.assertEqual(self.receipt(it, "began").read_text(), f"{BIN}\n{STEP}\n{KEY}\n-\n-  {STEP}\n-  library/core/core.rti\n")
         self.assertEqual(receipts.read(self.rattle), ([it], []))
         self.assertEqual((it.archive, it.outputs), (sha(b"packed"), {path: sha(data) for path, data in files.items()}))
+        taken = leave(self.rattle, "taken", STEP, KEY, b"packed", files=files)
+        self.assertEqual(self.receipt(taken, "taken").read_text(), self.receipt(it, "made").read_text())
 
     def test_what_is_no_receipt(self):
         """Each of these could hide that two files differ, or that a step didn't end."""
@@ -92,7 +94,7 @@ class Receipts(Case):
             (folder / name).write_text(good)
             self.assertIn(f"unreadable receipt {name}", receipts.read(self.rattle)[1][0])
             (folder / name).unlink()
-        (folder / "another1.taken").write_text(good)  # which says what its outputs were
+        (folder / "another1.taken").write_text(good.replace(f"{sha(b'proof')}  ", "-  "))  # nobody could compare its output
         self.assertEqual(len(receipts.read(self.rattle)[1]), 1)
         (folder / "another1.taken").unlink()
         (folder / "another1.made").symlink_to(self.receipt(it, "made").name)
@@ -335,9 +337,12 @@ class Compare(Case):
                     self.say(2, row(second, which, KEY, b"other"), shared=shared, whole=False, errors=["a test failed"])
                     self.differ(words)
                     self.differ(words, by_path=False)
-            # Another key is another question, whoever else has it.
-            self.say(2, row("taken", which, OTHER, b"other"))
+            # Another key is another question, whoever else has it. But these jobs ask the same at one path.
+            self.say(2, row("taken", which, OTHER, b"other", files={which: b"proof"}))
             self.assertEqual(self.compare()[1], [])
+            self.say(2, row("taken", which, OTHER, b"other"), shared=False)
+            self.assertEqual(self.compare(by_path=False)[1], [])
+            self.differ(f"part 2 took {BIN}/{which} from an earlier run, but part 1 took another file from an earlier run")
 
     def test_different_files_at_one_path(self):
         """Most steps have no key. These jobs have the same commit, compiler and options."""
@@ -347,6 +352,36 @@ class Compare(Case):
         self.assertEqual(self.compare(by_path=False)[1], [], "the two ARM64 jobs of a system differ in an option")
         self.say(3, other._replace(configuration="bazel-out/k8-fastbuild/bin"), small=False)
         self.assertEqual(self.compare()[1], [])
+
+    def test_what_was_taken_is_compared_at_its_path(self):
+        """With one that was made without a key, with one of another key, or with one of its own archive, which was damaged as it
+        was unpacked. A take never counts for a second maker."""
+        good, other = {STEP: b"proof"}, {STEP: b"other"}
+        self.say(2, small=False)
+        for who, first, second in (
+            ("made", row("made", STEP), row("taken", STEP, KEY, b"packed", files=other)),
+            ("took", row("taken", STEP, OTHER, b"another", files=good), row("taken", STEP, KEY, b"packed", files=other)),
+            ("made", row("made", STEP, KEY, b"packed", files=good), row("taken", STEP, KEY, b"packed", files=other)),
+        ):
+            with self.subTest(first=first, second=second):
+                self.say(1, first)
+                self.say(3, second)
+                self.differ(f"part 3 took {BIN}/{STEP}, but part 1 {who} another file")
+                self.say(3, second._replace(outputs=first.outputs))
+                self.assertEqual(self.compare()[0], {self.small.place()})
+
+    def test_jobs_that_differ_in_an_option_are_compared_by_path_each_alone(self):
+        """The two ARM64 jobs of a system. One of them still has one question at each path."""
+        made = row("made", STEP)
+        self.say(3, made, row("made", STEP, data=b"other"))
+        self.differ(f"part 3 made {BIN}/{STEP}, but part 3 made another file", by_path=False)
+        self.say(3, made, row("taken", STEP, OTHER, b"other"), shared=False)
+        self.differ(f"part 3 took {BIN}/{STEP} from an earlier run, but part 3 made another file", by_path=False)
+        self.say(3, made, row("began", STEP, OTHER), whole=False)
+        self.differ(f"part 3 began {BIN}/{STEP} and didn't end it, but part 3 made it", by_path=False)
+        self.say(3, made)
+        self.say(1, row("began", STEP), whole=False)
+        self.assertEqual(self.compare(by_path=False), (set(), ["steps-1.json: part 1 has no whole report"]))
 
     def test_one_job_that_made_two_different_files(self):
         """Should a step have run twice, or in two configurations, its second file must not take the place of the first."""
@@ -449,7 +484,7 @@ class Compare(Case):
             good._replace(outputs={"/" + STEP: KEY}),
             good._replace(outputs={TYPING: KEY}),
             good._replace(early=1),
-            good._replace(what="taken"),
+            good._replace(what="taken", outputs={STEP: ""}),
             good._replace(what="began"),
         ]
         for it in wrong:
