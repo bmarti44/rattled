@@ -1,7 +1,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: the tests `authors_files`, `clauses`, `library_held`, `lookalikes`, `records`, `refused_records`,
-# `statements_anew` and `unmet`, and what `refusals` reads. The latter now runs in three parts.
+# `statements_anew`, `threads` and `unmet`, and what `refusals` reads. The latter now runs in three parts.
 # The logic comes as the build checked it. Only advice_test makes core's contracts for itself.
 
 load("//bazel:logic.bzl", "logic_test")
@@ -60,6 +60,7 @@ _CORE = ["//tests/made:core"]
         ("statements_anew", "large", _CORE + ["session.sh"]),
         ("slices", "medium", []),
         ("swapped", "medium", []),
+        ("threads", "medium", []),
         ("unmet", "medium", _CORE),
         ("unstated", "medium", []),
     ]
