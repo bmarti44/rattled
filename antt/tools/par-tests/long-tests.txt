@@ -10,7 +10,11 @@
 403 1 whole_trees
 
 [antt:incremental_oracle]
-3840 4 incremental_oracle_every_edit_of_the_fixture
+# Estimated from run 53146121848: a quarter of the workers and of 3741 processor seconds each.
+935 4 incremental_oracle_every_edit_of_the_fixture_1
+935 4 incremental_oracle_every_edit_of_the_fixture_2
+935 4 incremental_oracle_every_edit_of_the_fixture_3
+935 4 incremental_oracle_every_edit_of_the_fixture_4
 1169 4 incremental_oracle_edits_behind_a_broken_proof
 1051 4 incremental_oracle_lib
 107 4 incremental_oracle_every_edit_of_the_axioms_fixture

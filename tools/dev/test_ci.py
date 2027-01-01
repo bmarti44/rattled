@@ -2852,6 +2852,8 @@ esac
     def test_the_last_job_adds_up_what_the_machines_of_antts_gate_ran(self):
         folder = CI.parents[1] / ".github/workflows"
         gate, text = ((folder / name).read_text(encoding="utf-8") for name in ("antt.yml", "tests.yml"))
+        # The four fixture tests split 16 workers. Overriding that count changes the owner of an edit.
+        self.assertEqual([line for line in gate.splitlines() if "ANTT_ORACLE_THREADS" in line.partition("#")[0]], [])
         # On GitHub's machines each of the three keeps its account, and a large machine keeps the one of all.
         self.assertEqual(re.findall(r"\n          name: (antt-gate-.*)", gate), ["antt-gate-all", "antt-gate-${{ matrix.part }}"])
         self.assertEqual(gate.count("~/.cache/antt-devloop/*/account.json\n"), 2)
