@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: it works on every target with 64 bits.
+// The caller's workers can compute the independent function bounds.
 
 //! Proves that each statement is what its item's description means. antt checks the proofs, so this isn't
 //! trusted.
@@ -17,6 +18,7 @@ use antt::Term;
 use base::ItemId;
 use descriptions::{Choices, Kind};
 pub use futures::{members_of, pick};
+use pool::Pool;
 use statements::{Error, Summaries, if_stated};
 use std::collections::{BTreeMap, BTreeSet};
 use types::{ItemRef, KindRef, OwnerRef};
@@ -26,6 +28,7 @@ use types::{ItemRef, KindRef, OwnerRef};
 pub fn choices_for(
     items: &[ItemRef<'_>],
     summaries: &Summaries,
+    pool: &Pool,
 ) -> (Choices, Vec<(ItemId, Error)>) {
     let mut choices = Choices {
         late_lifetimes: BTreeMap::new(),
@@ -54,9 +57,17 @@ pub fn choices_for(
         }
     }
 
+    // Only these names depend on scopes we can build independently. Apply the choices and
+    // report faults in item order, including when several impls name the same trait.
+    let bounds = pool.map(
+        items,
+        |item|
+            panics_only_if { ⊥ }
+        { functions::bounds(*item, summaries) },
+    );
     let mut faults = Vec::new();
-    for &item in items {
-        if let Err(fault) = add_choices(&mut choices, item, &described, summaries) {
+    for (&item, names) in items.iter().zip(bounds) {
+        if let Err(fault) = add_choices(&mut choices, item, &described, summaries, names) {
             faults.push((item.id(), fault));
         }
     }
@@ -68,6 +79,7 @@ fn add_choices(
     item: ItemRef<'_>,
     described: &[ItemId],
     summaries: &Summaries,
+    names: functions::Bounds,
 ) -> Result<(), Error> {
     let id = item.id();
     match &item.kind() {
@@ -102,14 +114,12 @@ fn add_choices(
             choices
                 .late_lifetimes
                 .insert(id, statements::late_lifetimes(item));
-            choices.dangling_lifetimes.insert(
-                id,
-                if_stated(functions::dangling_lifetimes(item, summaries))?.unwrap_or(Vec::new()),
-            );
-            choices.idle_bounds.insert(
-                id,
-                if_stated(functions::idle_bounds(item))?.unwrap_or(Vec::new()),
-            );
+            choices
+                .dangling_lifetimes
+                .insert(id, if_stated(names.dangling)?.unwrap_or(Vec::new()));
+            choices
+                .idle_bounds
+                .insert(id, if_stated(names.idle)?.unwrap_or(Vec::new()));
             let summary = summaries.required(id)?;
             if statements::allowance_of(summary).restricts() {
                 let text = statements::allowance_text(summary);

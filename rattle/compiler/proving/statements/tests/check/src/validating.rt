@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project to use the same pool for validation as the compiler.
 
 //! A crate's descriptions, and the checks of its statements against them.
 
@@ -128,7 +129,7 @@ pub fn modules<'a>(
             own.push(closed.expect(it.id));
         }
     }
-    let (choices, faults) = validation::choices_for(&own, summaries);
+    let (choices, faults) = validation::choices_for(&own, summaries, pool);
     for (_, fault) in &faults {
         errors.push(String::from(fault.message()));
     }

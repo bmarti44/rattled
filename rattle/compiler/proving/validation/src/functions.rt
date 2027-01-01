@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project to compute the two lists of names together.
 
 //! A function's contract is its description's at the same generics, which only have to be repacked.
 
@@ -22,8 +23,34 @@ pub fn is_its_contract(item: ItemRef<'_>, summaries: &Summaries) -> Result<Term,
     )
 }
 
+/// Keep the two outcomes separate. A fault in the second still leaves the first list in the choices.
+#[derive(Drop)]
+pub struct Bounds {
+    pub dangling: Result<Vec<String>, Error>,
+    pub idle: Result<Vec<String>, Error>,
+}
+
+pub fn bounds(item: ItemRef<'_>, summaries: &Summaries) -> Bounds {
+    let mut names = Bounds {
+        dangling: Ok(Vec::new()),
+        idle: Ok(Vec::new()),
+    };
+    if matches!(item.kind(), KindRef::Function(_)) {
+        names.dangling = dangling_lifetimes(item, summaries);
+        // Success already checked this item's scope. On failure follow the same path as if_stated.
+        let need_idle = match &names.dangling {
+            Ok(_) => statements::may_have_idle_bounds(item),
+            Err(error) => !error.is_final(),
+        };
+        if need_idle {
+            names.idle = idle_bounds(item);
+        }
+    }
+    names
+}
+
 /// The lifetimes and the types that its contract doesn't assume to last through a call.
-pub fn dangling_lifetimes(item: ItemRef<'_>, summaries: &Summaries) -> Result<Vec<String>, Error> {
+fn dangling_lifetimes(item: ItemRef<'_>, summaries: &Summaries) -> Result<Vec<String>, Error> {
     let mut terms = Terms::new(item)?;
     terms.unused_bounds = summaries.unused_bounds(item.id());
     let constraints = statements::constraints_of(&mut terms)?;
@@ -47,7 +74,7 @@ pub fn dangling_lifetimes(item: ItemRef<'_>, summaries: &Summaries) -> Result<Ve
 }
 
 /// The bounds whose methods its contract doesn't assume.
-pub fn idle_bounds(item: ItemRef<'_>) -> Result<Vec<String>, Error> {
+fn idle_bounds(item: ItemRef<'_>) -> Result<Vec<String>, Error> {
     let (mut terms, mut names) = (Terms::new(item)?, Vec::new());
     for (_, witness) in &statements::idle_bounds(&mut terms)? {
         names.push(terms.bound_name(witness)?);
