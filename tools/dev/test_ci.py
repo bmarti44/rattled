@@ -570,8 +570,8 @@ class Scripts(unittest.TestCase):
     def test_the_full_run_builds_with_the_limit(self):
         """A server that starts in a step without it would have to end later, and what it has loaded would be lost."""
         text = (CI.parents[1] / ".github/workflows/tests.yml").read_text(encoding="utf-8").replace("\\\n", "")
-        # They ask Bazel for steps.
-        scripts = r"tests\.py|twins\.py all|(arm64_)?shares\.py (prove|ahead)|target_proofs\.py compare x86_64"
+        # They ask Bazel for steps, and `counted` only reads files.
+        scripts = r"tests\.py(?! counted)|twins\.py all|(arm64_)?shares\.py (prove|ahead)|target_proofs\.py compare x86_64"
         scripts += r"|kept_antt\.py (make|take|compare)"  # even if `take` builds nothing, it starts a server to ask for its folder
         asks = rf'bazelisk (build|test)|"\$\{{build\[@\]\}}"|tools/ci/({scripts})'
         builds = [line.strip() for line in text.splitlines() if re.search(asks, line)]
@@ -583,7 +583,7 @@ class Scripts(unittest.TestCase):
                 "build=(env -C rattle bazelisk build --noshow_progress --norun_validations --define=target=aarch64-macos)",
             ],
         )
-        self.assertEqual(len(builds), 22)
+        self.assertEqual(len(builds), 23)
 
     def test_what_the_jobs_with_proofs_measure_is_kept(self):
         """Else the report of what cost the most leaves it out without a word. A step that fails keeps it too.
@@ -592,7 +592,7 @@ class Scripts(unittest.TestCase):
         """
         text = (CI.parents[1] / ".github/workflows/tests.yml").read_text(encoding="utf-8")
         text = re.sub(r"\$\{\{ matrix\.part \}\}", "$PART", text)
-        for job, count in (("trial", 3), ("compile-antt", 1), ("test", 6), ("macos-std", 3), ("arm64", 4), ("all-tests", 2)):
+        for job, count in (("trial", 3), ("compile-antt", 1), ("test", 6), ("macos-std", 4), ("arm64", 4), ("all-tests", 2)):
             [steps] = re.findall(rf"(?ms)^  {job}:\n(.*?)(?=^  \S|\Z)", text)
             steps = steps.split("\n      - ")
             measured = r'[ (]tools/ci/measure\.py "?([\w$-]+)'  # not ../tools, which would leave it in rattle/
