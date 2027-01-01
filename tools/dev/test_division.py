@@ -92,6 +92,31 @@ class Saved(unittest.TestCase):
         self.assertIn('pace.py "$PARTS" publish', text.split("\n  macos-std:\n")[1])
         self.assertIn("REQUIRE_DIVISION: ${{ needs.compiler.outputs.sharing }}", text)
 
+    def test_restarting_the_compiler_restores_the_layout_without_restoring_proofs(self):
+        with mock.patch.dict(os.environ, GITHUB_RUN_ATTEMPT="2", GITHUB_OUTPUT="out"):
+            pace.main("3", "restore")
+            self.assertEqual(Path("out").read_text(), "times=0 81 127\n")
+            self.api.return_value = []
+            with self.assertRaises(ValueError):
+                pace.main("3", "restore")
+        workflow = (ROOT / ".github/workflows/tests.yml").read_text()
+        self.assertEqual(workflow.count("RESTORED_DIVISION: ${{ needs.compiler.outputs.restored }}"), 2)
+        self.assertIn("restored: ${{ steps.restore.outputs.times }}", workflow)
+        self.assertIn("SHARING: ${{ needs.compiler.outputs.sharing }}", workflow)
+
+    def test_an_initially_fixed_division_has_a_positive_record(self):
+        pace.main("3", "fixed")
+        data = io.BytesIO()
+        with zipfile.ZipFile(data, "w") as archive:
+            archive.write(pace.FILE)
+        self.zip.return_value = data.getvalue()
+        self.item.update(size_in_bytes=len(data.getvalue()), digest="sha256:" + hashlib.sha256(data.getvalue()).hexdigest())
+        with mock.patch.dict(os.environ, GITHUB_RUN_ATTEMPT="2", GITHUB_OUTPUT="out"):
+            pace.main("3", "restore")
+            self.assertFalse(Path("out").exists())
+            with self.assertRaises(ValueError):
+                pace.main("3", "use")
+
 
 class Count(unittest.TestCase):
     def test_coverage_against_an_independent_query(self):

@@ -218,6 +218,7 @@ jobs:
       sharing: ${{ steps.sharing.outputs.sharing }}
       layers: ${{ steps.earlier.outputs.layers || steps.published.outputs.artifact-id }}
       fresh: ${{ steps.layers.outputs.fresh }}
+      restored: ${{ steps.restore.outputs.times }}
       attempt: ${{ steps.build.outputs.attempt }} # of this job. If only others are started again, it stays as it is
     steps:
       - name: Get the commit
@@ -275,6 +276,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: tools/ci/proof-lookup 3m python3 tools/ci/shares.py allowed || test "$?" = 124
+
+      - name: Restore the first division if the compiler itself was started again
+        id: restore
+        if: ${{ !inputs.machine && github.run_attempt != 1 && github.ref_type == 'branch' && github.ref_name != 'main' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: timeout 30s python3 tools/ci/pace.py 17 restore
 
       - name: Look for library proofs from a full run of a commit in main
         id: shared
@@ -487,6 +495,7 @@ jobs:
       SHARING: ${{ needs.compiler.outputs.sharing }}
       HANDING: ${{ needs.compiler.outputs.sharing && github.run_attempt == 1 && 'yes' || '' }}
       REQUIRE_DIVISION: ${{ needs.compiler.outputs.sharing }}
+      RESTORED_DIVISION: ${{ needs.compiler.outputs.restored }}
     steps:
       - name: Get the commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -901,8 +910,15 @@ jobs:
           PARTS: ${{ inputs.machine && 1 || 17 }}
         run: timeout 15s python3 tools/ci/pace.py "$PARTS" publish
 
+      - name: Record a fixed division too so a missing artifact can never mean fixed
+        id: fixed
+        if: >-
+          ${{ !inputs.machine && github.run_attempt == 1 && github.ref_type == 'branch' && github.ref_name != 'main'
+              && !needs.compiler.outputs.sharing }}
+        run: python3 tools/ci/pace.py 17 fixed
+
       - name: Keep the division for all parts and retries
-        if: ${{ needs.compiler.outputs.sharing && github.run_attempt == 1 }}
+        if: ${{ (needs.compiler.outputs.sharing || steps.fixed.outcome == 'success') && github.run_attempt == 1 }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: test-division
@@ -924,6 +940,7 @@ jobs:
       # has made. Bazel's server has its limit by now.
       - name: List what each test job has to run
         env:
+          RESTORED_DIVISION: ${{ needs.compiler.outputs.restored }}
           PARTS: ${{ inputs.machine && 1 || 17 }}
           CHECKED: ${{ needs.compiler.outputs.sharing && 'run' }}
         run: tools/ci/measure.py list tools/ci/tests.py list "$PARTS" ${CHECKED:+"--define=checked=$CHECKED"}

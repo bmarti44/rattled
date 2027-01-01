@@ -187,6 +187,9 @@ def groups(labels, needed, parts, sharing):
     """
     if parts == 1:
         return [sorted(labels)]
+    # Rerunning the compiler turns off proof sharing. Use the first attempt's layout even then.
+    if os.environ.get("RESTORED_DIVISION"):
+        sharing = True
     fixed = [*needed.values(), set(), {COMMAND}, {FIRST_PROGRAM}, {OTHER_MODULE, NAMES}, {PROGRAMS}, set(), set()]
     fixed.append({label for label in labels if label.split(":")[0] == LONELY})  # LONELY_PART
     if parts <= len(fixed):

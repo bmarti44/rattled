@@ -128,6 +128,13 @@ class Division(unittest.TestCase):
         self.assertIn("//compiler/extra:a", new[0])
         self.assertIn("//tools/extra:b", new[0])
 
+    def test_every_folder_stays_put_on_a_full_restart_even_when_nobody_takes_a_proof(self):
+        chosen = self.divide(self.speeds)
+        self.assertNotEqual(chosen, self.divide("", sharing=False))
+        with mock.patch.dict(os.environ, RESTORED_DIVISION=self.speeds):
+            self.assertEqual(chosen, self.divide("", sharing=False))
+            self.assertEqual(chosen, self.divide(" ".join(["81"] * 17), sharing=False))
+
     def test_the_query_for_shared_proofs_and_the_independent_list_agree_on_every_part(self):
         chosen = self.divide(self.speeds)
         rules = dict.fromkeys(sorted(self.labels))

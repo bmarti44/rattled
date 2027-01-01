@@ -66,6 +66,8 @@ def decode(text, parts):
 
 
 def times(parts):
+    if restored := os.environ.get("RESTORED_DIVISION"):
+        return decode(restored, parts)
     try:
         return decode(os.environ.get("PART_TIMES", ""), parts)
     except ValueError:
@@ -75,10 +77,10 @@ def times(parts):
         return {}
 
 
-def saved(run, parts):
+def saved(run, parts, *, allow_fixed=False):
     items = earlier.listing(f"runs/{run}/artifacts?name={PLAN}&per_page=100", "artifacts")
     if len(items) != 1:
-        raise ValueError("need exactly one division from attempt one. If lost, rerun all jobs")
+        raise ValueError("need exactly one division from attempt one. If lost, start a new run")
     item = items[0]
     if item["name"] != PLAN or item["expired"] or item["workflow_run"]["id"] != run or not 0 < item["size_in_bytes"] <= 8192:
         raise ValueError("unexpected test division artifact")
@@ -87,7 +89,15 @@ def saved(run, parts):
         decision = json.loads(Path(folder, FILE).read_text(encoding="utf-8"))
     if decision["run"] != run or decision["attempt"] != 1 or decision["commit"] != os.environ["GITHUB_SHA"]:
         raise ValueError("test division belongs to another run, attempt or commit")
+    if allow_fixed and decision["times"] == "fixed":
+        return None
     return decode(decision["times"], parts)
+
+
+def store(run, values):
+    decision = {"run": run, "commit": os.environ["GITHUB_SHA"], "attempt": 1, "times": values}
+    with open(FILE, "x", encoding="utf-8") as file:
+        json.dump(decision, file)
 
 
 def main(arg, role="inspect"):
@@ -96,18 +106,27 @@ def main(arg, role="inspect"):
         return
     run = int(os.environ["GITHUB_RUN_ID"])
     parts = int(arg)
+    if role == "fixed" and os.environ["GITHUB_RUN_ATTEMPT"] == "1":
+        return store(run, "fixed")
     publish = role == "publish" and os.environ["GITHUB_RUN_ATTEMPT"] == "1"
     if publish or role == "inspect":
         readings = roster(earlier.listing(f"runs/{run}/attempts/1/jobs?per_page=100", "jobs"), parts)
     elif role in ("publish", "use"):
         readings = saved(run, parts)
+    elif role == "restore" and os.environ["GITHUB_RUN_ATTEMPT"] != "1":
+        # The compiler ran again. Nobody takes a proof, but a previously assigned folder stays put.
+        readings = saved(run, parts, allow_fixed=True)
+        if readings is None:
+            return
     else:
         raise ValueError(f"unknown role {role}")
     values = " ".join(str(readings.get(p, 0)) for p in range(1, parts + 1))
     if publish:
-        decision = {"run": run, "commit": os.environ["GITHUB_SHA"], "attempt": 1, "times": values}
-        with open(FILE, "x", encoding="utf-8") as file:
-            json.dump(decision, file)
+        store(run, values)
+    if role == "restore":
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as file:
+            print(f"times={values}", file=file)
+        return
     print("First attempt, time per part relative to 100 (0 keeps its folders):", values)
     with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as file:
         print(f"PART_TIMES={values}", file=file)
