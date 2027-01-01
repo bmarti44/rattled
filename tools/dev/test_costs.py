@@ -178,6 +178,18 @@ class ReportTest(unittest.TestCase):
             self.assertEqual([it for it in kept["problems"] if "times-rest" in it] != [], counts, "nor does the rest of it count")
             self.assertEqual(self.report()[0]["seconds"], 60, "without GitHub's word on its time nobody can say")
 
+    def test_what_was_kept_before_a_job_that_still_goes_is_left_out(self):
+        """A report can be made by hand while a job that was started again runs. It began in the 960th second."""
+        at = {"steps": [], "started_at": "1970-01-01T00:16:00Z"}
+        ended = {"name": "model", "conclusion": "success", **at, "completed_at": "1970-01-01T00:20:00Z"}
+        goes = {"name": "test (2)", "conclusion": None, "completed_at": None, **at}
+        said = "part-2 isn't counted: it is from another time than its job, so an earlier attempt kept it"
+        for began, counts in ((600, False), (954, False), (956, True), (5000, True)):
+            self.keep("part-2/costs-x.json.gz", book(began=began, programs={"x": [1, 30]}))
+            kept, _ = self.report([ended, goes])
+            self.assertEqual((kept["seconds"], kept["problems"]), (30, []) if counts else (0, [said]), began)
+            self.assertEqual([row["minutes"] for row in kept["jobs"]], [4, None] if counts else [4])
+
     def test_what_a_skipped_job_kept_before_is_left_out(self):
         """If a matrix or a called workflow is skipped as a whole, GitHub lists it under one name."""
         at = {"steps": [], "started_at": "1970-01-01T00:16:00Z", "completed_at": "1970-01-01T00:20:00Z"}
