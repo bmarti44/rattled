@@ -20,7 +20,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from unittest import mock
 
-from receipts_for_tests import forget, leave, sha
+from receipts_for_tests import forget, leave, row, say, sha
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/ci"))
@@ -60,20 +60,16 @@ class Case(unittest.TestCase):
             self.enterContext(patch)
 
     def record(self, step=STEP, key=KEY, data=b"proof", taken=False, configuration="k8-opt"):
-        """A step that this job made or took, with its receipt. Returns the receipt's number."""
-        folder = self.rattle / "bazel-out" / configuration / "bin" / f"{step}.record"
-        folder.mkdir(parents=True)
-        (folder / f"{key}.{'taken' if taken else 'tar'}").write_bytes(b"" if taken else data)
-        if taken and data is not None:
+        """A step that this job made, or took from what arrived."""
+        if taken:
             entry = self.rattle / shares.TAKEN / step / f"{key}.tar"
             entry.parent.mkdir(parents=True, exist_ok=True)
             entry.write_bytes(data)
         return leave(self.rattle, "taken" if taken else "made", step, key, data, configuration=configuration)
 
     def begin(self, step=STEP, key=KEY):
-        """A step that didn't end. Bazel makes the folder for its record before the step runs, and leaves it there if that fails."""
-        (self.rattle / "bazel-out/k8-opt/bin" / f"{step}.record").mkdir(parents=True, exist_ok=True)
-        leave(self.rattle, "began", step, key)
+        """A step that didn't end."""
+        return leave(self.rattle, "began", step, key)
 
 
 class Plan(unittest.TestCase):
@@ -170,10 +166,11 @@ class Prove(Case):
         self.assertIn("This job will be red", self.said.getvalue())
 
     def test_it_notes_what_was_made_before_any_test_ran(self):
-        made = [self.record(), self.record(OTHER_STEP, configuration="k8-fastbuild")]
+        """All that each receipt says, so that no later one can take its place."""
+        made = [[*self.record(OTHER_STEP, configuration="k8-fastbuild")], [*self.record()]]
         self.begin("library/std/std.theorem")
         self.record("library/heap/heap.theorem", taken=True)
-        self.assertEqual(self.prove(0)["early"], made)
+        self.assertCountEqual(self.prove(0)["early"], made)
 
     def test_its_steps_have_the_keys_of_the_tests_steps(self):
         """Both commands of a part ask for the times, or a part would prove its share again."""
@@ -202,7 +199,7 @@ class Prove(Case):
             self.assertFalse([word for word in command if word.startswith("--output_groups")])
             share = json.loads(Path(f"share-{part}.json").read_text())
             self.assertEqual(share, {"labels": [], "status": status, "early": []})
-            self.assertEqual(bool(shares.lacking(share, {}, {}, {})), bool(status))
+            self.assertEqual(bool(shares.lacking(share, [])), bool(status))
         text = (ROOT / "rattle" / shares.tests.LONELY.removeprefix("//") / "BUILD.bazel").read_text(encoding="utf-8")
         for name in ('"large_code"', '("_optimized", True)'):
             self.assertIn(name, text)
@@ -247,7 +244,7 @@ class Give(Case):
         self.assertEqual(ran.call_args.args[0][-2:], ["--output_groups=crate_theorem", core])
         self.assertEqual([*json.loads((self.rattle / shares.GIVEN / "given.json").read_text())], [OTHER_STEP])
         share = json.loads(Path(f"share-{part}.json").read_text())
-        self.assertEqual(shares.lacking(share, {}, {}, {}), ["it didn't make library/core/core.theorem of its share"])
+        self.assertEqual(shares.lacking(share, []), ["it didn't make library/core/core.theorem of its share"])
         self.assertEqual(collect.call_args.args[:2], ({core}, {core: {*shares.ALONE}}))  # whom the others ask for it
 
     def test_a_step_that_did_not_end_keeps_no_other_back(self):
@@ -615,187 +612,127 @@ class Report(Case):
 
     def record(self, *args, late=False, **settings):
         """Before any test ran, unless it is late."""
-        number, share = super().record(*args, **settings), json.loads(Path("share-3.json").read_text())
-        self.share(share["labels"], share["status"], [*share["early"], *([] if late else [number])])
-        return number
+        it, share = super().record(*args, **settings), json.loads(Path("share-3.json").read_text())
+        self.share(share["labels"], share["status"], [*share["early"], *([] if late else [it])])
+        return it
 
     def report(self, tested="success", fault=None):
+        """What it says of its steps, by name, and the whole report."""
         if fault:
-            with self.assertRaisesRegex(ValueError, fault):
+            with self.assertRaisesRegex(ValueError, f"^part 3: .*{fault}"):
                 shares.report("3", tested)
         else:
             shares.report("3", tested)
-        return json.loads(Path("steps-3.json").read_text())
+        data = json.loads(Path("steps-3.json").read_text())
+        self.assertEqual(data["whole"], tested == "success" and not fault)
+        reports, _ = receipts.reports(".", "steps")
+        return {it.step: it for it in reports[3]["steps"]}, data
 
     def test_a_step_has_the_hash_of_the_file_that_was_used(self):
         self.record()
-        self.record("library/core/core.contracts", OTHER, b"taken", taken=True)
-        data = self.report()
-        self.assertEqual(data["made"], {STEP: {KEY: sha(b"proof")}})
-        self.assertEqual(data["taken"], {"library/core/core.contracts": {OTHER: sha(b"taken")}})
-        self.assertTrue(data["whole"])
+        self.record(OTHER_STEP, OTHER, b"taken", taken=True)
+        steps, data = self.report()
+        self.assertEqual(
+            {(it.what, it.step, it.key, it.archive, it.early) for it in steps.values()},
+            {("made", STEP, KEY, sha(b"proof"), True), ("taken", OTHER_STEP, OTHER, sha(b"taken"), True)},
+        )
+        self.assertTrue(data["shared"])
+        self.assertIn("part 3 made 1 steps and took 1. In all its steps made 1 files to compare.", self.said.getvalue())
 
-    def test_two_configurations_have_to_make_the_same_file_with_the_same_key(self):
+    def test_two_files_for_one_key_reach_the_last_job(self):
+        """Every other part has the first of the two, so only this report can tell."""
         self.record()
-        self.record(configuration="k8-fastbuild")
-        self.assertTrue(self.report()["whole"])
         self.record(OTHER_STEP, configuration="k8-fastbuild")
         self.record(OTHER_STEP, data=b"other")
-        data = self.report(fault=f"part 3: two configurations have different files for {OTHER_STEP} with the key {KEY}")
-        self.assertFalse(data["whole"])
-        self.assertEqual(set(data["made"]), {STEP, OTHER_STEP})
-        self.assertEqual({next(iter(data[it][OTHER_STEP].values())) for it in ("made", "differs")}, {sha(b"proof"), sha(b"other")})
-        # Every other part has the first of the two files, so only this report can tell the last job.
-        for part, first in ((1, data["made"][OTHER_STEP]), (2, data["made"][OTHER_STEP])):
-            others = {"part": part, "whole": True, "made": {OTHER_STEP: first}, "taken": {}, "differs": {}, "errors": []}
-            others |= {"unended": {}, "late": {}, "files": {UNLISTED: [sha(b"small")]}, "open": []}
-            Path(f"steps-{part}.json").write_text(json.dumps(others))
-        with self.assertRaisesRegex(ValueError, f"made different files for {OTHER_STEP}"):
+        self.report()
+        for part in (1, 2):
+            say(f"steps-{part}.json", part, row("made", OTHER_STEP, KEY, configuration="k8-fastbuild"))
+        with self.assertRaisesRegex(ValueError, f"part 3 made {OTHER_STEP}, but part 1 made another file with the same key"):
             shares.compare(".")
         self.assertIn(OTHER_STEP, Path(f"{library.STOP}.txt").read_text())
 
     def test_a_step_that_began_and_did_not_end(self):
         """It was refused, died or was stopped. Its receipt tells it from one that never began, and has no record either."""
         self.record()
-        self.assertEqual(self.report()["unended"], {})
-        self.begin(OTHER_STEP)
-        self.begin(OTHER_STEP, OTHER)
-        self.begin(OTHER_STEP, OTHER)
-        data = self.report("failure", f"part 3: {OTHER_STEP} began with the key {KEY} and didn't end")
-        self.assertEqual(data["unended"], {OTHER_STEP: [KEY, OTHER]})
-        self.assertEqual(data["open"], [f"bazel-out/k8-opt/bin/{OTHER_STEP}"])
+        for key in (KEY, OTHER, OTHER):
+            self.begin(OTHER_STEP, key)
+        data = self.report("failure", f"{OTHER_STEP} began with the key {KEY} and didn't end")[1]
         self.assertEqual(data["errors"], [f"{OTHER_STEP} began with the key {key} and didn't end" for key in (KEY, OTHER, OTHER)])
-        self.assertFalse(data["whole"])
+        self.assertEqual([it[4] for it in data["steps"] if it[1] == "began"], [KEY, OTHER, OTHER])
         # The step passed at a second attempt. The first answer stands all the same.
-        self.begin()
-        self.assertEqual(self.report("success", f"part 3: {STEP} began")["unended"][STEP], [KEY])
-
-    def test_a_record_without_a_receipt_is_a_fault(self):
-        """The step could have been taken, and then nobody would compare it."""
+        leave(self.rattle, "began", STEP, KEY)
         self.record()
-        for name in ("", f"{KEY}.taken", f"{KEY}.tar"):
-            folder = self.rattle / "bazel-out/k8-opt/bin" / f"{OTHER_STEP}.record"
-            folder.mkdir(parents=True, exist_ok=True)
-            if name:
-                (folder / name).touch()
-            why = f"{OTHER_STEP}.record/{name} has no receipt" if name else f"expected one file in .*{OTHER_STEP}.record, not 0"
-            self.assertFalse(self.report("success", f"part 3: .*{why}|part 3: {why}")["whole"])
-            shutil.rmtree(folder)
-        self.assertTrue(self.report()["whole"])
+        self.assertIn(STEP, [it[3] for it in self.report("success", "began with")[1]["steps"] if it[1] == "began"])
 
-    def test_a_record_that_is_gone_or_has_another_file_is_a_fault(self):
-        """What its step made is compared all the same, and so are all other steps."""
-        self.record()
-        self.record(OTHER_STEP, OTHER, b"taken", taken=True)
-        folder = self.rattle / "bazel-out/k8-opt/bin" / f"{STEP}.record"
-        (folder / f"{KEY}.tar").rename(folder / f"{OTHER}.tar")
-        data = self.report("success", f"part 3: the record {KEY}.tar of bazel-out/k8-opt/bin/{STEP} is gone")
-        self.assertIn(f"{OTHER}.tar has no receipt", data["errors"][1])
-        shutil.rmtree(folder)
-        again = self.report("success", "part 3: the record")
-        self.assertEqual(len(again["errors"]), 1)
-        (self.rattle / "bazel-out/k8-opt/bin" / f"{OTHER_STEP}.record" / f"{OTHER}.taken").unlink()
-        last = self.report("success", "part 3: the record")
-        self.assertIn(f"the record {OTHER}.taken of bazel-out/k8-opt/bin/{OTHER_STEP} is gone", last["errors"])
-        for it in (data, again, last):
-            self.assertEqual((it["made"], it["taken"]), ({STEP: {KEY: sha(b"proof")}}, {OTHER_STEP: {OTHER: sha(b"taken")}}))
-            self.assertFalse(it["whole"])
+    def test_what_does_not_fit_bazels_folder_is_a_fault_and_still_compared(self):
+        """test_receipts.py has each kind of it."""
+        made, taken = self.record(), self.record(OTHER_STEP, OTHER, b"taken", taken=True)
+        for it in (made, taken):
+            (self.rattle / it.place()).rename("moved")
+            steps, _ = self.report(fault=f"{it.place()} was {it.what} and is gone")
+            self.assertEqual([steps[each.step].archive for each in (made, taken)], [sha(b"proof"), sha(b"taken")])
+            Path("moved").rename(self.rattle / it.place())
+        self.report()
 
     def test_what_a_file_holds_at_the_end_changes_nothing(self):
         """The receipt has the hash from when the step ended. A file that was changed since then turns up in who took it."""
-        self.record()
+        made = self.record()
         self.record(OTHER_STEP, OTHER, b"taken", taken=True)
         first = self.report()
-        (self.rattle / "bazel-out/k8-opt/bin" / f"{STEP}.record" / f"{KEY}.tar").write_bytes(b"later")
+        (self.rattle / made.place(f"{STEP}.record") / f"{KEY}.tar").write_bytes(b"later")
         (self.rattle / shares.TAKEN / OTHER_STEP / f"{OTHER}.tar").unlink()
         self.assertEqual(self.report(), first)
 
-    def test_two_files_in_a_record_are_a_fault(self):
-        self.record()
-        (self.rattle / "bazel-out/k8-opt/bin" / f"{STEP}.record" / f"{OTHER}.tar").write_bytes(b"other")
-        data = self.report("success", f"part 3: expected one file in .*{STEP}.record, not 2")
-        self.assertEqual((data["made"], data["whole"]), ({STEP: {KEY: sha(b"proof")}}, False))
-
-    def test_a_folder_that_cannot_be_read_is_a_fault(self):
-        self.record()
-        for name in (f"{STEP}.record", "library/access"):
-            folder = self.rattle / "bazel-out/k8-opt/bin" / name
-            folder.mkdir(parents=True, exist_ok=True)
-            real = os.scandir
-            listing = os.listdir
-
-            def refuse(reader, path, folder=folder):
-                if Path(path).resolve() == folder.resolve():
-                    raise PermissionError(13, "no right", str(path))
-                return reader(path)
-
-            with (
-                mock.patch.object(os, "scandir", side_effect=lambda path, real=real: refuse(real, path)),
-                mock.patch.object(os, "listdir", side_effect=lambda path, listing=listing: refuse(listing, path)),
-            ):
-                data = self.report("success", "part 3: unreadable folder.*no right")
-            self.assertEqual(data["made"], {STEP: {KEY: sha(b"proof")}})
-
     def test_a_step_that_was_packing_when_it_was_stopped(self):
         self.record()
-        self.begin(OTHER_STEP)
-        (self.rattle / "bazel-out/k8-opt/bin" / f"{OTHER_STEP}.record/packing").write_bytes(b"half")
-        self.assertEqual(len(self.report("failure", f"part 3: {OTHER_STEP} began")["errors"]), 1)
-
-    def test_another_configuration_that_ended_is_still_compared(self):
-        self.record()
-        self.record(OTHER_STEP, configuration="k8-fastbuild")
-        self.begin(OTHER_STEP)
-        self.assertEqual(self.report("failure", f"{OTHER_STEP} began")["made"][OTHER_STEP], {KEY: sha(b"proof")})
+        (self.rattle / self.begin(OTHER_STEP).place(f"{OTHER_STEP}.record") / "packing").write_bytes(b"half")
+        self.assertEqual(len(self.report("failure", f"{OTHER_STEP} began")[1]["errors"]), 1)
 
     def test_without_receipts_nobody_can_say_what_began(self):
         self.record()
         shutil.rmtree(self.rattle / kept_proofs.BEGUN)
-        self.assertFalse(self.report(fault="part 3: nothing says which steps began")["whole"])
+        self.report(fault="nothing says which steps began")
 
     def test_a_receipt_that_cannot_be_read_hides_no_other(self):
         self.record()
         self.record(OTHER_STEP, OTHER, b"taken", taken=True)
         for name in ("unwhole_.made", "odd"):
             (self.rattle / kept_proofs.BEGUN / name).write_text("half")
-            data = self.report(fault=f"part 3: unreadable receipt {name}")
-            self.assertEqual((data["taken"], data["whole"]), ({OTHER_STEP: {OTHER: sha(b"taken")}}, False))
+            steps, _ = self.report(fault=f"unreadable receipt {name}")
+            self.assertEqual(steps[OTHER_STEP].archive, sha(b"taken"))
             (self.rattle / kept_proofs.BEGUN / name).unlink()
-
-    def test_two_configurations_can_have_different_keys(self):
-        self.record()
-        self.record(key=OTHER, data=b"other", configuration="k8-fastbuild")
-        data = self.report()
-        self.assertTrue(data["whole"])
-        self.assertEqual(data["made"], {STEP: {KEY: sha(b"proof"), OTHER: sha(b"other")}})
 
     def test_a_failure_leaves_a_partial_report(self):
         self.record()
-        self.assertFalse(self.report("failure")["whole"])
-        self.record("library/core/core.contracts", OTHER, b"taken", taken=True)
+        self.assertEqual([*self.report("failure")[0]], [STEP])
         forget(self.rattle)
-        self.assertFalse(self.report(fault="part 3")["whole"])
+        self.report(fault="the receipt of .* isn't what it was before the tests")
 
     def write(self, name, data=b"proof", folder="library/access", receipt=True):
         """A file of a step without a key, in the folder of its own package."""
-        file = self.rattle / "bazel-out/k8-fastbuild/bin" / folder / name
-        file.parent.mkdir(parents=True, exist_ok=True)
         (self.rattle / folder).mkdir(parents=True, exist_ok=True)
         (self.rattle / folder / "BUILD.bazel").touch()
-        file.write_bytes(data)
-        if receipt:
-            leave(self.rattle, "made", f"{folder}/{name}", data=data, configuration="k8-fastbuild")
-        return str(file.relative_to(self.rattle))
+        it = leave(self.rattle, "made", f"{folder}/{name}", data=data, configuration="k8-fastbuild")
+        if not receipt:
+            for what in ("began", "made"):
+                (self.rattle / kept_proofs.BEGUN / f"{it.id}.{what}").unlink()
+        return it.place()
 
     def test_the_files_of_steps_without_a_key(self):
         self.record()
         kinds = ("contracts", "contracts.below", "contracts.layouts", "contracts.records", "typing", "theorem", "linked-theorem")
         names = [self.write(f"access{tests}.{kind}") for kind in kinds for tests in ("", ".tests")]
+        file = self.rattle / names[0]
         for other in ("access.rti", "access.verdict", "access.theorem.cache/a.theorem", "a_test.runfiles/b.theorem"):
-            self.write(other, receipt=False)
-        data = self.report()
-        self.assertEqual(data["files"], {name: [sha(b"proof")] for name in [*names, f"bazel-out/k8-opt/bin/{STEP}"]})
-        self.assertTrue(data["whole"])
+            (file.parent / other).parent.mkdir(exist_ok=True)
+            (file.parent / other).touch()
+        for name in ("tests/made/whole/access.theorem", "bazel/release/library/access.theorem", "external/other+/a.theorem"):
+            copy = self.rattle / "bazel-out/k8-fastbuild/bin" / name  # in a folder that is no package
+            copy.parent.mkdir(parents=True)
+            shutil.copy(file, copy)
+        (file.parent / "linked.theorem").symlink_to("access.theorem")
+        steps, _ = self.report()
+        self.assertEqual({it.place(path) for it in steps.values() for path in it.outputs}, {*names, f"bazel-out/k8-opt/bin/{STEP}"})
         self.assertIn(f"In all its steps made {len(names) + 1} files to compare", self.said.getvalue())
 
     def test_a_file_without_a_receipt_is_a_fault(self):
@@ -803,61 +740,49 @@ class Report(Case):
         self.record()
         for name in ("access.theorem", "access.contracts.below", "whole.linked-theorem"):
             path = self.write(name, receipt=False)
-            self.assertEqual(self.report(fault="part 3: .* has no receipt")["errors"], [f"{path} has no receipt"])
+            self.assertEqual(self.report(fault=".* has no receipt")[1]["errors"], [f"{path} has no receipt"])
             (self.rattle / path).unlink()
-
-    def test_a_link_or_a_copy_elsewhere_is_no_proof_of_its_own(self):
-        """tests/made and the release's folder have copies and links of proofs, in folders that are no package."""
-        self.record()
-        file = self.rattle / self.write("access.theorem")
-        for name in ("tests/made/whole/access.theorem", "bazel/release/library/access.theorem", "external/other+/a.theorem"):
-            copy = self.rattle / "bazel-out/k8-fastbuild/bin" / name
-            copy.parent.mkdir(parents=True)
-            shutil.copy(file, copy)
-        file.with_name("linked.theorem").symlink_to("access.theorem")
-        self.assertTrue(self.report()["whole"])
-
-    def test_a_file_that_is_gone_is_a_fault_and_is_still_compared(self):
-        self.record()
-        names = [self.write("access.contracts"), self.write("access.theorem")]
-        (self.rattle / names[0]).unlink()
-        data = self.report(fault=f"part 3: {names[0]} was made and is gone")
-        self.assertEqual((data["whole"], data["files"][names[0]]), (False, [sha(b"proof")]))
-
-    def test_a_step_without_a_key_that_did_not_end(self):
-        self.record()
-        leave(self.rattle, "began", "library/access/access.theorem", configuration="k8-fastbuild")
-        data = self.report("failure", "part 3: library/access/access.theorem began with no key and didn't end")
-        self.assertEqual((data["open"], data["unended"]), ([UNLISTED], {}))
 
     def test_what_was_made_only_during_the_tests_is_late(self):
         self.record()
         self.record(OTHER_STEP, late=True)
-        self.record("library/std/std.theorem", late=True)
-        self.record("library/std/std.theorem", configuration="k8-fastbuild")
-        data = self.report()
-        self.assertEqual(data["late"], {OTHER_STEP: [KEY]}, "one configuration made the other before the tests")
-        self.assertTrue(data["whole"])
+        steps, _ = self.report()
+        self.assertEqual({name: it.early for name, it in steps.items()}, {STEP: True, OTHER_STEP: False})
+
+    def test_a_late_step_cannot_take_the_place_of_an_early_one(self):
+        """With the id alone, a theorem that came during the tests once passed for one that was made before them."""
+        early, late = self.record(), self.record(OTHER_STEP, late=True)
+        for what in ("began", "made"):
+            files = [self.rattle / kept_proofs.BEGUN / f"{it.id}.{what}" for it in (early, late)]
+            texts = [file.read_text() for file in files]
+            for file, text in zip(files, reversed(texts)):
+                file.write_text(text)
+        steps, _ = self.report(fault=f"the receipt of {STEP} isn't what it was before the tests")
+        self.assertFalse(steps[OTHER_STEP].early or steps[STEP].early)
 
     def test_a_share_that_was_made_only_during_the_tests_turns_this_job_red(self):
         self.record(late=True)
-        data = self.report(fault=f"part 3: it made {STEP} of its share only after its tests had begun")
-        self.assertEqual((data["whole"], data["late"]), (False, {STEP: [KEY]}))
+        self.report(fault=f"it made {STEP} of its share only after its tests had begun")
+        self.record(configuration="k8-fastbuild")
+        self.report()  # one configuration made it before
 
     def test_a_share_that_failed_turns_this_job_red(self):
         self.record()
-        self.share([CRATE], status=1)
-        self.assertFalse(self.report(fault="Bazel ended with 1")["whole"])
+        share = json.loads(Path("share-3.json").read_text())
+        self.share([CRATE], 1, share["early"])
+        self.report(fault="Bazel ended with 1")
 
     def test_so_does_a_step_of_the_share_that_wasnt_made_here(self):
-        self.assertFalse(self.report(fault="didn't make")["whole"])
+        self.record(OTHER_STEP)
+        self.report(fault="it didn't make")
         self.record(taken=True)
-        self.assertFalse(self.report(fault="of its own share")["whole"])
+        self.report(fault="it took .* of its own share")
 
     def test_so_does_a_share_that_never_ran(self):
         self.record()
-        Path("share-3.json").unlink()
-        self.assertFalse(self.report(fault="nothing says what its share was")["whole"])
+        for text in (None, "{", "[]", "{}", '{"labels": [], "status": 0, "early": [1]}'):
+            Path("share-3.json").unlink() if text is None else Path("share-3.json").write_text(text)
+            self.assertEqual([*self.report(fault="nothing says what its share was")[0]], [STEP])
 
 
 class Workflow(unittest.TestCase):
@@ -996,14 +921,14 @@ class Wiring(Case):
         for label in plan:
             for kind in shares.KINDS:
                 self.record(f"{shares.steps_of(label)}.{kind}")
-        early = [it.id for it in receipts.read(self.rattle)[0] if it.what == "made"]  # the stand-in for Bazel made nothing
+        early = [it for it in receipts.read(self.rattle)[0] if it.what == "made"]  # the stand-in for Bazel made nothing
         Path("share-3.json").write_text(json.dumps({"labels": plan, "status": 0, "early": early}))
         _, action, *arguments = self.line("report")[1:]
         with mock.patch.object(shares, "table", REAL_TABLE):
             shares.main(action, *arguments)
         report = json.loads(Path("steps-3.json").read_text())
         self.assertTrue(report["whole"], report["errors"])
-        self.assertEqual(len(report["made"]), 3 * len(plan))
+        self.assertEqual(len(report["steps"]), 3 * len(plan))
 
     def commands(self, part):
         """What Bazel is asked for this part's share and for its tests, by the workflow's own lines and variables."""
@@ -1083,273 +1008,149 @@ class Wiring(Case):
 
 
 class Compare(Case):
-    """Parts 1 and 2 of four make the crate, and parts 3 and 4 take it."""
+    """Parts 1 and 2 of four make the crate before their tests, and parts 3 and 4 take it. Each makes a small step without a key.
+
+    test_receipts.py has what holds for the jobs of every kind: which files have to be equal, and what a report must have.
+    """
 
     def setUp(self):
         super().setUp()
-        empty = {"whole": True, "made": {}, "late": {}, "taken": {}, "differs": {}, "unended": {}, "open": [], "errors": []}
-        empty["files"] = {UNLISTED: [sha(b"small")]}
-        self.reports = {part: json.loads(json.dumps(empty | {"part": part})) for part in (1, 2, 3, 4)}
-        for part, name in ((1, "made"), (2, "made"), (3, "taken"), (4, "taken")):
-            self.reports[part][name] = {STEP: {KEY: sha(b"proof")}}
+        self.small = row("made", UNLISTED.partition("/bin/")[2], data=b"small", configuration=UNLISTED.split("/")[1], early=True)
+        made, taken = row("made", STEP, KEY, early=True), row("taken", STEP, KEY)
+        self.reports = {part: [made if part < 3 else taken] for part in (1, 2, 3, 4)}
+        self.more = {}
+
+    def write(self, folder):
+        for part, steps in self.reports.items():
+            say(Path(folder, f"steps-{part}.json"), part, self.small, *steps, **self.more.get(part, {}))
+        Path(folder, "results-1-of-4.json").write_text("{}")
 
     def compare(self):
         with tempfile.TemporaryDirectory() as folder:
-            for part, report in self.reports.items():
-                Path(folder, f"steps-{part}.json").write_text(json.dumps(report))
-            Path(folder, "results-1-of-4.json").write_text("{}")
+            self.write(folder)
             shares.compare(folder)
 
     def refused(self, words, notice=False):
         with self.assertRaisesRegex(ValueError, words):
             self.compare()
-        self.assertEqual(Path(f"{library.STOP}.txt").exists(), notice)
+        file = Path(f"{library.STOP}.txt")
+        self.assertEqual(file.exists(), notice)
+        file.unlink(missing_ok=True)
 
     def test_equal_copies_pass(self):
         self.compare()
-        self.assertIn("1 steps were taken 2 times", self.said.getvalue())
+        self.assertIn("1 steps were taken 2 times. Two parts or more made each from scratch", self.said.getvalue())
+        self.assertIn("2 files of proof steps were made by two parts or more", self.said.getvalue())
 
     def test_a_run_that_shared_nothing_says_so(self):
         self.compare()
         self.assertNotIn("::warning::", self.said.getvalue())
-        self.reports[3]["taken"], self.reports[4]["taken"] = {}, {}
+        self.reports[3] = self.reports[4] = []
         self.compare()
         self.assertIn("::warning::No part of this run took", self.said.getvalue())
 
     def test_a_difference_ends_the_command_red(self):
         """`main` goes on without `prove`, `give` or `take`, but never without the comparison or a part's report."""
-        self.reports[2]["made"][STEP][KEY] = sha(b"other")
+        self.reports[2] = [row("made", STEP, KEY, b"other", early=True)]
         with tempfile.TemporaryDirectory() as folder:
-            for part, report in self.reports.items():
-                Path(folder, f"steps-{part}.json").write_text(json.dumps(report))
-            Path(folder, "results-1-of-4.json").write_text("{}")
+            self.write(folder)
             with self.assertRaises(ValueError):
                 shares.main("compare", folder)
         Path("share-3.json").write_text(json.dumps({"labels": [], "status": 1}))
         with self.assertRaises(ValueError):
             shares.main("report", "3", "success")
 
+    def test_a_difference_leaves_the_notice_whatever_else_is_wrong(self):
+        """Whether the two makers differ though nobody took it, or one took another file and the makers left no whole report."""
+        wrong = b"wrong"
+        for reports in (
+            {2: [row("made", STEP, KEY, wrong)], 3: [], 4: []},
+            {1: None, 2: None, 4: [row("taken", STEP, KEY, wrong)]},
+            # The maker of a wrong file ran again and made the right one. Parts 3 and 4 have used the wrong one.
+            {3: [row("taken", STEP, KEY, wrong)], 4: [row("taken", STEP, KEY, wrong)]},
+            # Part 3 failed on it, ran again and made the right one. Part 4 still has the wrong one, and so had the first maker.
+            {1: [row("made", STEP, KEY, wrong)], 3: [row("made", STEP, KEY)], 4: [row("taken", STEP, KEY, wrong)]},
+            # One maker refuses what the other one proved.
+            {2: [row("began", STEP, KEY)]},
+        ):
+            self.setUp()
+            self.more = {1: {"whole": False}}
+            for part, steps in reports.items():
+                self.reports[part] = steps
+                if steps is None:
+                    del self.reports[part]
+            self.refused("Run all jobs again from scratch", notice=True)
+
+    def test_a_part_that_failed_for_another_reason_runs_again(self):
+        self.reports[3] = [row("made", STEP, KEY)]
+        self.compare()
+
+    def test_a_step_needs_two_makers_with_its_key_before_their_tests(self):
+        """Another part that came late doesn't make up for one of them."""
+        late, other = row("made", STEP, KEY), row("made", STEP, OTHER, early=True)
+        for second, makers in (([], 1), ([other], 1), ([late], 1)):
+            self.reports[2] = second
+            self.refused(f"part 3 took {STEP}, which two parts have to make with this key before their tests, not {makers}")
+        self.reports[3] = [late]
+        self.refused("part 4 took .* not 1")
+        self.reports[3] = [row("taken", STEP, OTHER)]
+        self.refused("part 3 took .* not 0")
+        self.reports[1] = [self.reports[1][0], self.reports[1][0]._replace(configuration="bazel-out/k8-fastbuild/bin")]
+        self.reports[3] = []
+        self.refused("part 4 took .* not 1")  # one part that made it twice is one maker
+
+    def test_a_step_that_the_table_does_not_have_is_never_taken(self):
+        """Its makers don't use checked.sh for it, and nothing says that there have to be two."""
+        for part in (1, 2, 3):
+            self.reports[part] = [row("taken" if part == 3 else "made", OTHER_STEP, KEY, early=True)]
+        self.reports[4] = []
+        self.refused(f"part 3 took {OTHER_STEP}, whose crate isn't in shares.json")
+
+    def test_a_missing_or_partial_report(self):
+        for part in (2, 4):
+            self.more = {part: {"whole": False}}
+            self.refused(f"part {part} has no whole report")
+        self.more = {}
+        del self.reports[4]
+        self.refused("not of 1 to 4")
+
+    def test_reports_that_leave_nothing_to_compare(self):
+        """Every part makes some steps that others make too. Without this the comparison could stop without a word."""
+        for part in self.reports:
+            self.reports[part] = [row("made", f"a/a{part}.typing")]
+        self.small = row("taken", STEP, KEY)
+        self.refused("not 0")
+        with tempfile.TemporaryDirectory() as folder:
+            self.write(folder)
+            for part, steps in self.reports.items():
+                say(Path(folder, f"steps-{part}.json"), part, *steps)
+            with self.assertRaisesRegex(ValueError, "no two parts made the same file"):
+                shares.compare(folder)
+
     def test_a_crate_that_fits_the_table_and_is_not_in_it_is_named(self):
-        """As the library's would be if they got lost. The times only say where to look, so without them nothing is red."""
+        """As the library's would be if they got lost. The times only say where to look, so whatever is in them, nothing is red."""
         place = "bazel-out/k8-fastbuild/bin/"
         slow, listed, one = (f"{place}{it}.theorem" for it in ("library/core/core", STEP.removesuffix(".theorem"), "a/a"))
         times = {1: {slow: 9.9, listed: 99}, 2: {slow: 30.06, listed: 99, f"{place}a/a.typing": 99}, 3: {slow: 10.0, one: 99}}
         times[4] = {f"/_tmp/scratch/{slow}": 99, one: 9, f"{place}a/a.typing": 99}
-        with tempfile.TemporaryDirectory() as folder:
-            for part, steps in times.items():
-                Path(folder, f"proofs-{part}.json.gz").write_bytes(gzip.compress(json.dumps({"steps": steps}).encode()))
-            found = [("library/core/core", [(2, 30.06), (3, 10.0)])]
-            self.assertEqual(shares.fitting(folder), found)
-            for name, data in (("proofs-5", b"no gzip"), ("proofs-6", gzip.compress(b"{}")), ("proofs-x", b""), ("proofs-7", b"")):
-                Path(folder, f"{name}.json.gz").write_bytes(data)
-            self.assertEqual(shares.fitting(folder), found)
-            with mock.patch.object(shares, "fitting", return_value=found):
-                self.compare()
+        bad = [b"no gzip", b"", *(gzip.compress(it) for it in (b"{}", b"[]", b"\xff", b"{"))]
+        for seconds in ("null", "true", '"x"', "NaN", "Infinity", "-1", "1" + "0" * 400, "1" * 5000):
+            bad.append(gzip.compress(f'{{"steps": {{"{slow}": {seconds}}}}}'.encode()))
         said = "Two parts or more needed at least 10 s for the theorem of these, but shares.json lacks them: "
-        self.assertIn(said + "library/core/core (30 s in part 2, 10 s in part 3)", self.said.getvalue())
-
-    def test_two_makers_that_differ_though_nobody_took_it(self):
-        self.reports[3]["taken"] = self.reports[4]["taken"] = {}
-        self.reports[2]["made"][STEP][KEY] = sha(b"other")
-        self.refused("made different files", notice=True)
-
-    def test_a_maker_that_refuses_what_the_other_one_proved(self):
-        self.reports[2] |= {"made": {}, "unended": {STEP: [KEY]}, "whole": False}
-        self.refused(f"part 2 began {STEP} and didn't end it, but it was proved with the same key {KEY}", notice=True)
-        self.assertRegex(Path(f"{library.STOP}.txt").read_text(), f"began {STEP} .* key {KEY}\n")
-        Path(f"{library.STOP}.txt").unlink()
-        # Nor does it matter whether the first maker's report got lost, if any part took the step.
-        del self.reports[1]
-        self.refused("part 2 began", notice=True)
-        Path(f"{library.STOP}.txt").unlink()
-        self.reports[3]["taken"] = self.reports[4]["taken"] = {}
-        self.refused("no whole report")
-
-    def test_a_maker_that_proved_it_only_at_a_second_attempt(self):
-        self.reports[2]["unended"] = {STEP: [KEY]}
-        self.refused("part 2 began", notice=True)
-
-    def test_each_step_that_did_not_end_is_looked_at(self):
-        """One that nobody proved comes first, and with it another key. Otherwise a proof that the commit breaks could hide it."""
-        self.reports[2] |= {"unended": {OTHER_STEP: [OTHER], STEP: [OTHER, KEY, "c" * 64]}, "whole": False}
-        self.refused(f"part 2 began {STEP}", notice=True)
-
-    def test_a_step_that_nobody_proved_or_that_has_another_key_leaves_no_notice(self):
-        """So a proof that this commit breaks stops no other run."""
-        self.reports[2] |= {"made": {}, "unended": {STEP: [OTHER]}, "whole": False}
-        self.refused("no whole report")
-        for part in (1, 2):
-            self.reports[part] |= {"made": {}, "unended": {STEP: [KEY]}, "whole": False}
-        self.reports[3]["taken"] = self.reports[4]["taken"] = {}
-        self.refused("no whole report")
-
-    def test_a_step_that_never_began_leaves_no_notice(self):
-        self.reports[2] |= {"made": {}, "whole": False}
-        self.refused("no whole report")
-
-    def test_a_report_without_a_word_on_it_is_none(self):
-        for name in ("unended", "late", "made", "taken", "differs"):
-            whole = self.reports[2][name]
-            for wrong in (None, {STEP: ["x"]}, {"x": [KEY]}, {STEP: 1}, {STEP: {KEY: 1}}, [STEP]):
-                self.reports[2][name] = wrong
-                self.refused("steps-2.json: (no list|invalid)")
-            del self.reports[2][name]
-            self.refused(f"steps-2.json: no list `{name}`")
-            self.reports[2][name] = whole
-
-    def test_what_cannot_be_read_hides_no_difference(self):
-        """Neither in the same list nor in another one, whatever comes first."""
-        for name, wrong in (("made", {"a/a.theorem": 1}), ("taken", {"a/a.theorem": {"x": 1}}), ("unended", 1), ("files", 1)):
-            with self.subTest(name):
-                self.setUp()
-                self.reports[2][name] = self.reports[2][name] | wrong if isinstance(wrong, dict) else wrong
-                self.reports[4]["taken"][STEP][KEY] = sha(b"other")
-                self.refused("part 4 took another", notice=True)
-
-    def test_a_maker_with_another_key_is_no_second_copy(self):
-        self.reports[2]["made"] = {STEP: {OTHER: sha(b"proof")}}
-        self.refused("two parts have to make with this key before their tests, not 1")
-
-    def test_a_maker_that_made_it_only_during_its_tests_is_no_second_copy(self):
-        self.reports[2]["late"] = {STEP: [KEY]}
-        self.refused("two parts have to make with this key before their tests, not 1")
-        # Another part that came late doesn't make up for it, but what it made is compared.
-        self.reports[3] |= {"made": {STEP: {KEY: sha(b"proof")}}, "taken": {}, "late": {STEP: [KEY]}}
-        self.refused("two parts have to make with this key before their tests, not 1")
-        self.reports[3]["made"][STEP][KEY] = sha(b"other")
-        self.refused("made different files", notice=True)
-
-    def test_only_the_last_part_left_no_report(self):
-        del self.reports[4]
-        self.refused("not of 1 to 4")
-
-    def test_a_report_under_another_name_hides_no_difference(self):
-        self.reports["more"] = self.reports[4] | {"part": 5}
-        self.refused("another part's report")
-        self.reports[3]["taken"][STEP][KEY] = sha(b"other")
-        self.refused("took another", notice=True)
-
-    def test_two_makers_that_differ(self):
-        self.reports[2]["made"][STEP][KEY] = sha(b"other")
-        self.refused("made different files", notice=True)
-
-    def test_a_step_without_a_key_that_differs(self):
-        self.compare()
-        self.assertIn("1 files of proof steps were made by two parts or more", self.said.getvalue())
-        self.reports[3]["files"][UNLISTED] = [sha(b"other")]
-        self.refused(f"parts 1 and 3 made different files for {UNLISTED}", notice=True)
-        self.assertRegex(Path(f"{library.STOP}.txt").read_text(), f"^parts 1 and 3 .*{UNLISTED}\n$")
-        # As with the steps that have a key, it counts even if a report is partial or missing.
-        Path(f"{library.STOP}.txt").unlink()
-        self.reports[3] |= {"whole": False, "errors": ["a test failed"]}
-        del self.reports[1]
-        self.refused("parts 2 and 3 made different files", notice=True)
-
-    def test_a_step_without_a_key_that_only_one_part_made(self):
-        self.reports[3]["files"][UNLISTED.replace("access", "heap")] = [sha(b"x")]
-        self.compare()
-
-    def test_a_part_that_made_two_different_files(self):
-        """Should a step have run twice, its second file must not take the place of the first."""
-        self.reports[3]["files"][UNLISTED] = [sha(b"small"), sha(b"other")]
-        self.refused("parts 1 and 3 made different files", notice=True)
-        Path(f"{library.STOP}.txt").unlink()
-        self.reports[1]["files"] = {UNLISTED.replace("access", "heap"): [sha(b"a"), sha(b"b")]}
-        self.refused("part 1 made two different files", notice=True)
-
-    def test_a_step_without_a_key_that_another_part_did_not_end(self):
-        """It was refused there, died or was stopped, and nothing else says so."""
-        self.reports[3] |= {"files": {"bazel-out/k8-opt/bin/a/a.typing": [sha(b"")]}, "open": [UNLISTED], "whole": False}
-        self.refused(f"part 3 began {UNLISTED} and didn't end it, but part 1 made it", notice=True)
-        Path(f"{library.STOP}.txt").unlink()
-        self.reports[3]["open"] = ["bazel-out/k8-opt/bin/b/b.typing"]  # which nobody else has
-        self.refused("no whole report")
-        for wrong in (None, 1, [1]):
-            self.reports[3] |= {"open": wrong, "whole": True}
-            self.refused("part 3 doesn't say which steps began and didn't end")
-
-    def test_the_notice_keeps_what_another_comparison_wrote(self):
-        Path(f"{library.STOP}.txt").write_text("the library's\n")
-        self.reports[3]["files"][UNLISTED] = [sha(b"other")]
-        self.refused("parts 1 and 3", notice=True)
-        self.assertRegex(Path(f"{library.STOP}.txt").read_text(), "^the library's\nparts 1 and 3 .*\n$")
-
-    def test_reports_that_leave_nothing_to_compare(self):
-        """Every part makes some of these. Without this the comparison could stop without a word."""
-        self.reports[3]["files"] = {}
-        self.refused("part 3 has no whole list of the files that it made")
-        for part in (1, 2, 3, 4):
-            self.reports[part]["files"] = {f"bazel-out/k8-opt/bin/a/{part}.typing": [sha(b"small")]}
-        self.refused("no two parts made the same file")
-
-    def test_a_report_without_these_files_is_not_whole(self):
-        digest = sha(b"small")
-        for wrong in (None, [UNLISTED], {UNLISTED: None}, {UNLISTED: digest}, {UNLISTED: []}, {UNLISTED: ["x"]}, {"x": [digest]}):
-            self.reports[2]["files"] = wrong
-            self.refused("part 2 has no whole list of the files that it made")
-        for wrong in ("/" + UNLISTED, "bazel-out/k8-opt/bin"):
-            self.reports[2]["files"] = {wrong: [digest]}
-            self.refused("part 2 has no whole list of the files that it made")
-        del self.reports[2]["files"]
-        self.refused("part 2 has no whole list of the files that it made")
-        self.reports[3]["files"][UNLISTED] = [sha(b"other")]
-        self.refused("parts 1 and 3 made different files", notice=True)
-
-    def test_a_part_that_took_other_bytes(self):
-        self.reports[3]["taken"][STEP][KEY] = sha(b"other")
-        self.refused("took another", notice=True)
-
-    def test_a_difference_counts_even_if_a_report_is_partial_or_missing(self):
-        self.reports[3]["taken"][STEP][KEY] = sha(b"other")
-        self.reports[1]["whole"] = False
-        del self.reports[2]
-        self.refused("took another", notice=True)
-
-    def test_two_parts_that_took_different_files_though_no_maker_left_a_report(self):
-        del self.reports[1], self.reports[2]
-        self.refused("two parts have to make with this key before their tests, not 0")
-        self.reports[4]["taken"] = {STEP: {KEY: sha(b"other")}}
-        self.refused("part 4 took another", notice=True)
-
-    def test_a_step_that_only_one_part_made(self):
-        self.reports[2]["made"] = {}
-        self.refused("two parts have to make with this key before their tests, not 1")
-
-    def test_a_step_that_the_table_does_not_have_is_never_taken(self):
-        """Its makers don't use checked.sh for it, and nothing says that there have to be two."""
-        for part, name in ((1, "made"), (2, "made"), (3, "taken")):
-            self.reports[part][name] = {OTHER_STEP: {KEY: sha(b"proof")}}
-        self.reports[4]["taken"] = {}
-        self.refused("part 3 took library/core/core.contracts, whose crate isn't in shares.json")
-
-    def test_a_step_that_no_part_made_with_this_key(self):
-        self.reports[3]["taken"] = {STEP: {OTHER: sha(b"proof")}}
-        self.refused("two parts have to make with this key before their tests, not 0")
-
-    def test_a_missing_or_partial_report(self):
-        self.reports[2]["whole"] = False
-        self.refused("no whole report")
-        self.reports[4]["taken"] = {}
-        self.reports[3]["taken"] = {}
-        del self.reports[2]
-        self.refused("not of 1 to 4")
-
-    def test_the_maker_of_a_wrong_file_runs_again(self):
-        """It makes the right one then, but parts 3 and 4 have used the wrong one."""
-        wrong = {STEP: {KEY: sha(b"wrong")}}
-        self.reports[3]["taken"], self.reports[4]["taken"] = wrong, wrong
-        self.refused("took another", notice=True)
-
-    def test_a_part_that_failed_on_a_wrong_file_runs_again(self):
-        """Part 3 makes the right one itself then. Part 4 still has the wrong one, and so had the first maker."""
-        wrong = {STEP: {KEY: sha(b"wrong")}}
-        self.reports[1]["made"], self.reports[4]["taken"] = wrong, wrong
-        self.reports[3] |= {"made": {STEP: {KEY: sha(b"proof")}}, "taken": {}}
-        self.refused("made different files", notice=True)
-
-    def test_a_part_that_failed_for_another_reason_runs_again(self):
-        self.reports[3] |= {"made": {STEP: {KEY: sha(b"proof")}}, "taken": {}}
-        self.compare()
+        for extra in ({}, dict(enumerate(bad, 5)), {"x": b""}):
+            with self.subTest(extra=extra), tempfile.TemporaryDirectory() as folder:
+                for part, steps in times.items():
+                    Path(folder, f"proofs-{part}.json.gz").write_bytes(gzip.compress(json.dumps({"steps": steps}).encode()))
+                for part, data in extra.items():
+                    Path(folder, f"proofs-{part}.json.gz").write_bytes(data)
+                self.said.truncate(0)
+                self.write(folder)
+                shares.compare(folder)
+                found = re.escape(f"{said}library/core/core (30 s in part 2, 10 s in part 3)")
+                self.assertRegex(self.said.getvalue(), found + "\n")
+        with mock.patch.object(shares, "hint", side_effect=OverflowError("whatever it is")):
+            self.compare()
+        self.assertIn("Nobody can say which crates the table lacks", self.said.getvalue())
 
 
 if __name__ == "__main__":

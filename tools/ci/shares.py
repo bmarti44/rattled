@@ -6,7 +6,7 @@
     shares.py prove PART PARTS     proves this part's share, before any test runs on the machine
     shares.py give PART PARTS      packs those steps for the other parts
     shares.py take PART PARTS      waits for what this part's tests need from the others, if that is quicker than making it
-    shares.py report PART TESTED   writes steps-PART.json, with the hashes of what the part's steps made or took
+    shares.py report PART TESTED   writes steps-PART.json, with what each of the part's steps made or took
     shares.py compare FOLDER       in the last job, compares the reports of all parts
 
 Two different parts prove each crate in shares.json from scratch, and four prove those of the library, before any test runs on
@@ -78,7 +78,6 @@ USUAL, MOST_WAIT = 20 * 60, 30 * 60
 MOST_BYTES = 8_000_000_000  # of one part's steps
 STEP = re.compile(r"((?:[\w+-][\w.+-]*/)+[\w+-][\w.+-]*)\.(contracts|typing|theorem)")
 HASH = receipts.HASH
-WRONG = (*kept_proofs.WRONG, TypeError, AttributeError, EOFError)  # of a timing file
 
 
 def table():
@@ -163,7 +162,7 @@ def build(name, labels, *options, early=()):
         command += [f"--profile={profile}", *(early or ["--output_groups=crate_theorem", *labels])]
         status = subprocess.run(command, cwd=RATTLE).returncode
     # No test has run yet. What a step makes from now on counts as late.
-    early = [it.id for it in receipts.read(RATTLE)[0] if it.what == "made"]
+    early = [it for it in receipts.read(RATTLE)[0] if it.what == "made"]
     file.write_text(json.dumps({"labels": labels, "status": status, "early": early}), encoding="utf-8")
     if status:
         earlier.tell(f"Could not prove the share of {name}. Bazel ended with {status}. This job will be red")
@@ -186,11 +185,11 @@ def pack(who, wanted):
     where = RATTLE / GIVEN
     where.mkdir()
     given, found = {}, own_steps()
-    for step in sorted({it.step for it in receipts.unended(found) if it.step in wanted}):
+    for step in sorted({it.step for it in found if it.what == "began" and it.step in wanted}):
         earlier.tell(f"{who} doesn't give {step}, which didn't end.")
         wanted = wanted - {step}
     for it in found:
-        if it.what == "began" or it.step not in wanted:
+        if it.step not in wanted:
             continue
         if it.what == "taken" or not it.key or it.step in given:
             raise ValueError(f"{it.step} wasn't made once, from scratch, in this job")
@@ -400,171 +399,64 @@ def collect(labels, makers, folder, until):
             return
 
 
-def lacking(share, made, late, taken):
+def lacking(share, steps):
     """What of its own share this job didn't make. Without this a second proof that fails would go unseen."""
-    faults = [f"Bazel ended with {share['status']} for its share"] if share["status"] else []
+    errors = [f"Bazel ended with {share['status']} for its share"] if share["status"] else []
     for label in share["labels"]:
-        steps = [f"{steps_of(label)}.{kind}" for kind in KINDS]
-        faults += [f"it took {step} of its own share" for step in steps if step in taken]
-        if steps[-1] not in made:
-            faults.append(f"it didn't make {steps[-1]} of its share")
-        elif {*made[steps[-1]]} <= {*late.get(steps[-1], ())}:
-            faults.append(f"it made {steps[-1]} of its share only after its tests had begun")
-    return faults
+        own = [it for it in steps if it.key and it.step in {f"{steps_of(label)}.{kind}" for kind in KINDS}]
+        errors += [f"it took {it.step} of its own share" for it in own if it.what == "taken"]
+        theorem = f"{steps_of(label)}.theorem"
+        made = [it.early for it in own if it.what == "made" and it.step == theorem]
+        if not made:
+            errors.append(f"it didn't make {theorem} of its share")
+        elif not any(made):
+            errors.append(f"it made {theorem} of its share only after its tests had begun")
+    return errors
+
+
+def looked_at(name, all_marked=True):
+    """The steps of a job that had a share, each with whether it came before the tests, and what is wrong."""
+    steps, errors = receipts.read(RATTLE)
+    try:
+        share = json.loads(Path(f"share-{name}.json").read_text(encoding="utf-8"))
+        found = [[*it] for it in steps]
+        errors += [f"the receipt of {it[3]} isn't what it was before the tests" for it in share["early"] if it not in found]
+        steps = [it._replace(early=row in share["early"]) for it, row in zip(steps, found, strict=True)]
+        errors += lacking(share, steps)
+    except (OSError, ValueError, LookupError, TypeError) as why:
+        errors.append(f"nothing says what its share was. {why!r}")
+    errors += [f"unexpected step {it.step}" for it in steps if it.key and not STEP.fullmatch(it.step)]
+    return steps, errors + receipts.faults(RATTLE, steps, all_marked)
 
 
 def report(part, tested):
-    data, _ = looked_at(int(part), tested, without_key=True)
-    Path(f"steps-{part}.json").write_text(json.dumps(data, sort_keys=True), encoding="utf-8")
+    steps, errors = looked_at(part)
+    receipts.report(f"steps-{part}.json", int(part), tested, steps, errors, shared=True)
+    count = Counter(it.what for it in steps if it.key)
     earlier.tell(
-        f"Of the crates in {TABLE.name}, part {part} made {len(data['made'])} steps and took {len(data['taken'])}. "
-        f"In all its steps made {len(data['files'])} files to compare."
+        f"Of the crates in {TABLE.name}, part {part} made {count['made']} steps and took {count['taken']}. "
+        f"In all its steps made {sum(len(it.outputs) for it in steps if it.what == 'made')} files to compare."
     )
-    if errors := data["errors"]:
+    if errors:
         raise ValueError(f"part {part}: {errors[0]}")
-
-
-def keep(kind, differs, it):
-    """Two configurations can make the same step with the same key. If the files differ, `compare` leaves a notice."""
-    if kind.setdefault(it.step, {}).setdefault(it.key, it.archive) != it.archive:
-        differs.setdefault(it.step, {})[it.key] = it.archive
-        return [f"two configurations have different files for {it.step} with the key {it.key}"]
-    return []
-
-
-def looked_at(name, tested, without_key=False):
-    """The report of a job from its receipts, and the file of each step by its key. A partial report can still show that two
-    copies differ, so there is one after a failure too. It never counts as a whole one. `without_key` is for a job whose every
-    command of Bazel had the receipts on, and whose files the other jobs make too."""
-    made, taken, differs, unended, late, files, early = {}, {}, {}, {}, {}, {}, set()
-    found, errors = receipts.read(RATTLE)
-    try:
-        share = json.loads(Path(f"share-{name}.json").read_text(encoding="utf-8"))
-        early = {*share["early"]}
-    except (OSError, ValueError, KeyError, TypeError) as why:
-        errors.append(f"nothing says what its share was. {why!r}")
-        share = None
-    left = receipts.unended(found)
-    for it in left:
-        if it.key:
-            unended.setdefault(it.step, [])
-            unended[it.step] += [it.key] if it.key not in unended[it.step] else []
-        errors.append(receipts.said(it))
-    for it in found:
-        if it.what == "began" or not it.key:
-            continue
-        if not STEP.fullmatch(it.step):
-            errors.append(f"unexpected step {it.step}")
-            continue
-        errors += keep(taken if it.what == "taken" else made, differs, it)
-        record = RATTLE / it.configuration / f"{it.step}.record" / f"{it.key}.tar"
-        files[it.key] = RATTLE / TAKEN / it.step / f"{it.key}.tar" if it.what == "taken" else record
-    # If one configuration made it early and another late, it was made early.
-    in_time = {(it.step, it.key) for it in found if it.what == "made" and it.id in early}
-    for step, keys in made.items():
-        if behind := [key for key in keys if (step, key) not in in_time]:
-            late[step] = behind
-    try:
-        errors += lacking(share, made, late, taken) if share else []
-    except (KeyError, TypeError) as why:
-        errors.append(f"nothing says what its share was. {why!r}")
-    errors += receipts.astray(RATTLE, found, without_key)
-    data = {
-        "part": name,
-        "whole": tested == "success" and not errors,
-        "made": made,
-        "late": late,  # the keys of what it made only after its tests had begun
-        "taken": taken,
-        "differs": differs,  # the second file, where there are two for one key
-        "unended": unended,  # the keys of each step that was refused, died or was stopped
-        "errors": errors,
-    }
-    if without_key:
-        data["files"] = receipts.files_of(found)
-        data["open"] = sorted({f"{it.configuration}/{it.step}" for it in left})
-    return data, files
-
-
-def hashes(data, name, file, errors):
-    """The step, key and SHA-256 of each entry that can be read. Another one that can't hides none of them."""
-    its = data.get(name)
-    if not isinstance(its, dict):
-        errors.append(f"{file}: no list `{name}`")
-        return
-    for step, keys in its.items():
-        for key, digest in keys.items() if isinstance(keys, dict) else [("", "")]:
-            if STEP.fullmatch(step) and HASH.fullmatch(key) and isinstance(digest, str) and HASH.fullmatch(digest):
-                yield step, key, digest
-            else:
-                errors.append(f"{file}: invalid hashes for {step} in `{name}`")
-
-
-def keys_of(data, name, file, errors):
-    """The same of a list that has only keys."""
-    its = data.get(name)
-    if not isinstance(its, dict):
-        errors.append(f"{file}: no list `{name}`")
-        return
-    for step, keys in its.items():
-        for key in keys if isinstance(keys, list) else [""]:
-            if STEP.fullmatch(step) and isinstance(key, str) and HASH.fullmatch(key):
-                yield step, key
-            else:
-                errors.append(f"{file}: invalid key for {step} in `{name}`")
-
-
-def reported(folder, prefix):
-    """What the reports in PREFIX-NAME.json say: who made each file of a step and key, which of that came late, all that was
-    taken, each report and what is wrong. If two files of a step and key differ, or one job proved what another began and didn't
-    end, this leaves the notice and ends. What can't be read comes after that."""
-    makers, late, taken, unended, errors, reports = {}, set(), [], [], [], {}
-    for file in sorted(Path(folder).glob(f"{prefix}-*.json")):
-        try:
-            data = json.loads(file.read_text(encoding="utf-8"))
-            part = data["part"]
-            if str(part) != file.stem.removeprefix(f"{prefix}-"):
-                raise ValueError("another part's report")
-        except (OSError, ValueError, KeyError, TypeError) as why:
-            errors.append(f"{file.name}: {why!r}")
-            continue
-        for name in ("made", "differs"):
-            for step, key, digest in hashes(data, name, file.name, errors):
-                makers.setdefault((step, key), {}).setdefault(digest, set()).add(part)
-        taken += [(*its, part) for its in hashes(data, "taken", file.name, errors)]
-        unended += [(*its, part) for its in keys_of(data, "unended", file.name, errors)]
-        late |= {(*its, part) for its in keys_of(data, "late", file.name, errors)}
-        reports[part] = data
-        if data.get("whole") is not True:
-            errors.append(f"part {part} has no whole report")
-
-    for (step, key), digests in sorted(makers.items()):
-        if len(digests) > 1:
-            receipts.disagree(f"parts {sorted(set().union(*digests.values()))} made different files for {step} with the key {key}")
-    handed = {}
-    for step, key, digest, part in taken:
-        if handed.setdefault((step, key), digest) != digest:  # which shows even if no maker left a report
-            receipts.disagree(f"part {part} took another {step} than a part before it, with the key {key}")
-        copies = makers.get((step, key), {})
-        if copies and digest not in copies:
-            receipts.disagree(f"part {part} took another {step} than was made, with the key {key}")
-    for step, key, part in unended:
-        if (step, key) in makers or (step, key) in handed:
-            receipts.disagree(f"part {part} began {step} and didn't end it, but it was proved with the same key {key}")
-    return makers, late, taken, reports, errors
 
 
 def compare(folder):
     """Look at every report before saying that one is missing, since only a difference leaves the notice."""
-    makers, late, taken, reports, errors = reported(folder, "steps")
-    twice, unread = receipts.compare_files(reports)
-    errors += unread
+    reports, errors = receipts.reports(folder, "steps")
+    twice = receipts.compare(reports)
+    makers, taken = {}, [(part, it) for part, data in reports.items() for it in data["steps"] if it.what == "taken"]
+    for part, data in reports.items():
+        for it in data["steps"]:
+            if it.what == "made" and it.early:
+                makers.setdefault((it.step, it.key), set()).add(part)
     known = {f"{steps_of(label)}.{kind}" for label in costs() for kind in KINDS}
-    errors += [f"part {part} took {step}, whose crate isn't in {TABLE.name}" for step, _, _, part in taken if step not in known]
-    for step, key, digest, part in taken:
-        early = {maker for maker in makers.get((step, key), {}).get(digest, ()) if (step, key, maker) not in late}
-        if len(early) < 2:
-            why = f"two parts have to make with this key before their tests, not {len(early)}"
-            errors.append(f"part {part} took {step}, which {why}")
+    for part, it in taken:
+        if it.step not in known:
+            errors.append(f"part {part} took {it.step}, whose crate isn't in {TABLE.name}")
+        if (count := len(makers.get((it.step, it.key), ()))) < 2:
+            why = f"two parts have to make with this key before their tests, not {count}"
+            errors.append(f"part {part} took {it.step}, which {why}")
     if errors:
         # The key has the compressor's hash too. Two images of the machine can differ in that, and then only this job is red.
         raise ValueError(f"{len(errors)} faults in the reports. {errors[0]}. If no other job is red, run all of them again")
@@ -578,16 +470,16 @@ def compare(folder):
     if not taken:
         # As it should be if every part ran again. Otherwise the parts have proved their shares for nothing.
         print("::warning::No part of this run took a proof from another, so sharing only cost time")
-    steps = {(step, key) for step, key, _, _ in taken}
+    steps = {(it.step, it.key) for _, it in taken}
     earlier.tell(f"{len(steps)} steps were taken {len(taken)} times. Two parts or more made each from scratch, with equal bytes.")
-    if found := fitting(folder):
-        crates = [f"{crate} ({', '.join(f'{seconds:.0f} s in part {part}' for part, seconds in its)})" for crate, its in found]
-        why = f"Two parts or more needed at least {LEAST} s for the theorem of these, but {TABLE.name} lacks them"
-        earlier.tell(f"{why}: {'; '.join(crates)}")
+    try:
+        hint(folder)
+    except Exception as why:  # whatever is wrong with the times, it says nothing of the proofs
+        earlier.tell(f"Nobody can say which crates the table lacks. {why!r}")
 
 
-def fitting(folder):
-    """The crates that fit the table and aren't in it, with the processor seconds of each part's theorem, the costliest first.
+def hint(folder):
+    """Name the crates that fit the table and aren't in it, with the processor seconds of each part's theorem, the costliest first.
     proof_costs.py looked at the processes every 2 seconds. This only says where to look, so a file that is missing is no fault."""
     listed, found = {steps_of(label) for label in costs()}, {}
     for file in sorted(Path(folder).glob("proofs-*.json.gz")):
@@ -596,13 +488,16 @@ def fitting(folder):
             steps = json.loads(gzip.decompress(file.read_bytes()))["steps"]
             for step, seconds in steps.items():
                 crate = re.fullmatch(r"bazel-out/[^/]+/bin/(.+)\.theorem", step)
-                if crate and crate[1] not in listed and seconds >= LEAST:  # a part can make it in two configurations
+                if crate and crate[1] not in listed and LEAST <= seconds < 10**6:  # a part can make it in two configurations
                     its = found.setdefault(crate[1], {})
                     its[part] = its.get(part, 0) + seconds
-        except WRONG as why:
+        except (*kept_proofs.WRONG, TypeError, AttributeError, EOFError) as why:
             earlier.tell(f"{file.name} doesn't say what its part's steps cost. {why!r}")
     several = [(crate, sorted(its.items())) for crate, its in found.items() if len(its) > 1]
-    return sorted(several, key=lambda each: (-sum(seconds for _, seconds in each[1]), each[0]))
+    several.sort(key=lambda each: (-sum(seconds for _, seconds in each[1]), each[0]))
+    if crates := [f"{crate} ({', '.join(f'{seconds:.0f} s in part {part}' for part, seconds in its)})" for crate, its in several]:
+        why = f"Two parts or more needed at least {LEAST} s for the theorem of these, but {TABLE.name} lacks them"
+        earlier.tell(f"{why}: {'; '.join(crates)}")
 
 
 def main(action, *args):
