@@ -62,6 +62,7 @@ START, LARGE = 600, 400
 # A few tests need a processor with these parts of AVX-512, which not all of GitHub's machines have.
 AVX512 = {f"avx512{part}" for part in ("f", "bw", "cd", "dq", "vl", "vbmi", "_vbmi2", "_vnni", "_vpopcntdq")}
 NOT_RUN = "BUILT (no AVX-512 to run it)"
+REST = "part-rest"  # where the last job of a full run keeps the results of those that it ran itself
 # For Bazel when it has everything to do on one large machine. By itself it runs as many steps as there are processors and hands
 # out two thirds of the memory, to the first step that fits. So the compiler's large proofs, which others wait for, would come
 # last. Together the steps take about half of the memory that they reserve: 176 of 290 GB in run 52406058695, all else included.
@@ -409,6 +410,17 @@ def rest(folder):
     if not whole:
         return "error: not every part has results"
     return main("rest", 1, *left) if left else 0
+
+
+def own_rest(jobs, uploads):
+    """Of a run's uploads, the results of `rest` that its last job made itself, or None. What an earlier attempt of that job kept
+    stays if a later one had nothing to run, or if it lost its own. That says nothing of this run's other results."""
+    last = [job for job in jobs if job["name"] == "all tests"]
+    found = max((it for it in uploads if it["name"] == REST), key=lambda it: it.get("created_at") or "", default=None)
+    if len(last) != 1 or not found:
+        return None
+    since, until = last[0].get("started_at"), last[0].get("completed_at")
+    return found if since and until and since <= (found.get("created_at") or "") <= until else None
 
 
 def features():

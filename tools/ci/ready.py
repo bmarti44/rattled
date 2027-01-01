@@ -38,7 +38,7 @@ from pathlib import Path, PurePosixPath
 
 import projects
 import random_tests
-from tests import NOT_RUN, gathered, is_good
+from tests import NOT_RUN, REST, gathered, is_good, own_rest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.append(str(ROOT / "tools/dev"))
@@ -56,7 +56,6 @@ GATES = {
 GATE_AT_ONCE = {"antt / checks (all)"}  # on a large machine
 # The steps of tests.yml, in `compiler` and `compile-antt`, which it skips if it took what an earlier run finished.
 KEEPS = ("Keep the compiler", "Keep the AnTT that this run built")
-REST = "part-rest"  # where the last job of tests.yml keeps the results of the tests that it ran itself
 LOOKUP = "Look for library proofs from a full run of a commit in main"
 SHARED = "Take the library to compare with fresh proofs"
 COMPILER_PROOFS = "Look for compiler theorems from a full run that reached main"
@@ -267,11 +266,9 @@ class Run:
             if len(last) > 1:
                 self.wrong.append(f"{self.name} has {len(last)} jobs `{merge.ALL}`, and one has to judge all others")
                 return
-            # That job uploads part-rest if it repeats tests needing AVX-512. What an earlier attempt of it kept stays if it
-            # had none to repeat, or if it lost them. Only its own can say something of this run's other results.
-            rest, since, until = self.artifacts.get(REST), last[0].get("started_at"), last[0].get("completed_at")
-            if rest and not (since and until and since <= (rest.get("created_at") or "") <= until):
-                del self.artifacts[REST]
+            # That job uploads part-rest if it repeats tests needing AVX-512. An earlier attempt's doesn't count.
+            if not own_rest(jobs, listed):
+                self.artifacts.pop(REST, None)
             # A missing job and its missing lookup could agree above. Each numbered upload needs its own successful job.
             for name in self.artifacts:
                 part = re.fullmatch(r"part-([1-9][0-9]*)", name)
