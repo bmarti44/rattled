@@ -34,6 +34,11 @@ import target_proofs as proofs  # noqa: E402
 ASSEMBLER = "//compiler/backend/x86/assembler:assembler"
 SOURCE = "//compiler/cli/source-hash:compiler_source"
 COMPARES = "Require equal files for equal keys, and that a tenth of what they took from each other came out the same twice"
+COMPARISONS = (  # the steps of the last job, each with its script and the folder of the reports
+    ("Require a fresh match for each library step taken", "shared_library.py", "found"),
+    ("Require two equal copies made in this run for each step taken", "shares.py", "found"),
+    (COMPARES, "arm64_shares.py", "loads"),
+)
 
 
 def label_of(word, package=""):
@@ -1350,7 +1355,6 @@ class Workflow(Run):
             self.assertEqual(self.condition(name, self.last), checked)
             self.assertNotIn("continue-on-error", self.step(name, self.last))
         self.assertIn("\n          pattern: loads-*\n          path: loads\n", self.last)
-        self.assertIn("run: python3 tools/ci/arm64_shares.py compare loads", self.last)
         self.assertRegex(self.last, r"(?m)^    needs: .*\barm64\b")
 
     def value(self, text, known):
@@ -1386,11 +1390,7 @@ class Workflow(Run):
         reports = ("Record which steps this job made and which it took", "Keep that for the last job")
         reported = [self.runs(step, known) for step in reports]
         # The last job, if all others are green and if one is red.
-        steps = {
-            "Require a fresh match for each library step taken": "`shared_library.py`",
-            "Require two equal copies made in this run for each step taken": "`shares.py`",
-            COMPARES: "`arm64_shares.py`",
-        }
+        steps = {step: f"`{script}`" for step, script, _ in COMPARISONS}
         ends = []
         for known["success()"] in (True, False):
             known["steps.checkout.outcome"] = "success" if self.runs("Get the commit", known, self.last) else "skipped"
@@ -1416,6 +1416,15 @@ class Workflow(Run):
         by = "by key, with the rules on makers and the tenth" if share else "by key"
         by = by if mode in ("targets", "run") else "nothing, since its steps have no key. The run warns of it"
         return run, (job, f"`{mode}`", "`target_proofs.py`" if itself else "none", by)
+
+    def test_a_proof_or_a_comparison_that_fails_makes_its_job_red(self):
+        """So nothing may stand behind the command that could hide how it ended, and the proofs need no condition."""
+        self.assertNotRegex(self.step("Prove"), r"(?m)^        (if|continue-on-error):")
+        self.assertRegex(self.step("Prove"), r"\n          tools/ci/measure\.py arm64 .* \$\{\{ matrix\.targets \}\}\n(\n|\Z)")
+        for name, script, folder in COMPARISONS:
+            step = self.step(name, self.last)
+            self.assertNotIn("continue-on-error:", step)
+            self.assertRegex(step, rf"\n        run: python3 tools/ci/{re.escape(script)} compare {folder}\n(\n|\Z)")
 
     def test_the_tables_of_the_threat_model_say_which_comparison_runs(self):
         """For each way that a full run and a job can go. Once two ARM64 jobs could pack what nobody compared."""
