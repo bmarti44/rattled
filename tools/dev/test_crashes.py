@@ -202,8 +202,8 @@ KEEP = {
 }
 # The lines of one step that make NAME differ from machine to machine.
 NAME = {"          PART: ${{ matrix.part }}", """          echo "NAME=${PART//[ \\/]/-}" >> "$GITHUB_ENV\""""}
-# Where all steps of a job see it: the env of the workflow or of the job.
-DECLARED = r"(?m)^(?:env:\n(?:  .+\n)*?  |    env:\n(?:      .+\n)*?      )CRASHES: (\S+)$"
+# Where all steps of a job see it: the env of the workflow or of the job. Blank lines say nothing.
+DECLARED = r"(?m)^(?:env:\n(?:  .+\n|\n)*?  |    env:\n(?:      .+\n|\n)*?      )CRASHES: (\S+)$"
 # These can run on a machine of our own, which has Linux (tools/ci/own-machine).
 OWN = {"antt.yml checks", "release.yml recheck", *(f"tests.yml {job}" for job in ("trial", "compiler", "test", "model"))}
 SCRIPT = "rattle/targets/aarch64-macos/tests/crashes.py"
@@ -336,8 +336,11 @@ class WorkflowsTest(unittest.TestCase):
         body, before = self.jobs[name]
         with self.subTest(name=name, new=new):
             self.assertEqual(body.count(old), 1, old)
-            wrong = faults(self.jobs | {name: (body.replace(old, new), before)})
-            self.assertEqual([it.partition(said)[0] for it in wrong], [f"{name}: "], wrong)
+            self.noticed(name, body.replace(old, new), before, said)
+
+    def noticed(self, name, body, before, said):
+        wrong = faults(self.jobs | {name: (body, before)})
+        self.assertEqual([it.partition(said)[0] for it in wrong], [f"{name}: "], wrong)
 
     def test_each_job_that_runs_the_compiler_on_a_mac_keeps_its_reports(self):
         self.assertEqual(faults(self.jobs), [])
@@ -346,15 +349,9 @@ class WorkflowsTest(unittest.TestCase):
         asks, edits = COLLECT % "failure()", "name: Edit what the compiler says and check the result\n"
         crashes = f"    env: {{CRASHES: own/{SCRIPT}}}\n    steps:\n"
         folder = "    defaults: {run: {working-directory: rattle}}\n    steps:\n"
-        declared = f"    env:\n      CRASHES: own/{SCRIPT}\n"
-        body = self.jobs["release.yml try"][0]
-        moved = body[body.index(declared) : body.index("        with:\n          pattern:")]
-        elsewhere = moved.removeprefix(declared) + declared.replace("    env", "        env").replace("      C", "          C")
         for name, old, new, said in (
             ("release.yml try", "if: runner.os == 'macOS'", "if: runner.os == 'Linux'", "the script isn't there"),
             ("release.yml try", "CRASHES: own/", "CRASHES: ", "CRASHES doesn't name"),
-            ("release.yml try", declared, declared.replace("env", "outputs"), "CRASHES doesn't name"),
-            ("release.yml try", moved, elsewhere, "CRASHES doesn't name"),
             ("macos.yml itself", "    steps:\n", crashes, "CRASHES doesn't name"),
             ("macos.yml run", "    steps:\n", crashes, "CRASHES is set a second time"),
             ("macos.yml itself", "    steps:\n", folder, "CRASHES doesn't name"),
@@ -370,12 +367,32 @@ class WorkflowsTest(unittest.TestCase):
         with mock.patch.dict(KEEP, {"macos.yml tests": "tests"}):
             self.assertIn("macos.yml tests: two of its machines would upload to one name", faults(self.jobs))
 
+    def test_the_declaration_may_stand_anywhere_in_its_env(self):
+        """But all steps have to see it, so it can't be an output of the job or belong to one of the steps."""
+        body, before = self.jobs["release.yml try"]
+        line, step = f"      CRASHES: own/{SCRIPT}\n", "        with:\n          pattern:"
+        self.assertEqual((body.count(line), body.count(step)), (1, 1))
+        for beside in ("", "\n", "      OTHER: 1\n", "\n      OTHER: 1\n\n"):
+            with self.subTest(beside=beside):
+                own = body.replace(line, beside + line)
+                self.assertEqual(faults(self.jobs | {"release.yml try": (own, before)}), [])
+                output = own.replace(line, f"    outputs:\n{line}")
+                later = own.replace(line, "").replace(step, f"        env:\n    {line}{step}")
+                for wrong in (output, later):
+                    self.noticed("release.yml try", wrong, before, "CRASHES doesn't name")
+                # On a Mac's own page it is the workflow that declares it.
+                shared = {
+                    name: (it, re.sub("(?m)^  CRASHES: ", beside.replace("      ", "  ") + r"\g<0>", env))
+                    for name, (it, env) in self.jobs.items()
+                }
+                self.assertEqual(faults(shared), [])
+
     def test_the_name_may_stand_anywhere_in_its_step(self):
         body, before = self.jobs["macos.yml tests"]
-        old = "          chmod +x rattle/build/rattle\n          echo"
-        self.assertEqual(body.count(old), 1)
-        for new in (old.replace("\n", "\n\n"), "          echo"):
-            self.assertEqual(faults(self.jobs | {"macos.yml tests": (body.replace(old, new), before)}), [])
+        [echo] = (line for line in NAME if "echo" in line)
+        self.assertEqual(body.count(f"\n{echo}\n"), 1)
+        for new in (body.replace(echo, f"\n{echo}"), body.replace("          chmod +x rattle/build/rattle\n", "")):
+            self.assertEqual(faults(self.jobs | {"macos.yml tests": (new, before)}), [])
 
     def test_a_new_job_is_noticed_in_every_form(self):
         start, on = "  new:\n    strategy:\n      matrix:", "    runs-on: ${{ matrix.mac }}\n"
