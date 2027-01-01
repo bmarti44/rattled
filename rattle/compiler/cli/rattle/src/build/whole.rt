@@ -1,12 +1,13 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: the executable gets the runtime of a build with no proofs.
+// Release the MIR and first executable before linking again.
 
 //! Builds an executable from all its crates' MIR, as a verdict does, but with no proofs. A second link
 //! gives the same code the runtime that says why a program ends.
 
 use crate::{config, proved};
-use backend::Program;
+use backend::{Built, Program};
 use base::ItemId;
 use cli::arguments::Arguments;
 use cli::{disk, messages, steps};
@@ -21,11 +22,11 @@ const FOR_FOREIGN_CODE: &str =
 #[unconfined]
 pub fn write_executable(
     arguments: &Arguments<'_>,
-    bodies: &[Bodies],
+    bodies: Vec<Bodies>,
     pool: &Pool,
 ) -> Result<(), String> {
     let (mut crates, mut foreign) = (Vec::new(), Vec::new());
-    for it in bodies {
+    for it in &bodies {
         crates.push(unit_of(it)?);
         foreign.append(&mut it.foreign().to_vec());
     }
@@ -37,16 +38,17 @@ pub fn write_executable(
     let main = ItemId::root(arguments.crate_name).child("main");
     let program = Program {
         crates: &crates,
-        hints: bodies,
+        hints: &bodies,
         assembly: &[],
         main,
         limits: arguments.limits,
         runtime: arguments.runtime(),
     };
     let message = match proved::build(arguments, program, config::of(arguments), pool) {
-        Ok(built) => {
-            let executable = built
-                .unlinked
+        Ok(Built { bytes, unlinked, .. }) => {
+            // The build and its checks need the first link. Only the objects go into the second.
+            drop((bytes, crates, bodies));
+            let executable = unlinked
                 .link(arguments.limits, arguments.runtime(), pool)
                 .map_err(|error| steps::link_error(arguments, &error))?;
             return disk::write_executable(arguments.output, &executable);
@@ -55,7 +57,7 @@ pub fn write_executable(
     };
 
     // The link knows such a function only by its id.
-    if let Some(name) = Bodies::undefined(bodies, main) {
+    if let Some(name) = Bodies::undefined(&bodies, main) {
         return Err(format!("error: {}", messages::undefined(name.as_str())));
     }
     if foreign.is_empty() {

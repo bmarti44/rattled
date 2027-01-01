@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a build refuses crates that lack the checks of the others, a dev build can take what
 // hasn't changed from a cache on the disk, a session can have a process of its own build or fill that cache, and the theorem
-// step answers as an incremental build does.
+// step answers as an incremental build does. A whole build takes ownership of its MIR.
 
 //! A whole program's build in one process. It checks no proof, so it gives no verdict.
 //!
@@ -217,7 +217,7 @@ fn build_listed<'a>(
             // This compiles the built crates too, so the size of the source doesn't tell its work.
             pool.grow(most_threads, started);
             pool.set_brief(false);
-            whole::write_executable(arguments, &build.bodies, pool)?;
+            whole::write_executable(arguments, build.bodies, pool)?;
         }
     }
     note_unproved()
