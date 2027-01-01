@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `two_readings` and `driver_prelude` are new.
+// Changed by the Rattled project: `two_readings`, `driver_prelude` and `history` are new.
 
 //! Unit tests of the front end's phases.
 
@@ -71,6 +71,8 @@ mod habits;
 mod handed_to_threads;
 mod header;
 mod hidden_in_a_call;
+#[path = "../../tests/common/history.rs"]
+mod history;
 mod hlevel;
 mod holes;
 mod ide;

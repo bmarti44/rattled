@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a field of `ModuleExports` is new.
-// The builder and printer fixture tests can load the checked module Prim.Derive.
+// Two independent sets of files can each load the checked module Prim.Derive.
 
 //! Checks that the print of what was built ([`crate::print`]) reads back: a text is driven through an entry group by group, as a host's
 //! would be, and what the entry printed is driven again.
@@ -47,6 +47,18 @@ pub(super) fn files(dirs: &[&str]) -> Vec<std::path::PathBuf> {
     }
     files.sort();
     files
+}
+
+/// The two halves of a corpus of independent file checks. All readings of a file stay together.
+pub(super) fn half(dirs: &[&str], part: usize) -> Vec<std::path::PathBuf> {
+    files(dirs).into_iter().skip(part).step_by(2).collect()
+}
+
+pub(super) fn finished(path: &std::path::Path) {
+    super::history::finished(|| {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        serde_json::json!(path.strip_prefix(root).expect("a file in the tree"))
+    });
 }
 
 /// The first line in which two texts differ, as each has it.
@@ -443,6 +455,9 @@ fn all_read_back(all: &[std::path::PathBuf], cache: Option<&std::path::Path>) ->
                     match held {
                         Ok(driven) => {
                             found.0 += usize::from(driven.is_some());
+                            if cache.is_none() {
+                                finished(path);
+                            }
                             let mut places = places.lock().unwrap();
                             let [compared, all] = driven.unwrap_or_default();
                             *places = [places[0] + compared, places[1] + all];
@@ -482,8 +497,17 @@ fn all_read_back(all: &[std::path::PathBuf], cache: Option<&std::path::Path>) ->
 
 /// The accepted fixtures and antt's own library read back from their prints.
 #[test]
-fn the_prints_of_the_accepted_fixtures_and_the_library_read_back() {
-    let all = files(&["fixtures/surface/accept", "lib/src"]);
+fn the_prints_of_the_accepted_fixtures_and_the_library_read_back_1() {
+    read_back_part(0);
+}
+
+#[test]
+fn the_prints_of_the_accepted_fixtures_and_the_library_read_back_2() {
+    read_back_part(1);
+}
+
+fn read_back_part(part: usize) {
+    let all = half(&["fixtures/surface/accept", "lib/src"], part);
     let driven = all_read_back(&all, None);
     assert_eq!(driven, all.len(), "every one of them can be driven");
 }
@@ -10997,7 +11021,7 @@ fn what_is_handed_over_and_the_texts_scope_are_apart() {
 /// A front end's call of a prefix operator `←_` is written prefix, `←_ a`: in operator form it would put `←` first in a bracket wherever it is an argument, and
 /// `(← a)` is a nested action, or is refused as ambiguous. The print reads back, alone and as an argument. (No text
 /// gives the second: `(← a)` is refused. What a text does give, sections and a `do` block's statements among it, is the fixture
-/// `core/OperatorsWithTheArrow.antt`, whose print [`the_prints_of_the_accepted_fixtures_and_the_library_read_back`] reads back.)
+/// `core/OperatorsWithTheArrow.antt`, whose print [`read_back_part`] reads back.)
 #[test]
 fn a_call_of_an_operator_that_begins_with_the_arrow_is_written_prefix() {
     let mut h = Host::over("");
