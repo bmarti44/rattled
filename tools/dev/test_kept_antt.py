@@ -5,6 +5,8 @@ import hashlib
 import io
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -335,10 +337,11 @@ class KeptAntt(unittest.TestCase):
     def test_a_large_machine_gets_only_the_program(self):
         folder, files = self.made()
         self.give("large", folder)
-        self.assertEqual(self.job("large", "program", files)[1:], ({"program": "taken"}, None))
+        named = f"{hashlib.sha256(b'program').hexdigest()}  antt"
+        self.assertEqual(self.job("large", "program", files)[1:], ({"program": named}, None))
         build = self.root / "large/rattle/build"
         self.assertEqual({it.name: it.read_bytes() for it in build.iterdir()}, {"antt": b"program"})
-        # A machine that compiles its own goes on, but may not say that it took the one that another job compares.
+        # A machine that compiles its own goes on, but its Bazel gets none that another job would compare.
         for name, change, listed in (
             ("damaged", lambda folder: os.truncate(folder / "antt.tar", 5000), files),
             ("another", lambda folder: None, "0" * 64),
@@ -351,6 +354,59 @@ class KeptAntt(unittest.TestCase):
             self.assertEqual((outputs, failed), ({}, None))
             self.assertEqual([*(self.root / name / "rattle/build").iterdir()], [])
         self.assertEqual(self.job("none", "program", files)[1:], ({}, None))
+
+    def test_bazel_takes_only_the_program_that_the_first_job_named(self):
+        right, other = (f"{hashlib.sha256(text).hexdigest()}  antt" for text in (b"program", b"other"))
+        whole = f"{'0' * 64}  the compiler for x86-64\n{right}\n{'0' * 64}  rattle"  # as the native workflows say it
+        for number, (content, sums, taken) in enumerate(
+            (
+                (b"program", right, True),
+                (b"program", whole, True),
+                (b"program", other, False),
+                (b"other", whole, False),
+                (b"", right, False),
+                (None, whole, False),
+                (None, "", False),
+                (b"program", "", False),
+                (b"program", None, False),
+                (b"program", right.replace("antt", "rattle"), False),
+                (b"program", f"{right}\n{other}", False),
+            )
+        ):
+            root = self.root / f"use-{number}"
+            for folder in ("tools/ci", "rattle/build"):
+                (root / folder).mkdir(parents=True)
+            script = shutil.copy(CI / "use-antt", root / "tools/ci")
+            if content is not None:
+                (root / "rattle/build/antt").write_bytes(content)
+            settings = {name: value for name, value in os.environ.items() if name != "SUMS"}
+            settings |= {} if sums is None else {"SUMS": sums}
+            done = subprocess.run([script], env=settings, capture_output=True, text=True)
+            self.assertEqual(done.returncode == 0, taken, (content, sums, done))
+            option = root / "rattle/user.bazelrc"
+            self.assertEqual(option.read_text() if option.exists() else "", "build --//bazel:antt=//:build/antt\n" * taken)
+
+    def test_each_job_that_takes_the_program_knows_which(self):
+        workflows, found = CI.parents[1] / ".github/workflows", []
+        for file in sorted(workflows.glob("*.yml")):
+            for job in re.split(r"(?m)^(?=  [\w-]+:\n)", file.read_text(encoding="utf-8"))[1:]:
+                head, *steps = re.split(r"(?m)^      - ", job)
+                for number, step in enumerate(steps):
+                    if "tools/ci/use-antt" in step:
+                        settings = re.findall(r"(?m)^ +SUMS: (.*)$", head) + re.findall(r"(?m)^ +SUMS: (.*)$", step)
+                        found.append((file.name, job.partition(":")[0].strip(), *settings))
+                        self.assertNotIn("continue-on-error", step)
+                        if file.name == "tests.yml":  # It has to take it whenever the step before has it.
+                            self.assertIn("\n        if: ${{ steps.antt.outputs.program }}\n", step)
+                            self.assertRegex(
+                                steps[number - 1], r"\n        id: antt\n(.*\n)*.* tools/ci/kept_antt\.py program( |$)"
+                            )
+                        else:
+                            self.assertNotIn("\n        if:", step)
+        sums = "${{ needs.compiler.outputs.sums }}"
+        mac = [("macos.yml", job, sums) for job in ("whole", "foreign", "threads", "prove", "verdict", "verdicts")]
+        large = ("tests.yml", "test", "${{ steps.antt.outputs.program }}")
+        self.assertEqual(found, [("arm64-linux.yml", "verdicts", sums), *mac, large])
 
     def test_the_name_has_all_that_the_files_depend_on(self):
         mock.patch.stopall()
