@@ -1,13 +1,9 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# By the Rattled project. Disposable comparison on trial/twenty-image-build only.
+# SPDX-License-Identifier: Apache-2.0
 name: Diff
 
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
 
 permissions:
   contents: read
@@ -15,38 +11,78 @@ permissions:
 defaults:
   run:
     shell: bash
+    working-directory: .
 
 jobs:
-  diff:
+  image:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 180
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
+      - name: Exercise the timers, intervals and byte comparisons
+        working-directory: tools/image-trial
+        run: python3 -B -m unittest -v test_compare
 
-      - name: Get their compilers
+      - name: Fetch the published builder
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
+        run: bash tools/image-trial/build.sh fetch
 
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
+      - name: Build from cold in both orders and compare every rebuild
+        run: bash tools/image-trial/build.sh build
 
-      - name: Keep the difference
+      - name: Measure noise and select one build for independent confirmation
+        id: setup
+        run: bash tools/image-trial/proofs.sh setup
+
+      - name: Collect additional counters where the runner permits them
+        run: bash tools/image-trial/proofs.sh profile
+
+      - name: Measure the four kinds of proof steps and the larger controls
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bash tools/image-trial/proofs.sh compare
+
+      - name: Keep measurements before the independent checks
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: difference
-          path: difference
+          name: image-timings
+          path: times
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Exercise the actual selected compiler on refusals and deep inputs
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bash tools/image-trial/proofs.sh refuse
+
+      - name: Check finished modules in both kernels and compare their statements
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bash tools/image-trial/proofs.sh check
+
+      - name: Test the image allocator and memory routines
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bash tools/image-trial/check.sh image
+
+      - name: Compare every reply to the same whole theorem
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bash tools/image-trial/check.sh exchanges
+
+      - name: Make all inputs afresh at a common stamp and compare every file
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bash tools/image-trial/proofs.sh control
+
+      - name: Run gate stack, refusal and kernel tests with the selected settings
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bash tools/image-trial/check.sh gate
+
+      - name: Keep comparisons and counts only
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: image-checks
+          path: times
+          retention-days: 14
+          if-no-files-found: error
