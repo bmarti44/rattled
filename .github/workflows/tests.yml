@@ -570,16 +570,14 @@ jobs:
         run: timeout --signal=INT --kill-after=1m 29m python3 tools/ci/shares.py take "$PART" "$PARTS" || [[ $? = 124 || $? = 137 ]]
 
       # If the compiler job found no bundle, keep these fresh steps for later runs with this compiler. Nothing in this run waits for
-      # them, so it isn't red either if they can't be kept.
+      # them. It is still red if one wasn't made from scratch here or has changed since.
       - name: Pack the early steps from the library
         id: layers
         if: ${{ env.HANDING && needs.compiler.outputs.early && !needs.compiler.outputs.layers && matrix.part == 4 }}
-        continue-on-error: true
         run: python3 tools/ci/layers.py pack
 
       - name: Keep the early steps for this compiler
         if: ${{ steps.layers.outputs.name }}
-        continue-on-error: true
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: ${{ steps.layers.outputs.name }}

@@ -188,13 +188,13 @@ class Layers(unittest.TestCase):
         [take], [pack] = steps["take"], steps["pack"]
         self.assertIn("if: ${{ env.HANDING && needs.compiler.outputs.layers }}\n", take)
         self.assertLess(test.index("layers.py take"), test.index("shares.py prove"))
-        # Only part 4 keeps them, before any test runs there, and this run goes on if it can't.
+        # Only part 4 keeps them, before any test runs there. A fault in what it packs isn't silent.
         early = "env.HANDING && needs.compiler.outputs.early && !needs.compiler.outputs.layers && matrix.part == 4"
-        self.assertIn(f"if: ${{{{ {early} }}}}\n        continue-on-error: true\n", pack)
+        self.assertIn(f"if: ${{{{ {early} }}}}\n", pack)
         self.assertLess(test.index("shares.py prove"), test.index("layers.py pack"))
         self.assertLess(test.index("layers.py pack"), test.index("id: tested\n"))
         keep = test.split("- name: Keep the early steps for this compiler\n")[1].split("\n\n")[0]
-        self.assertIn("continue-on-error: true\n", keep)
+        self.assertNotIn("continue-on-error", pack + keep)
         self.assertNotRegex(
             test.split("steps:\n", 1)[0] + workflow.split("\n  all-tests:\n")[1], "LAYERS|outputs.fresh|outputs.made"
         )
