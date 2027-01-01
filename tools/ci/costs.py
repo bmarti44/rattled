@@ -281,11 +281,12 @@ def inside(jobs):
 
 
 def of_github(file, problems):
-    """Each job's start, end and steps, in seconds, by the job's name. And the names of those that were skipped: GitHub has only one
-    for a whole matrix, or for all jobs of a workflow that this one calls."""
+    """Each job's start, end and steps, in seconds, by the job's name. Then the start of each that still goes, and the
+    names of those that were skipped: GitHub has only one for a whole matrix, or for all jobs of a workflow that this one calls."""
 
-    def at(it):
-        return [datetime.fromisoformat(it[key].replace("Z", "+00:00")).timestamp() for key in ("started_at", "completed_at")]
+    def at(it, *keys):
+        keys = keys or ("started_at", "completed_at")
+        return [datetime.fromisoformat(it[key].replace("Z", "+00:00")).timestamp() for key in keys]
 
     try:
         listed = [json.loads(line) for line in file.read_text().splitlines()]
@@ -293,10 +294,11 @@ def of_github(file, problems):
         if not done:
             raise ValueError("it names no job that has ended")
         ran = {it["name"]: (*at(it), [(step["name"], *at(step)) for step in it["steps"] if step["completed_at"]]) for it in done}
-        return ran, {it["name"].partition(" (${{")[0] for it in listed if it["conclusion"] == "skipped"}
+        going = {it["name"]: at(it, "started_at")[0] for it in listed if it["conclusion"] is None}
+        return ran, going, {it["name"].partition(" (${{")[0] for it in listed if it["conclusion"] == "skipped"}
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         problems.append(f"What GitHub says about the jobs is no use: {str(error)[:100]}")
-        return {}, set()
+        return {}, {}, set()
 
 
 def programs(folders, problems):
@@ -379,9 +381,9 @@ def account(name, commands, said):
 
 def report(folder, jobs_file=None):
     """All there is to know, for costs.json, and the lines for the page."""
-    problems, github, skipped = [], {}, set()
+    problems, github, going, skipped = [], {}, {}, set()
     if jobs_file:
-        github, skipped = of_github(jobs_file, problems)
+        github, going, skipped = of_github(jobs_file, problems)
     folders, jobs = [], defaultdict(list)
     for it in sorted(it for it in folder.iterdir() if it.is_dir()) if folder.is_dir() else ():
         # If a job that was started again keeps nothing, GitHub still has what it kept before.
@@ -390,7 +392,7 @@ def report(folder, jobs_file=None):
             problems.append(f"{it.name} isn't counted: its job was skipped, so an earlier attempt kept it")
             continue
         # The two clocks can differ a little.
-        commands, (start, end, _) = job(it, problems), github.get(name, (0, math.inf, ()))
+        commands, (start, end, _) = job(it, problems), github.get(name, (going.get(name, 0), math.inf, ()))
         if any(not start - 5 <= command.began <= end + 5 for command in commands):
             problems.append(f"{it.name} isn't counted: it is from another time than its job, so an earlier attempt kept it")
             continue

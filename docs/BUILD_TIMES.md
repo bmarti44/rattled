@@ -291,7 +291,7 @@ gh api --paginate "repos/bmarti44/rattled/actions/runs/RUN/jobs?per_page=100" --
 python3 tools/ci/costs.py costs jobs.jsonl
 ```
 
-If a job was started again and then kept nothing, GitHub still gives what its earlier attempt kept. The report leaves that out and says so below the table.
+If a job was started again and then kept nothing, GitHub still gives what its earlier attempt kept. The report leaves that out and says so below the table. Make it when the run has ended: GitHub doesn't list a job that still waits for others, so what an earlier attempt of that one kept would count.
 
 Without the artifact `costs-all-tests` the report is incomplete, and its total can't be compared with another run's. The upload may have failed, or the workflow is older than it. What `.github/workflows/tests.yml` says at the run's commit tells which. Before that artifact, the last job's measurements are missing or in `part-rest`, and those of a large machine's first tests are in `first`. The command leaves out both.
 
