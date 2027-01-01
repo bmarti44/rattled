@@ -36,13 +36,13 @@ MOST, INSIDE = 30, 12  # rows of the ranking, and of what ran inside a test
 TIMED = "variants-time-v1"
 STEP = re.compile(r"(?:Checking|Running) the ([\w-]+?)(?: step)? of //([^:]*):(\S+)")
 JOBS = (  # an artifact's name, and GitHub's for the job that kept it
-    (r"part-rest", r"all tests"),  # what the last job measured itself
     (r"part-(\w+)", r"test (\1)"),
     (r"first", r"test (1)"),  # what a merge waits for, on the large machine
     (r"costs-twins", r"test (1)"),  # what this machine compares after its tests
     (r"arm64-(.+)-(\w+)", r"arm64 (\1, \2 loads)"),
     (r"costs-antt-([a-z]+)-(\w+)", r"antt / \1 (\2)"),
     (r"costs-antt-([a-z]+)", r"antt / \1"),
+    (r"costs-all-tests", r"all tests"),
     (r"costs-(.+)", r"\1"),
 )
 ON_GITHUB = 4  # processors, for a run without ledgers
