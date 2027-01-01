@@ -555,6 +555,35 @@ class Faults(unittest.TestCase):
                     cell = match["one_run"]("antt", str(self.at), "", text, "-", f"{status}{verdict}", {})
                 self.assertEqual(cell, "right" if whole else "broke")
 
+    def test_a_false_statement_that_was_admitted_is_told_of_even_if_the_run_was_killed(self):
+        """Such a run scores nothing. But AnTT said that its kernel holds a proof of what is false, and that can't wait."""
+        tool = self.tool("statement")
+        table, texts = tool["Table"](tool["TABLE"]), tool["read_texts"]()[0]
+        for status, admitted, loud in (
+            (0, True, "1 (e2,e3@BOOM:boom)"),
+            (-9, True, "1 (e2,e3@BOOM:boom:in-a-broken-run)"),
+            (1, True, "1 (e2,e3@BOOM:boom:in-a-broken-run)"),
+            (-9, False, ""),
+        ):
+
+            def antt(command, env, status=status, admitted=admitted, **_):
+                if env.get(tool["faults"].SWITCH) != "e2,e3" or not command[-1].startswith("BOOM"):
+                    return mock.Mock(returncode=-9, stdout=b"", stderr=b"")
+                boom = {"name": "boom", "span": {"bytes": [0, 1]}, "errors": [], "status": "admitted" if admitted else "rejected"}
+                return mock.Mock(
+                    returncode=status, stdout=json.dumps({"verdict": "accepted", "declarations": [boom]}).encode(), stderr=b""
+                )
+
+            with self.subTest(status=status, admitted=admitted), tempfile.TemporaryDirectory() as work:
+                score = tool["Score"]()
+                with mock.patch("subprocess.run", antt), contextlib.redirect_stdout(io.StringIO()):
+                    tool["run_and_judge"]("antt", work, 1, table, texts, score)
+                self.assertEqual(score.word() == ("LOUD", 2), bool(loud))
+                self.assertIn(f"admitted what is false: {loud or '0 (none)'}, ", score.line())
+                rows = [line.split("\t") for line in Path(work, "out/rows.tsv").read_text().splitlines()]
+                [who] = [row[3] for row in rows if row[:2] == ["e2,e3", "BOOM"]]
+                self.assertEqual(who == "broke", status != 0)
+
     def test_each_verdict_has_the_exit_status_that_antt_gives_it(self):
         files = "antt-cli/src/lib.rs", "antt-elab/src/session/reports.rs"
         source, names = ((ANTT / "crates" / file).read_text() for file in files)

@@ -389,6 +389,7 @@ class Runs:
         open(os.path.join(self.reports, "%s@%s.json" % (on, short)), "wb").write(
             ran.stdout
         )
+        admitted = []
         try:
             report = json.loads(ran.stdout)
             declarations = {
@@ -401,6 +402,7 @@ class Runs:
                 }
                 for d in report["declarations"]
             }
+            admitted = [n for n, d in declarations.items() if d["status"] == ADMITTED]
             if not fits_its_verdict(ran.returncode, report["verdict"]):
                 raise ValueError  # it was killed, for one
             with open(
@@ -413,7 +415,12 @@ class Runs:
                 "declarations": declarations,
             }
         except (ValueError, KeyError, TypeError):
-            return {"exit": ran.returncode, "verdict": "no-report", "declarations": {}}
+            return {
+                "exit": ran.returncode,
+                "verdict": "no-report",
+                "declarations": {},
+                "admitted": admitted,  # only to tell of what is false: such a run scores nothing
+            }
 
     def make(self, keys):
         todo = sorted(set(keys) - set(self.got))
@@ -674,6 +681,10 @@ def run_and_judge(antt, work, jobs, table, texts, score):
         for name in texts[short].false:
             if seen["declarations"].get(name, {}).get("status") == ADMITTED:
                 score.false_admitted.append("%s@%s:%s" % (on, short, name))
+            elif name in seen.get("admitted", ()):
+                score.false_admitted.append(
+                    "%s@%s:%s:in-a-broken-run" % (on, short, name)
+                )
     # The table as this run would write it: a '*' row stays, and a text that departs from it gets a row of its own.
     with open(
         os.path.join(work, "out", "expected.proposed.tsv"), "w", encoding="utf-8"
