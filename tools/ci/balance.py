@@ -31,8 +31,7 @@ def families(rules, through=()):
     every = [*rules.items(), *beside.items()]
     programs = {label for label, rule in every if label != BEFORE_PROOFS and rule["ruleClass"].endswith(("binary", "join"))}
     # Nor is NAME.tests a target, which is a crate with its tests. Its users on two machines would prove it twice.
-    handed = given()
-    crates = {label for label, rule in beside.items() if label not in programs and proves(label, rule, handed)}
+    crates = {label for label, rule in beside.items() if label not in programs and proved(rule)}
     known = programs.union(rules, crates)
     # Follow what isn't a target, and output files, only from a consumer. In particular a file group that lists all the
     # verdicts for the query doesn't require anyone to build them together.
@@ -81,17 +80,21 @@ def families(rules, through=()):
         yield sorted(name for name in group if name in rules)
 
 
-def given():
-    """The crates whose proofs the parts hand each other."""
-    return {label for group in json.loads(SHARES.read_text(encoding="utf-8")) for label in group}
+def says(rule, name):
+    return any(it["name"] == name and it.get("booleanValue") for it in rule.get("attribute", ()))
+
+
+def proved(rule):
+    """Whether it is a crate or program of Rattle's with a proof."""
+    return rule["ruleClass"] in ("_binary", "_conditional_binary", "_library") and says(rule, "proved")
 
 
 def proves(label, rule, handed):
-    """Whether building this target checks a proof that no other part hands over."""
+    """Whether building this target surely makes a proof that no other part hands over. A program that has one needs it. A
+    library can leave its own to others. What a target needs only through others doesn't count here."""
     if rule["ruleClass"] == "_theorem_test":
         return handed.isdisjoint(rule["ruleInput"])
-    is_proved = any(it["name"] == "proved" and it.get("booleanValue") for it in rule.get("attribute", ()))
-    return is_proved and rule["ruleClass"] in ("_binary", "_conditional_binary", "_library") and label not in handed
+    return proved(rule) and label not in handed and (rule["ruleClass"] != "_library" or says(rule, "proves_on_build"))
 
 
 def machine(value):
@@ -135,7 +138,7 @@ def divide(rules, initial, readings, pinned, through=()):
             stays[tuple(group)] = next(iter(fixed), owners[group[0]])
     # A part without a target is red. So is one whose receipts name no proof that it made (receipts.report), and part 11 has
     # no share, nor has any part if all jobs start again. So each keeps its cheapest program with such a proof, if it has one.
-    handed = given()
+    handed = {label for group in json.loads(SHARES.read_text(encoding="utf-8")) for label in group}
     own = {label for label, rule in rules.items() if proves(label, rule, handed)}
     keeps = set()
     for group in sorted(moves, key=lambda group: (own.isdisjoint(group), group not in stays, moves[group], group)):
@@ -159,7 +162,7 @@ def divide(rules, initial, readings, pinned, through=()):
     for i, labels in enumerate(initial, 1):
         for label in labels:
             result[chosen.get(label, i) - 1].append(label)
-    # All that a part had can belong to the programs of others.
-    if any((old and not new) or (own.intersection(old) and own.isdisjoint(new)) for old, new in zip(initial, result)):
+    # All that a part had can belong to the programs of others, or its only proof can be one that `proves` isn't sure of.
+    if any(new != old and own.isdisjoint(new) for old, new in zip(initial, result)):
         return initial
     return result

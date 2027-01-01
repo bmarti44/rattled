@@ -24,8 +24,11 @@ import tests  # noqa: E402
 from receipts_for_tests import row  # noqa: E402
 
 
-def rule(kind, *inputs, proved=False):
-    return {"ruleClass": kind, "ruleInput": list(inputs), "attribute": [{"name": "proved", "booleanValue": proved}]}
+def rule(kind, *inputs, **says):
+    """As the query gives it. A crate or program has a proof unless it says otherwise."""
+    says = {"proved": True, "proves_on_build": True} | says
+    attributes = [{"name": name, "booleanValue": value} for name, value in says.items()]
+    return {"ruleClass": kind, "ruleInput": list(inputs), "attribute": attributes}
 
 
 class Starts(unittest.TestCase):
@@ -103,7 +106,7 @@ class Programs(unittest.TestCase):
             {"name": f"{name}_image", "ruleClass": "rust_binary", "ruleInput": ["//p:crate"]},
             {"name": "//other:files", "ruleClass": "filegroup", "ruleInput": [name]},
             {"name": "//:unused", "ruleClass": "_binary", "ruleInput": ["//p:1", "//p:2"]},
-            rule("_library", "//p:crate", proved=True) | {"name": "//lib:it.tests"},
+            rule("_library", "//p:crate") | {"name": "//lib:it.tests"},
         ]
         # A crate with its tests is manual too. Whoever needs its proof stays together, and whoever uses the crate needn't.
         tested = ["//lib:it", "//lib:it_run", "//lib:it_run_harness", "//lib:it_test"]
@@ -174,18 +177,23 @@ class Sound(unittest.TestCase):
         self.large = f"{tests.LONELY}:large_code_test"
         self.rules[self.large] = rule("_run_test")
 
-    def plan(self, late):
+    def plan(self, late, through=()):
         """What the independent job lists if the machine of part `late` comes twenty minutes after the others."""
         speeds = " ".join("127+1200" if part == late else "100" for part in range(1, 18))
         needed, file = {name: {name} for name in tests.COMPILERS}, self.folder / "targets-of-17.json"
         with (
             mock.patch.dict(os.environ, PART_TIMES=speeds),
-            mock.patch.multiple(tests, all_targets=lambda _: self.rules, users=lambda _: needed, through=tuple),
+            mock.patch.multiple(tests, all_targets=lambda _: self.rules, users=lambda _: needed, through=lambda: through),
             mock.patch.object(tests, "Path", lambda _: file),
             contextlib.redirect_stdout(io.StringIO()),
         ):
             tests.planned(17, tests.SHARING)
         return file, json.loads(file.read_text())["parts"]
+
+    def without_proof(self, part):
+        """None of the programs that it has at first has a proof."""
+        for label in self.plan(None)[1][part - 1]:
+            self.rules[label] = rule(self.rules[label]["ruleClass"], proved=False)
 
     def verdict(self, part, labels):
         """The results of a part in which Bazel builds and passes all that the part asked for."""
@@ -234,8 +242,9 @@ class Sound(unittest.TestCase):
 
     def test_the_part_without_a_share_keeps_a_proof(self):
         """Its large programs need none, and a job whose receipts name no proof of its own is red."""
+        self.without_proof(11)
         program, theorem = f"{tests.LONELY}:proved", f"{tests.LONELY}:theorem_test"
-        self.rules[program] = rule("_binary", proved=True)
+        self.rules[program] = rule("_binary")
 
         def faults(labels, *own):
             steps = [row("taken", "a.theorem"), *(row("made", label) for label in own if label in labels)]
@@ -256,3 +265,20 @@ class Sound(unittest.TestCase):
         # It doesn't count if another part can hand over its crate.
         self.rules[theorem] = rule("_theorem_test", next(iter(json.loads(tests.SHARES.read_text())[0])))
         self.assertIn(program, self.plan(11)[1][10])
+
+    def test_a_part_keeps_all_if_its_proof_is_in_doubt(self):
+        self.without_proof(11)
+        theorem, library, run = (f"{tests.LONELY}:{name}" for name in ("deep_theorem_test", "crate", "run_test"))
+        # A cheaper library whose proof only others ask for doesn't count.
+        self.rules[library] = rule("_library", proves_on_build=False)
+        self.rules[theorem] = rule("_theorem_test", f"{tests.LONELY}:deep")
+        prices = {"_binary": 100, "_theorem_test": 46, "_run_test": 46}
+        balance.PRICES.write_text(json.dumps({"fixed": [100] * 17, "classes": prices, "units": {self.large: 0}}))
+        with self.subTest("a library"):
+            self.assertIn(theorem, self.plan(11)[1][10])
+        # The only proof can be that of a manual program, which a test needs. Nothing says so of the test itself.
+        del self.rules[theorem]
+        self.rules[run] = rule("_run_test", f"{tests.LONELY}:hidden")
+        hidden = rule("_binary") | {"name": f"{tests.LONELY}:hidden"}
+        with self.subTest("a test"):
+            self.assertIn(run, self.plan(11, [hidden])[1][10])
