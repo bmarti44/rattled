@@ -2710,7 +2710,7 @@ esac
         # The same paths pick the files that are there.
         script = script.replace(before, "git ls-files -- ").replace(after, "")
         found = subprocess.run(["bash", "-euc", script], cwd=CI.parents[1], check=True, capture_output=True, text=True).stdout
-        account = {f"antt/tools/par-tests/{name}.py" for name in ("par_tests", "starts", "handed")}
+        account = {f"antt/tools/par-tests/{name}.py" for name in ("par_tests", "starts", "handed", "histories")}
         self.assertLessEqual({"tools/ci/measure.py", "tools/dev/test_ci.py", *account}, {*found.splitlines()})
 
     def test_a_workflow_can_start_each_script(self):
@@ -2722,10 +2722,14 @@ esac
         folder = CI.parents[1] / ".github/workflows"
         gate, text = ((folder / name).read_text(encoding="utf-8") for name in ("antt.yml", "tests.yml"))
         # On GitHub's machines each of the three keeps its account, and a large machine keeps the one of all.
-        self.assertEqual(re.findall(r"\n          name: (antt-gate-.*)", gate), ["antt-gate-all", "antt-gate-${{ matrix.part }}"])
+        self.assertEqual(
+            re.findall(r"\n          name: (antt-gate-.*)", gate),
+            ["antt-gate-required", "antt-gate-all", "antt-gate-${{ matrix.part }}"],
+        )
+        self.assertIn('histories.py list ~/.cache/antt-devloop/*/test-programs.json "$SHA256" "$RUNNER_TEMP/required.json"', gate)
         self.assertEqual(gate.count("~/.cache/antt-devloop/*/account.json\n"), 2)
         last = text.partition("\n  all-tests:\n")[2]
-        asks, gets, adds_up = steps = [step for step in last.split("\n      - ") if "gate" in step]
+        asks, gets, adds_up, completed = steps = [step for step in last.split("\n      - ") if "gate" in step]
         self.assertEqual(sorted(steps, key=last.index), steps)
         # The first step asks in each run. If it had a condition, the gate could be left out and nobody would notice.
         self.assertNotIn("\n        if: ", asks)
@@ -2735,6 +2739,8 @@ esac
         for step, does in (gets, "pattern: antt-gate-*\n"), (adds_up, 'par_tests.py account "${accounts[@]}"'):
             self.assertIn("\n        if: ${{ steps.gate.outputs.needed }}\n", step)
             self.assertIn(does, step)
+        self.assertIn("\n        if: ${{ steps.gate.outputs.needed && !inputs.machine }}\n", completed)
+        self.assertIn('histories.py check gate/antt-gate-required/required.json 3 "${accounts[@]}"', completed)
         script = textwrap.dedent(adds_up.partition("        run: |\n")[2].partition("\n\n")[0])
         account = {"all": {"": [1, hashlib.sha256(b'["a"]').hexdigest()]}, "here": {"": ["a"]}, "share": [1, 1]}
         with tempfile.TemporaryDirectory() as at:
