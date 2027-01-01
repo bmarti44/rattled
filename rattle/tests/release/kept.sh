@@ -201,7 +201,7 @@ for it in "$@"; do
 done
 if [ $command != find ]; then
   [ ${#given[@]} = 0 ] || realpath -- "${given[@]}" >> "$LISTS/files"
-elif [ "$1" = -L ]; then
+elif [[ $1 = -L && " $* " != *' -name '* ]]; then # a search by names covers nothing
   realpath -- "${given[@]}" >> "$LISTS/folders"
 fi
 exec "/usr/bin/$command" "$@"
@@ -382,6 +382,24 @@ run kept
 [ "$(< kept.status)" != 0 ] && [ ! -e kept ] || { wrong 'it was proved without one of its texts'; cat kept.said; }
 chmod 700 programs/low/proofs/Closed
 again
+# The next ones have a text that can't be read or is no proof. So each is refused, unless the runner goes on without it.
+mkdir -p away/shut/lemmas
+echo 'this is no proof' | tee away/One.antt > away/shut/lemmas/One.antt
+# linked TITLE LINK TO [WORDS]
+linked() {
+  echo "== $1"
+  ln -s "$PWD/$3" "programs/low/$2"
+  rm -f kept
+  run kept
+  [ "$(< kept.status)" != 0 ] && [ ! -e kept ] && grep -q "${4:-}" kept.said || { wrong 'it was proved without what the link leads to'; cat kept.said; }
+  again
+}
+chmod 000 away/shut
+linked 'a folder of its texts is a link into a closed one' lemmas away/shut/lemmas "programs/low/lemmas is a link, and what it leads to isn't"
+chmod 700 away/shut
+linked 'the same, but nothing is there' lemmas away/none "programs/low/lemmas is a link, and what it leads to isn't"
+linked 'a link in there leads nowhere' proofs/Nowhere away/none
+linked 'a link in there leads to a folder with a text' proofs/Away away
 
 # What isn't its own stays, however old: old_things FOLDER, all_there FOLDER.
 name=$(printf 'a%.0s' {1..64})
