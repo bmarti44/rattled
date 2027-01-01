@@ -193,11 +193,11 @@ def collect(part, tested="success"):
     errors += receipts.faults(RATTLE, steps)
     for it in steps:
         stored = RATTLE / kept_proofs.KEPT / f"{it.key}.tar"
-        if it.what == "began" and it.key and stored.exists():  # so an earlier run proved it
-            try:
+        try:
+            if it.what == "began" and it.key and stored.exists():  # so an earlier run proved it
                 offered.append([it.step, it.key, digest(stored)])
-            except OSError as why:
-                errors.append(f"unreadable copy of {it.step}. {why!r}")
+        except OSError as why:
+            errors.append(f"unreadable copy of {it.step}. {why!r}")
     # What another part made besides is compared, but it took none of that.
     count = Counter(it.step for it in of_library(steps) if fresh or it.what == "taken")
     errors += [f"more than one configuration made {step}" for step in count if count[step] > 1]
