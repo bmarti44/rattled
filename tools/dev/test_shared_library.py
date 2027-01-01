@@ -765,7 +765,7 @@ exit "$4"
         trial, _, others = workflow.partition("\n  compiler:\n")
         self.assertNotIn("shared_library.py", trial)
         parts = others.partition("\n  test:\n")[2].partition("\n  antt:\n")[0]
-        self.assertEqual(workflow.count("shared_library.py"), 7)  # the last in the last job of a run that asks AnTT both ways
+        self.assertEqual(workflow.count("shared_library.py"), 6)
         self.assertIn(
             "!inputs.machine && github.run_attempt == 1 && github.ref_type == 'branch' && github.ref_name != 'main'", others
         )

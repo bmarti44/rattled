@@ -197,7 +197,7 @@ jobs:
         if: ${{ failure() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: differs-1-${{ github.run_attempt }}
+          name: differs-1
           path: rattle/build/questions/differs
           retention-days: 14
           if-no-files-found: ignore
@@ -699,7 +699,7 @@ jobs:
         if: ${{ !cancelled() && inputs.both_ways }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: both-${{ matrix.part }}-${{ github.run_attempt }} # so a difference stays, also if this job is started again
+          name: both-${{ matrix.part }}
           path: both-*.json
           if-no-files-found: error
 
@@ -707,7 +707,7 @@ jobs:
         if: ${{ failure() && inputs.both_ways }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: differs-${{ matrix.part }}-${{ github.run_attempt }}
+          name: differs-${{ matrix.part }}
           path: rattle/build/questions/differs
           retention-days: 14
           if-no-files-found: ignore
@@ -915,7 +915,7 @@ jobs:
         if: ${{ !cancelled() && inputs.both_ways }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: both-macos-std-${{ github.run_attempt }} # so a difference stays, also if this job is started again
+          name: both-macos-std
           path: both-*.json
           if-no-files-found: error
 
@@ -923,7 +923,7 @@ jobs:
         if: ${{ failure() && inputs.both_ways }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: differs-macos-std-${{ github.run_attempt }}
+          name: differs-macos-std
           path: rattle/build/questions/differs
           retention-days: 14
           if-no-files-found: ignore
@@ -1164,7 +1164,7 @@ jobs:
         if: ${{ !cancelled() && inputs.both_ways }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: both-${{ matrix.target }}-${{ matrix.loads }}-${{ github.run_attempt }} # so a difference stays, also if this job is started again
+          name: both-${{ matrix.target }}-${{ matrix.loads }}
           path: both-*.json
           if-no-files-found: error
 
@@ -1172,7 +1172,7 @@ jobs:
         if: ${{ failure() && inputs.both_ways }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: differs-${{ matrix.target }}-${{ matrix.loads }}-${{ github.run_attempt }}
+          name: differs-${{ matrix.target }}-${{ matrix.loads }}
           path: rattle/build/questions/differs
           retention-days: 14
           if-no-files-found: ignore
@@ -1360,11 +1360,8 @@ jobs:
   both-ways:
     name: both ways
     if: ${{ !cancelled() && !inputs.targets && inputs.both_ways }}
-    needs: [compiler, compile-antt, test, macos-std, arm64]
+    needs: [compiler, compile-antt, test, antt, macos-std, arm64]
     runs-on: ubuntu-24.04
-    permissions:
-      actions: read # to see what earlier attempts left, and which of them asked
-      contents: read
     timeout-minutes: 30
     steps:
       - name: Fail unless each job that this one needs has passed
@@ -1374,9 +1371,17 @@ jobs:
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
           jq -e 'length > 0 and all(.[]; .result == "success")' <<< "$NEEDS" > /dev/null
 
+      # Whichever job is started again, GitHub starts this one again too, since it needs all others. What the first attempt found may
+      # be gone by then. Without the commit no step below runs, so this is the last word.
+      - name: Fail if any job was started again
+        if: ${{ !cancelled() && github.run_attempt != 1 }}
+        run: |
+          echo "error: a run that asks AnTT both ways counts only in its first attempt. Start a new run"
+          exit 1
+
       - name: Get the commit
         id: checkout
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && github.run_attempt == 1 }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -1408,15 +1413,6 @@ jobs:
           pattern: both-*
           path: both
 
-      # As in the job above.
-      - name: Require that no attempt found a disagreement since all jobs were started
-        id: settled
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && github.run_attempt != 1 }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SINCE: ${{ needs.compiler.outputs.attempt }}
-        run: python3 tools/ci/shared_library.py settled "$SINCE"
-
       # Only the first part that makes such a step asked both ways.
       - name: Require two equal copies made in this run for each step taken
         id: shares
@@ -1440,17 +1436,15 @@ jobs:
       - name: Require that each step was compared, but for those that needn't be
         id: both
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: python3 tools/ci/both_ways.py compare both found
 
-      # All runs stop sharing after a notice of the first name. So a step whose own two ways differ leaves none, nor one that died:
-      # that says nothing of how other runs ask. The second name is only for a later attempt of this run.
-      - name: Keep that two jobs disagree, and stop reusing earlier libraries if each step was compared
-        if: ${{ failure() && (steps.shares.outcome == 'failure' || steps.loads.outcome == 'failure') }}
+      # All runs stop sharing after such a notice. So a step whose own two ways differ leaves none, nor one that died: that says
+      # nothing of how other runs ask.
+      - name: Stop reusing earlier libraries if two jobs disagree, though each step was compared
+        if: ${{ failure() && steps.both.outcome == 'success' && (steps.shares.outcome == 'failure' || steps.loads.outcome == 'failure') }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: ${{ steps.both.outcome == 'success' && 'library-disagreement' || 'disagreement-of-this-run-alone' }}
+          name: library-disagreement
           path: library-disagreement.txt
           retention-days: 14
           if-no-files-found: ignore

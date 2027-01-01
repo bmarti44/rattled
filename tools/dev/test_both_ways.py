@@ -20,8 +20,6 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/ci"))
 import arm64_shares  # noqa: E402
 import both_ways  # noqa: E402
-import earlier  # noqa: E402
-import shared_library  # noqa: E402
 import shares  # noqa: E402
 import tests  # noqa: E402
 
@@ -57,32 +55,10 @@ compared 156000000 bytes of a checked folder in 200000 us
 {ASKED}"""
 
 
-def listed(name, attempt, conclusion="success", began=True, later=0):
-    """A job as GitHub lists it. If it isn't started again, it stands there for later attempts too, with the same times. The step
-    that asks has no conclusion if its machine was lost, and no time if the job didn't get that far."""
-    target, _, loads = name.rpartition("-")
-    time = f"2027-01-01T{attempt + 10}:00:00Z"
-    asks = {"name": "Test" if name.isdigit() else "Prove", "conclusion": conclusion, "started_at": time if began else None}
-    steps = [{"name": "Get the commit", "conclusion": "success", "started_at": time}, asks]
-    name = f"test ({name})" if name.isdigit() else f"arm64 ({target}, {loads} loads)" if name in arm64_shares.JOBS else name
-    return {"name": name, "run_attempt": attempt + later, "started_at": time, "steps": steps}
-
-
-def last_job(*jobs):
-    """What the last job says, and its last words. GitHub lists each attempt that left a report, and then these jobs."""
-    there = (it.name.removeprefix("both-").rpartition("-") for it in Path("reports").iterdir())
-    jobs = [*(listed(name, int(attempt)) for name, _, attempt in there), *jobs]
-
-    def get(path):
-        assert path == "runs/13/jobs?filter=all&per_page=100", path
-        return json.dumps({"total_count": len(jobs), "jobs": [it | {"id": number} for number, it in enumerate(jobs)]})
-
+def last_job():
+    """What the last job says, and its last words."""
     said = io.StringIO()
-    with (
-        contextlib.redirect_stdout(said),
-        mock.patch.object(earlier, "get", get),
-        mock.patch.dict(os.environ, GITHUB_RUN_ID="13"),
-    ):
+    with contextlib.redirect_stdout(said):
         try:
             both_ways.compare("reports", "found")
         except SystemExit as why:
@@ -135,17 +111,17 @@ class Marks(unittest.TestCase):
 
 class BothWays(Marks):
     def looked_at(self, *once):
-        """And at the end what wasn't compared, what differed, and what nobody knows the end of."""
-        checks, questions, *lasting = both_ways.told(self.rattle)
-        found, numbers, errors = both_ways.looked_at(self.rattle, checks, set(once), both_ways.with_axioms())
-        return found, numbers, questions, errors, *lasting
+        """And at the end what wasn't compared, and what differed."""
+        checks, questions, differed, errors = both_ways.told(self.rattle)
+        found, numbers, others = both_ways.looked_at(self.rattle, checks, set(once), both_ways.with_axioms())
+        return found, numbers, questions, errors + others, differed
 
     def test_a_step_counts_if_each_of_its_checks_went_both_ways(self):
         self.compared(CORE, record="0" * 64 + ".tar")
         self.mark(CORE, FIRST, NUMBERS)
         self.compared("tests/a/a.verdict")
         found, numbers, _, *wrong = self.looked_at()
-        self.assertEqual((found, wrong), ({"both": {CORE: ["0" * 64], "tests/a/a.verdict": [""]}}, [[], [], []]))
+        self.assertEqual((found, wrong), ({"both": {CORE: ["0" * 64], "tests/a/a.verdict": [""]}}, [[], []]))
         self.assertEqual({numbers[CORE][name] for name in ("checks", "bytes")}, {2, 4_000_000_000})
         # Both checks are of one process, so its peak isn't the sum.
         self.assertEqual((numbers[CORE]["most-by-bytes-kb"], numbers[CORE]["today-us"]), (9437184, 8_000_000))
@@ -163,7 +139,7 @@ class BothWays(Marks):
         self.assertEqual(self.looked_at()[3][0], "bazel/checked_logic.logic ran, and no check of it left a mark")
         self.mark("", place=f"{BIN}/bazel/checked_logic.logic")
         found, _, _, *wrong = self.looked_at()
-        self.assertEqual((found, wrong), ({"both": {"bazel/checked_logic.logic": [""]}}, [[], [], []]))
+        self.assertEqual((found, wrong), ({"both": {"bazel/checked_logic.logic": [""]}}, [[], []]))
 
     def test_a_step_that_was_not_compared_makes_the_job_red(self):
         def beside_another(why):
@@ -186,7 +162,7 @@ class BothWays(Marks):
                 self.step(CORE)
                 leave()
                 found, _, _, *wrong = self.looked_at("//library/std:std")
-                self.assertEqual((wrong, list(found["wrong"])), ([[f"{CORE} {expected}"], [], []], [CORE]))
+                self.assertEqual((wrong, list(found["wrong"])), ([[f"{CORE} {expected}"], []], [CORE]))
                 lines, fault = both_ways.report(self.rattle, 3, "0")
                 self.assertEqual(fault, f"error: {CORE} {expected}")
                 self.assertIn(f"- NOT COMPARED: {CORE} {expected}", lines)
@@ -199,11 +175,11 @@ class BothWays(Marks):
         self.mark(CORE, more="unnamed this", ended="")
         found, _, _, *wrong = self.looked_at()
         unfinished = f"{CORE}: {both_ways.UNFINISHED}"
-        self.assertEqual((wrong, list(found["wrong"])), ([[], [], [unfinished]], [CORE]))
+        self.assertEqual((wrong, list(found["wrong"])), ([[unfinished], []], [CORE]))
         lines, fault = both_ways.report(self.rattle, 3, "0")
         self.assertEqual(fault, f"error: {unfinished}")
-        self.assertIn(f"- NOT FINISHED: {unfinished}", lines)
-        self.assertEqual(json.loads(Path("both-3.json").read_text())["unfinished"], [unfinished])
+        self.assertIn(f"- NOT COMPARED: {unfinished}", lines)
+        self.assertEqual(json.loads(Path("both-3.json").read_text())["errors"], [unfinished])
 
     def test_a_step_whose_two_ways_differ_says_so(self):
         """It doesn't end, so Bazel leaves nothing of it. Its mark is all that shows that this was no lack of memory."""
@@ -211,7 +187,7 @@ class BothWays(Marks):
         why = "antt answers a check and the bytes of its question differently: it accepts both, with other interface"
         file = self.mark(CORE, more=f"question-us 7\nfault {why}")
         found, _, _, *wrong = self.looked_at()
-        self.assertEqual((list(found), wrong), (["both"], [[], [f"{CORE}: {why}"], []]))
+        self.assertEqual((list(found), wrong), (["both"], [[], [f"{CORE}: {why}"]]))
         kept = Path(both_ways.DIFFERS, file.name.removesuffix(".ended"))
         (file.parent / kept).mkdir(parents=True)
         self.step("tests/a/a.verdict")  # which wasn't compared, and that matters less
@@ -249,6 +225,39 @@ class BothWays(Marks):
                 self.assertIn(expected, "\n".join(lines))
                 self.assertIn(expected, fault)
 
+    def test_what_a_process_that_died_left_makes_the_job_red(self):
+        """Its mark can have some of its lines or none, and Bazel has thrown away all outputs of the step."""
+
+        def killed_while_it_kept_both_outputs():
+            file = self.mark(CORE, more=f"unnamed {both_ways.AXIOM}", ended="")
+            (file.parent / both_ways.DIFFERS / file.name).mkdir(parents=True)
+
+        unfinished = "a check of it began and didn't end"
+        cases = {
+            f"{CORE}: {unfinished}": lambda: self.mark(CORE, more="unnamed this", ended=""),
+            f"{CORE}: {unfinished}, and": lambda: [self.mark(CORE, more=more, ended="") for more in ("answer no", "answer n")],
+            f"{CORE}: its two ways differ": killed_while_it_kept_both_outputs,
+            f"an unknown step: {unfinished}": lambda: self.cut(self.mark(CORE, name="new", ended=""), 10**6),
+            "no step writes in '/home'": lambda: self.mark(CORE, place="/home", ended=""),
+            "nobody can read the marks of this job": lambda: shutil.rmtree(self.rattle / both_ways.MARKS),
+        }
+        for expected, leave in cases.items():
+            with self.subTest(expected), contextlib.redirect_stdout(io.StringIO()):
+                self.setUp()
+                self.compared("library/std/std.typing")
+                leave()
+                self.assertIn(expected, both_ways.report(self.rattle, 1, "0")[1])
+
+    def test_what_differed_outlasts_a_fault_of_the_job_itself(self):
+        """Nobody can say then which steps went both ways, but each mark still says what its check found."""
+        for broken in ("with_axioms", "steps", "key_of"):
+            with self.subTest(broken), contextlib.redirect_stdout(io.StringIO()):
+                self.setUp()
+                self.compared("library/std/std.typing")
+                self.mark(CORE, more="fault they differ")
+                with mock.patch.object(both_ways, broken, side_effect=subprocess.CalledProcessError(1, "bazelisk")):
+                    self.assertEqual(both_ways.report(self.rattle, 1, "0")[1], f"error: {CORE}: they differ, and 1 more")
+
     def test_these_need_not_be_compared_here(self):
         self.step("library/core/core.typing", record="1" * 64 + ".taken")
         self.step("compiler/types/types.theorem", record="2" * 64 + ".tar")
@@ -257,7 +266,7 @@ class BothWays(Marks):
         self.step("compiler/cli/rattle/rattle.linked-theorem")
         self.mark("compiler/cli/rattle/rattle.linked-theorem", "today", f"why {both_ways.AXIOM}", "none")
         found, _, _, *wrong = self.looked_at("//compiler/types:types")
-        self.assertEqual(wrong, [[], [], []])
+        self.assertEqual(wrong, [[], []])
         expected = {
             "taken": {"library/core/core.typing": ["1" * 64]},
             "once": {"compiler/types/types.theorem": ["2" * 64]},
@@ -287,7 +296,7 @@ class BothWays(Marks):
                 self.step(step, content="" if step in others else "proof")
                 found, _, _, *wrong = self.looked_at()
                 expected = [f"{step} ran, and no check of it left a mark"]
-                self.assertEqual((found, wrong), ({"both": {CORE: [""]}, "wrong": {step: [""]}}, [expected, [], []]))
+                self.assertEqual((found, wrong), ({"both": {CORE: [""]}, "wrong": {step: [""]}}, [expected, []]))
 
     def test_a_question_with_two_answers_in_one_job_is_red_and_both_outputs_are_kept(self):
         """Nothing differed inside either step, and neither says so."""
@@ -306,7 +315,7 @@ class BothWays(Marks):
         kept = [f"{both_ways.DIFFERS}/{name * 64}-answers" for name in "abc"]
         expected = [f"the question {name * 64} {words} {its}" for name, its in zip("abcd", where)]
         expected[:3] = [f"{line}, with both outputs in {folder}" for line, folder in zip(expected, kept)]
-        self.assertEqual(wrong, [[], expected, []])
+        self.assertEqual(wrong, [[], expected])
         for folder in kept:
             files = {str(it.relative_to(self.rattle / both_ways.MARKS / folder)): it.read_text() for it in self.files_in(folder)}
             theirs = {f"{n}/{Path(it).name}": it for n, it in ((1, CORE), (2, typing))}
@@ -327,11 +336,11 @@ class BothWays(Marks):
         gone, kept = "library/gone/gone.theorem", f"{both_ways.DIFFERS}/{'a' * 64}-answers"
         self.compared(CORE)
         self.mark(gone, more=ASKED.replace(answer(), "answer no"))
-        *_, errors, differed, unfinished = self.looked_at()
+        *_, errors, differed = self.looked_at()
         words = f"the question {'a' * 64} got 2 answers, one of them no: {CORE} in this job, and {gone} in this job"
         self.assertEqual(differed, [f"{words}, with what is left of them in {kept}"])
         self.assertEqual([it.name for it in self.files_in(kept)], ["core.theorem"])
-        self.assertEqual((errors, unfinished), ([f"a check in {BIN}/{gone}.cache belongs to no step that ended: both"], []))
+        self.assertEqual(errors, [f"a check in {BIN}/{gone}.cache belongs to no step that ended: both"])
         # Nor does it need anything of the other.
         self.setUp()
         self.mark(CORE)
@@ -366,6 +375,18 @@ class BothWays(Marks):
                     both_ways.turn()
         with mock.patch.dict(os.environ, BOTH_WAYS="yes"), self.assertRaises(SystemExit):
             both_ways.turn()
+
+    def test_no_job_that_is_started_again_asks_both_ways(self):
+        for attempt, asks in (("1", True), ("2", False), ("10", False)):
+            for options, more in (((), {"BOTH_WAYS": "0"}), (["--define=both_ways=0"], {})):  # of a full run, and of named targets
+                with self.subTest(attempt, options=options), mock.patch.dict(os.environ, more, GITHUB_RUN_ATTEMPT=attempt):
+                    if asks:
+                        self.assertEqual(both_ways.turn(options), "0")
+                    else:
+                        with self.assertRaisesRegex(SystemExit, "only in its first attempt. Start a new run"):
+                            both_ways.turn(options)
+            with mock.patch.dict(os.environ, GITHUB_RUN_ATTEMPT=attempt):
+                self.assertEqual(both_ways.turn(), "")  # which says nothing of other runs
 
     def test_a_full_run_that_asks_both_ways_needs_a_branch_that_never_merges(self):
         """Once its commit is in main, main would take it for a red run of all tests (test_merge.py)."""
@@ -404,83 +425,6 @@ class BothWays(Marks):
         self.assertEqual(having("RATTLED_(BOTH_WAYS|QUESTIONS)", "."), variables)
         sources = (f":!*.{ending}" for ending in ("antt", "rs", "rt", "agda", "dump"))
         self.assertEqual(having("both_ways|BOTH_WAYS|both-ways", ".", *sources), KNOW)
-
-
-class StartedAgain(Marks):
-    """A job whose first attempt found something, and whose second one finds nothing."""
-
-    def attempt(self, number):
-        """Keeps what the job says, as the workflow does, and begins anew on another machine."""
-        with contextlib.redirect_stdout(io.StringIO()):
-            _, fault = both_ways.report(self.rattle, "1", "0")
-        folder = Path("reports", f"both-1-{number}")
-        folder.mkdir(parents=True)
-        Path("both-1.json").rename(folder / "both-1.json")
-        shutil.rmtree(self.rattle)
-        (self.rattle / both_ways.MARKS).mkdir(parents=True)
-        return fault
-
-    def last_job(self):
-        """Its last words, after a second attempt of part 1 and one of each other job."""
-        self.compared(CORE)
-        self.assertEqual(self.attempt(2), "")
-        Path("found").mkdir()
-        Path("found/results-1-of-1.json").write_text("{}")
-        others = {name: {} for name in ("steps", "numbers", "questions")}
-        others |= {name: [] for name in ("errors", "differed", "unfinished")}
-        for name in ("macos-std", *arm64_shares.JOBS):
-            Path("reports", f"both-{name}-1").mkdir()
-            Path("reports", f"both-{name}-1", "both-1.json").write_text(json.dumps({"turn": "0"} | others))
-        return last_job()[1]
-
-    def test_what_a_clean_second_attempt_can_not_hide(self):
-        """Bazel has thrown away all outputs of these steps."""
-        why = "antt answers a check and the bytes of its question differently: it accepts both, with other interface"
-        refused = ASKED.replace(answer(), "answer no")
-
-        def killed_while_it_kept_both_outputs():
-            file = self.mark(CORE, more=f"unnamed {both_ways.AXIOM}", ended="")
-            (file.parent / both_ways.DIFFERS / file.name).mkdir(parents=True)
-
-        cases = {
-            # It has said no to both ways, and a later attempt says yes to the same question.
-            "got 2 answers, one of them no": lambda: self.mark(CORE, more=refused),
-            "got 2 answers, one of them no:": lambda: self.mark(CORE, more=refused, ended=""),
-            f"{CORE}: a check of it began and didn't end": lambda: self.mark(CORE, more="unnamed this", ended=""),
-            # The mark had all its lines, and the process ended before it could give it its last name.
-            f"{CORE}: {why}": lambda: self.mark(CORE, more=f"question-us 7\nfault {why}\nunkept no space", ended=""),
-            f"{CORE}: {why[:40]}": lambda: self.cut(self.mark(CORE, more=f"question-us 7\nfault {why}", ended=""), len(why) - 40),
-            f"{CORE}: its two ways differ": killed_while_it_kept_both_outputs,
-            "an unknown step: a check of it began and didn't end": lambda: self.cut(self.mark(CORE, name="new", ended=""), 10**6),
-            "unknown line 'bytes many'": lambda: self.mark(CORE, more="bytes many"),
-            "unknown mark": lambda: self.mark(CORE, name="other"),
-            "no step writes in '/home'": lambda: self.mark(CORE, place="/home", ended=""),
-            "nobody can read the marks of this job": lambda: shutil.rmtree(self.rattle / both_ways.MARKS),
-        }
-        for expected, leave in cases.items():
-            with self.subTest(expected):
-                self.setUp()
-                self.compared("library/std/std.typing")
-                leave()
-                self.assertNotEqual(self.attempt(1), "")
-                self.assertIn(expected, self.last_job())
-
-    def test_what_differed_outlasts_a_fault_of_the_job_itself(self):
-        """Nobody can say then which steps went both ways, but each mark still says what its check found."""
-        for broken in ("with_axioms", "steps", "key_of"):
-            with self.subTest(broken):
-                self.setUp()
-                self.compared("library/std/std.typing")
-                self.mark(CORE, more="fault they differ")
-                with mock.patch.object(both_ways, broken, side_effect=subprocess.CalledProcessError(1, "bazelisk")):
-                    self.assertIn(f"error: {CORE}: they differ, and 1 more", self.attempt(1))
-                self.assertIn(f"{CORE}: they differ", self.last_job())
-
-    def test_a_clean_second_attempt_mends_all_else(self):
-        """Then each step was compared after all, and no check said anything else."""
-        self.step(CORE)
-        self.assertEqual(self.attempt(1), f"error: {CORE} ran, and no check of it left a mark, and 1 more")
-        self.assertEqual(self.last_job(), "")
 
 
 class Jobs(unittest.TestCase):
@@ -559,21 +503,11 @@ class Jobs(unittest.TestCase):
         for name, job in jobs.items():
             head, _, steps = job.partition("    steps:\n")
             self.assertEqual("      BOTH_WAYS: ${{ inputs.both_ways }}\n" in head, name in proving, name)
-            # Each attempt keeps its own, since a job that found a difference may find none when it is started again.
-            keeps = rf"\n          name: both-{re.escape(proving.get(name, ''))}-\$\{{\{{ github.run_attempt \}}\}}( #.*)?\n"
-            keeps += r"          path: both-\*\.json\n          if-no-files-found: error\n"
-            self.assertEqual(len(re.findall(keeps, steps)), name in proving, name)
-            keeps = f"\n          name: {both_ways.DIFFERS}-{proving.get(name, '1')}-${{{{ github.run_attempt }}}}\n"
+            keeps = f"\n          name: both-{proving.get(name, '')}\n          path: both-*.json\n          if-no-files-found: error\n"
+            self.assertEqual(steps.count(keeps), name in proving, name)
+            keeps = f"\n          name: {both_ways.DIFFERS}-{proving.get(name, '1')}\n"
             keeps += f"          path: rattle/{both_ways.MARKS}/{both_ways.DIFFERS}\n"
             self.assertEqual(steps.count(keeps), name in (*proving, "trial"), name)
-            # By these the last job knows which attempts asked. To list the targets, nobody asks AnTT.
-            asks = [
-                step.partition("\n")[0]
-                for step in steps.split("      - name: ")
-                if re.search(r"tools/ci/(\w*shares\.py prove|tests\.py(?! list)) ", step)
-            ]
-            if name in proving:
-                self.assertTrue(asks and set(asks) <= set(both_ways.ASKING), asks)
         # A day is enough for the other jobs. If two jobs get different answers, whoever looks for the reason needs longer.
         longer = "\n          retention-days: ${{ inputs.both_ways && 14 || 1 }}\n"
         handed = [
@@ -590,15 +524,13 @@ class Jobs(unittest.TestCase):
         last = jobs["both-ways"]
         self.assertIn("    name: both ways\n    if: ${{ !cancelled() && !inputs.targets && inputs.both_ways }}\n", last)
         steps = {it.partition("\n")[0]: it for it in last.split("\n      - name: ")[1:]}
-        for name in list(steps)[2:-1]:  # after the first one, which looks at the other jobs, and the checkout
+        for name in list(steps)[3:-1]:  # after those that look at the other jobs and at the attempt, and the checkout
             self.assertRegex(
                 steps[name], r"\n        if: \$\{\{ !cancelled\(\) && steps.checkout.outcome == 'success'( && .*)? \}\}\n"
             )
         # Whoever opens the last job sees at its end which step differs, and in what.
-        compares = ["shares.py compare found", "arm64_shares.py compare loads", "both_ways.py compare both found"]
-        commands = ['shared_library.py settled "$SINCE"', *compares]
+        commands = ["shares.py compare found", "arm64_shares.py compare loads", "both_ways.py compare both found"]
         self.assertEqual(re.findall(r"\n        run: python3 tools/ci/(.*)", last), commands)
-        self.assertEqual(last.count("          GH_TOKEN: ${{ github.token }}\n"), 2)  # for the first of these and the last
         # The test jobs look for earlier proofs only if they don't share, and then such a run stops at once.
         whether, *others = (
             f"\n      - name: {it}\n"
@@ -638,32 +570,6 @@ class Jobs(unittest.TestCase):
         )
         self.assertEqual(len(arm64_shares.JOBS), 4)
 
-    def test_a_disagreement_of_two_jobs_outlasts_a_second_attempt_even_if_other_runs_go_on_sharing(self):
-        """Other runs go on if a step wasn't compared, since a fault of the new way alone says nothing of them."""
-        workflow = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8").partition("\n  both-ways:\n")[2]
-        [step] = [it for it in workflow.split("\n      - name: ") if "          path: library-disagreement.txt\n" in it]
-        failed = "(steps.shares.outcome == 'failure' || steps.loads.outcome == 'failure')"
-        self.assertIn(f"\n        if: ${{{{ failure() && {failed} }}}}\n", step)
-        [[stops, stays]] = re.findall(
-            r"\n          name: \$\{\{ steps.both.outcome == 'success' && '(\S+)' \|\| '(\S+)' \}\}\n", step
-        )
-        self.assertEqual([name in shared_library.STOPS for name in (stops, stays)], [True, False])
-        began = {"run_started_at": "2027-01-01T12:00:00Z"}
-        for name in (stops, stays, "both-3-1"):
-            kept = [{"id": 1, "name": name, "created_at": "2027-01-01T14:00:00Z"}]
-            answers = [json.dumps(it) for it in (began, {"total_count": 1, "artifacts": kept})]
-            with (
-                self.subTest(name),
-                mock.patch.object(earlier, "get", side_effect=answers),
-                mock.patch.dict(os.environ, GITHUB_RUN_ID="13"),
-                contextlib.redirect_stdout(io.StringIO()),
-            ):
-                if name == "both-3-1":
-                    shared_library.settled("1")
-                else:
-                    with self.assertRaisesRegex(ValueError, f"an earlier attempt left {name}"):
-                        shared_library.settled("1")
-
 
 # The rules, what a job runs, and what starts it.
 KNOW = {
@@ -692,29 +598,26 @@ class LastJob(unittest.TestCase):
     def data(self, **steps):
         steps = steps or {"both": {CORE: ["1"]}}
         numbers = {CORE: Counter(checks=1)}
-        faults = {"errors": [], "differed": [], "unfinished": []}
-        return {"turn": "1", "steps": steps, "numbers": numbers, "questions": {}} | faults
+        return {"turn": "1", "steps": steps, "numbers": numbers, "questions": {}, "errors": [], "differed": []}
 
     def asks(self, name, answer, step=CORE, job="1"):
         """A check that a job's report tells of."""
         self.reports[job]["questions"].setdefault(step, []).append([name * 64, "folders=0", OPENED, answer])
 
-    def attempt(self, number, name, data):
-        folder = Path("reports", f"both-{name}-{number}")
-        folder.mkdir(parents=True, exist_ok=True)
-        (folder / "both-1.json").write_text(json.dumps(data))
-
-    def compare(self, *jobs, expected=""):
+    def last_job(self):
         for name, data in self.reports.items():
-            self.attempt(1, name, data)
-        said, words = last_job(*jobs)
+            folder = Path("reports", f"both-{name}")
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / "both-1.json").write_text(json.dumps(data))
+        return last_job()
+
+    def compare(self, expected=""):
+        said, words = self.last_job()
         self.assertEqual(words, expected)
         return said
 
-    def is_red(self, expected, *jobs):
-        for name, data in self.reports.items():
-            self.attempt(1, name, data)
-        self.assertIn(expected, last_job(*jobs)[1])
+    def is_red(self, expected):
+        self.assertIn(expected, self.last_job()[1])
 
     def test_what_a_job_left_to_another_was_compared_there(self):
         self.reports["2"] = self.data(once={CORE: ["1"]}, taken={CORE: ["1"]})
@@ -749,48 +652,11 @@ class LastJob(unittest.TestCase):
         self.reports["3"] = data
         self.is_red("an unknown report of 3")
 
-    def test_a_job_that_is_started_again_can_not_hide_a_difference(self):
-        self.reports["2"] = dict(self.data(), errors=["the machine was full"])
-        self.is_red("2: the machine was full")
-        self.attempt(10, "2", self.data())
-        self.compare()
-        self.attempt(9, "2", dict(self.data(), differed=["a step: it accepts the bytes"]))
-        self.reports["1"] = dict(self.data(), errors=["the machine was full"])
-        self.is_red("error: a step: it accepts the bytes (in the artifact differs-2-9), and 1 more")
-
-    def test_an_attempt_that_asked_and_left_no_report_stays_red(self):
-        """Like four of run 53013757558, whose machines were lost while they proved. Nobody knows what their checks found."""
-        for name in ("2", "macos-std", "aarch64-linux-plain"):
-            with self.subTest(name):
-                self.setUp()
-                self.attempt(2, name, self.reports.pop(name))
-                why = f"{name} asked AnTT in attempt 1 and left no report"
-                self.assertIn(f"- NOT FINISHED: {why}\n", self.compare(listed(name, 1, None), expected=f"error: {why}"))
-        # Another job with such a step counts too, by whatever name.
-        self.is_red("error: trial asked AnTT in attempt 1 and left no report", listed("trial", 1))
-
-    def test_an_attempt_that_did_not_get_that_far_says_nothing(self):
-        self.attempt(2, "2", self.reports.pop("2"))
-        for jobs in (
-            [listed("2", 1, "skipped")],  # since a step before it failed
-            [listed("2", 1, None, began=False)],  # since its machine was lost by then
-            [listed("2", 1) | {"steps": []}],
-            # Nor does an attempt in which others were started again. GitHub lists this one there too.
-            [listed("1", 1, later=1), listed("1", 1, later=2)],
-        ):
-            self.compare(*jobs)
-        self.attempt(3, "1", self.data())
-        self.compare()
-
-    def test_the_last_job_has_to_know_which_jobs_asked(self):
-        """Else a step or a job with a new name would go unseen."""
-        self.reports["1"]["differed"] = ["a step: they differ"]
-        with mock.patch.object(both_ways, "ASKING", ("Prove",)):
-            self.is_red("error: a step: they differ (in the artifact differs-1-1), and 2 more")
-            self.assertIn("- NOT COMPARED: GitHub doesn't list that 2 asked AnTT in attempt 1\n", last_job()[0])
-        with mock.patch.object(earlier, "listing", side_effect=KeyError("jobs")):
-            self.is_red("error: a step: they differ (in the artifact differs-1-1), and 1 more")
-            self.assertIn("- NOT COMPARED: GitHub doesn't say which attempts asked AnTT. KeyError('jobs')\n", last_job()[0])
+    def test_a_difference_is_the_last_word(self):
+        self.reports["1"]["errors"] = ["the machine was full"]
+        self.is_red("error: 1: the machine was full")
+        self.reports["2"]["differed"] = ["a step: it accepts the bytes"]
+        self.is_red("error: a step: it accepts the bytes (in the artifact differs-2), and 1 more")
 
     def test_a_question_with_another_answer_in_another_job_is_red(self):
         yes, std, plain = answer().removeprefix("answer "), "library/std/std.theorem", "aarch64-linux-plain"
@@ -812,19 +678,11 @@ class LastJob(unittest.TestCase):
                         self.reports["1"]["questions"][CORE][0][0] = name
                     self.compare()
 
-    def test_a_job_that_is_started_again_can_not_hide_another_answer(self):
-        self.asks("a", "no")
-        self.attempt(1, "1", self.reports["1"])
-        self.reports["1"] = self.data()
-        self.asks("a", answer().removeprefix("answer "))
-        self.attempt(2, "1", self.reports.pop("1"))
-        self.is_red(f"got 2 answers, one of them no: {CORE} in 1, and {CORE} in 1, attempt 2")
-
     def test_what_one_job_found_alone_is_told_once(self):
         self.asks("a", "no")
         self.asks("a", answer().removeprefix("answer "), "library/std/std.theorem")
         self.reports["1"]["differed"] = [f"the question {'a' * 64} got 2 answers"]
-        self.compare(expected=f"error: the question {'a' * 64} got 2 answers (in the artifact differs-1-1)")
+        self.compare(expected=f"error: the question {'a' * 64} got 2 answers (in the artifact differs-1)")
 
     def test_the_report_says_how_many_questions_were_asked_in_several_jobs(self):
         yes = answer().removeprefix("answer ")

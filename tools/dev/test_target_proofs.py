@@ -1088,8 +1088,6 @@ class TargetProofs(unittest.TestCase):
         self.assertIn("matrix.part == 2 && steps.compared.outcome == 'success' && steps.compared.outputs.name", keeping)
         self.assertIn("path: rattle/build/target-proofs/*.tar", keeping)
 
-    BOTH_WAYS = "${{ steps.both.outcome == 'success' && 'library-disagreement' || 'disagreement-of-this-run-alone' }}"
-
     def test_a_lookup_reads_each_notice_that_a_job_can_leave(self):
         """The parts and builds come from the workflow, so one that begins to take proofs can't be forgotten in the list."""
         workflow = (ROOT / ".github/workflows/tests.yml").read_text()
@@ -1105,9 +1103,8 @@ class TargetProofs(unittest.TestCase):
             "disagreement-${{ matrix.target }}-${{ matrix.loads }}": [f"disagreement-{target}-{loads}" for target, loads in builds],
         }
         uploads = re.findall(r"uses: actions/upload-artifact@.*\n        with:\n          name: (.*disagreement.*)\n", workflow)
-        # A run that asks AnTT both ways has a last job of its own. If a step wasn't compared there, no other run hears of it.
-        self.assertEqual(sorted(uploads), sorted([*leaves, self.BOTH_WAYS]))
-        self.assertNotIn("disagreement-of-this-run-alone", library.STOPS)
+        # A run that asks AnTT both ways has a last job of its own, with the same notice.
+        self.assertEqual(sorted(uploads), sorted([*leaves, "library-disagreement"]))
         for upload, names in leaves.items():
             for name in names:
                 self.assertIn(name, library.STOPS, upload)
@@ -1129,8 +1126,7 @@ class TargetProofs(unittest.TestCase):
                 "disagreement-${{ matrix.target }}-${{ matrix.loads }}",
                 compared,
             ),
-            (library.STOP, library.STOP, f"({final})"),
-            (self.BOTH_WAYS, library.STOP, f"({both})"),
+            (library.STOP, library.STOP, f"({final})", f"steps.both.outcome == 'success' && ({both})"),
         ):
             with self.subTest(name=name):
                 steps = [it for it in workflow.split("\n      - ") if f"\n          name: {name}\n" in it]

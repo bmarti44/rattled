@@ -26,13 +26,11 @@ in an archive, which such a run keeps as long.
 The turn, 0 or 1, says which half of the questions goes by its bytes first. Both ways share a process, so after a run on each turn
 each question has gone each way in a process that had nothing of the other yet.
 
-If the two ways ever differ, the run stays red, also after a job that was started again: each attempt keeps its report, and no
-attempt may have found such a fault. Only a new commit can mend it. The last words of the job name the step and what differs. Both
-outputs are in the artifact differs-PART-ATTEMPT, of the first few such steps of a job.
+If the two ways differ, the last words of the job name the step and what differs. Both outputs are in the artifact differs-PART, of
+the first few such steps of a job. Bazel throws away what a failed step wrote, so all this comes from the marks alone.
 
-Bazel throws away what a failed step wrote, so all this comes from the marks alone. A check that began and didn't end may have been
-about to differ. So that stays too, and so does a mark that nobody can read, but a new run of the same commit can do better. The
-same holds for a job that asked and left no report, as its machine was lost. The last job asks GitHub which attempts there were.
+Such a run counts only in its first attempt. A job that is started again has a new machine and finds nothing of what the first one
+found, which may have been a difference. So it asks nothing, and the last job, which GitHub starts again with any other, is red.
 
 A run never asks for this on main or a tag, and verdict.sh, a release and the recheck don't know the option. A full run asks only on
 a branch trial/..., which never merges. If its commit got into main, ../dev/merge.py would take it for a red run of all tests.
@@ -56,9 +54,6 @@ MARKS = "build/questions"
 DIFFERS = "differs"  # the folder below that with both outputs, and the start of the artifact's name
 BOTH, AXIOM = "both", "it may rest on an axiom"
 UNFINISHED = "a check of it began and didn't end"
-# The steps of the workflow that ask, and the names of their jobs as GitHub lists them.
-ASKING = ("Prove this part's share of what several parts need", "Test", "Prove this job's half", "Prove")
-JOB = re.compile(r"test \((\d+)\)|(macos-std)|arm64 \((\S+), (\w+) loads\)")
 KINDS = ("contracts", "typing", "linked-theorem", "theorem", "verdict", "logic")
 # rattle_test and the macro for a crate (../../rattle/bazel/rules.bzl) give these steps their names. The compiler looks for such
 # tests first and leaves an empty file if there are none. Any other step that leaves one has asked AnTT, or has gone wrong.
@@ -79,7 +74,6 @@ TOLD = {
     "opened": re.compile(r" \d+ files of checked folders, [0-9a-f]{64}"),
     "answer": re.compile(rf" no|{SUMS}"),
 }
-LASTING = ("differed", "unfinished")  # the faults in a job's report that no later attempt mends
 MOST = 20  # faults that a report names
 KEPT = 3  # questions with two answers of which a job keeps both outputs
 FEW = 100  # If fewer questions were asked in several jobs, their answers say little about those of all others.
@@ -95,6 +89,8 @@ def turn(options=()):
         raise SystemExit(f"error: a run asks both ways on turn 0 or 1, not {asked}")
     if os.environ.get("GITHUB_REF_TYPE") == "tag" or os.environ.get("GITHUB_REF_NAME") == "main":
         raise SystemExit("error: the proofs of main and of a tag are asked for as usual alone")
+    if os.environ.get("GITHUB_RUN_ATTEMPT", "1") != "1":
+        raise SystemExit("error: a run asks AnTT both ways only in its first attempt. Start a new run")
     return asked
 
 
@@ -168,13 +164,13 @@ class Check(NamedTuple):
 
 
 def read(file):
-    """A mark. If its check didn't end, it can have none, some or all of its lines, and the last of them can be cut."""
+    """A mark. If its check didn't end, only the first line counts, and that can be missing too."""
     if not (match := MARK.fullmatch(file.name)):
         raise ValueError("unknown mark")
     *lines, cut = file.read_text(encoding="utf-8", errors="replace").split("\n")
     if match[2] and cut:
         raise ValueError(f"no end of the line {cut!r}")
-    place, how, *lines = [*lines, *[cut] * cut.startswith("fault "), "", ""]  # of a fault, its first word says enough
+    place, how, *lines = [*lines, "", ""] if match[2] else [*lines[:1], "", ""]
     if not PLACE.fullmatch(place) and (match[2] or place):
         raise ValueError(f"no step writes in {place!r}")
     numbers, why, fault, says = Counter({"checks": 1, how: 1}), [], "", {}
@@ -212,8 +208,8 @@ def read(file):
 
 def told(rattle):
     """What the marks of this job say, whatever became of the steps: each check, what each step asked and got, what differed, and
-    what nobody knows the end of."""
-    checks, questions, places, differed, unfinished = [], {}, {}, [], []
+    which checks didn't end or left a mark that nobody can read."""
+    checks, questions, places, differed, errors = [], {}, {}, [], []
     try:
         files = sorted(it for it in (rattle / MARKS).iterdir() if it.name != DIFFERS)
     except OSError as why:
@@ -222,19 +218,19 @@ def told(rattle):
         try:
             it = read(file)
         except (OSError, ValueError) as why:
-            unfinished.append(f"nobody can read the mark {file.name}: {why}")
+            errors.append(f"nobody can read the mark {file.name}: {why}")
             continue
         checks.append(it)
         if it.fault:
             differed.append(f"{it.step()}: {it.fault}")
         elif it.how == UNFINISHED:
-            unfinished.append(f"{it.step()}: {UNFINISHED}")
+            errors.append(f"{it.step()}: {UNFINISHED}")
         if it.asked[-1]:
             questions.setdefault(it.step(), []).append(it.asked)
             places.setdefault(it.step(), rattle / it.place)
     for name, answers in unequal({"this job": questions}):
         differed.append(in_words(name, answers) + keep(rattle, name, [places[step] for step, _ in answers.values()]))
-    return checks, questions, differed, unfinished
+    return checks, questions, differed, errors
 
 
 def add(total, its):
@@ -333,28 +329,29 @@ def report(rattle, part, asked, once=()):
     """Writes both-PART.json. Returns what there is to say of it, and then the worst fault, if there is any."""
     file = Path(f"both-{part}.json")
     file.unlink(missing_ok=True)
-    checks, questions, *lasting = told(rattle)  # first, since no fault below may hide what it finds
+    checks, questions, differed, errors = told(rattle)  # first, since no fault below may hide what it finds
     try:
-        found, numbers, errors = looked_at(rattle, checks, set(once), with_axioms())
+        found, numbers, others = looked_at(rattle, checks, set(once), with_axioms())
     except (OSError, ValueError, subprocess.CalledProcessError) as why:
-        found, numbers, errors = {}, {}, [f"nothing says which steps went both ways. {why!r}"]
+        found, numbers, others = {}, {}, [f"nothing says which steps went both ways. {why!r}"]
+    errors += others
     numbers = {step: its for step, its in numbers.items() if its}
-    data = {"turn": asked, "errors": errors, "steps": found, "numbers": numbers, "questions": questions}
-    file.write_text(json.dumps(data | dict(zip(LASTING, lasting)), sort_keys=True), encoding="utf-8")
-    return said_of([data]) + faults(*lasting, errors), last_words(*lasting, errors)
+    data = {"turn": asked, "differed": differed, "errors": errors, "steps": found, "numbers": numbers, "questions": questions}
+    file.write_text(json.dumps(data, sort_keys=True), encoding="utf-8")
+    return said_of([data]) + faults(differed, errors), last_words(differed, errors)
 
 
-def last_words(differed, unfinished, errors):
+def last_words(differed, errors):
     """An error for the end of a job's log. A difference stands on the run's page too, since it's what such a run looks for."""
     if differed:
         print(f"::error title=AnTT gave one question two answers::{differed[0]}")
-    first, *more = [*differed, *unfinished, *errors, ""]
+    first, *more = [*differed, *errors, ""]
     return f"error: {first}{f', and {len(more) - 1} more' if more[1:] else ''}" if first else ""
 
 
-def faults(differed, unfinished, errors):
+def faults(differed, errors):
     lines = []
-    for word, all_of_them in (("DIFFERENT", differed), ("NOT FINISHED", unfinished), ("NOT COMPARED", errors)):
+    for word, all_of_them in (("DIFFERENT", differed), ("NOT COMPARED", errors)):
         lines += [f"- {word}: {it}" for it in all_of_them[:MOST]]
         if len(all_of_them) > MOST:
             lines.append(f"- {word}: {len(all_of_them) - MOST} more")
@@ -447,43 +444,14 @@ def uncompared(reports):
                         yield f"{step} was left to another job, and none compared it with the key {key or 'none'}"
 
 
-def asked_in():
-    """Each job of this run that began to ask AnTT, with the number of that attempt. If a job isn't started again, GitHub lists it
-    for the later attempts too, with the same times. If its machine was lost, the step that asked has a time and no conclusion."""
-    attempts = {}
-    for job in earlier.listing(f"runs/{int(os.environ['GITHUB_RUN_ID'])}/jobs?filter=all&per_page=100", "jobs"):
-        if any(it["name"] in ASKING and it["started_at"] and it["conclusion"] != "skipped" for it in job["steps"]):
-            match = JOB.fullmatch(job["name"])
-            name = "-".join(filter(None, match.groups())) if match else job["name"]
-            attempts.setdefault((name, job["started_at"]), []).append(job["run_attempt"])
-    return {(name, min(its)) for (name, _), its in attempts.items()}
-
-
 def compare(folder, found):
     """Nobody else would notice a job that left no report."""
     import arm64_shares
 
-    attempts = {}
-    for file in Path(folder).glob("both-*/both-*.json"):
-        name, _, attempt = file.parent.name.removeprefix("both-").rpartition("-")
-        attempts.setdefault(name, {})[int(attempt)] = json.loads(file.read_text(encoding="utf-8"))
-    reports = {name: its[max(its)] for name, its in sorted(attempts.items())}
-    differed, unfinished = (
-        [
-            f"{it} ({where}{name}-{attempt})"
-            for name, its in sorted(attempts.items())
-            for attempt, data in sorted(its.items())
-            for it in data[kind]
-        ]
-        for kind, where in zip(LASTING, (f"in the artifact {DIFFERS}-", "in the report both-"))
-    )
-    # Each attempt had a machine of its own.
-    asked = {
-        name + (f", attempt {attempt}" if attempt > 1 else ""): data["questions"]
-        for name, its in sorted(attempts.items())
-        for attempt, data in sorted(its.items())
-    }
-    found_by_one = " ".join(differed)
+    files = sorted(Path(folder).glob("both-*/both-*.json"))
+    reports = {file.parent.name.removeprefix("both-"): json.loads(file.read_text(encoding="utf-8")) for file in files}
+    differed = [f"{it} (in the artifact {DIFFERS}-{name})" for name, data in reports.items() for it in data["differed"]]
+    asked, found_by_one = {name: data["questions"] for name, data in reports.items()}, " ".join(differed)
     differed += [in_words(name, answers) for name, answers in unequal(asked) if name not in found_by_one]
     [results] = Path(found).glob("results-1-of-*.json")
     parts = [str(part) for part in range(1, int(results.stem.rpartition("-")[2]) + 1)]
@@ -495,17 +463,11 @@ def compare(folder, found):
     errors += [f"{name}: {error}" for name, data in reports.items() for error in data["errors"]]
     if len({data["turn"] for data in reports.values()}) > 1:
         errors.append("the jobs had different turns")
-    try:
-        began, there = asked_in(), {(name, attempt) for name, its in attempts.items() for attempt in its}
-        unfinished += [f"{name} asked AnTT in attempt {attempt} and left no report" for name, attempt in sorted(began - there)]
-        errors += [f"GitHub doesn't list that {name} asked AnTT in attempt {attempt}" for name, attempt in sorted(there - began)]
-    except Exception as why:  # whatever it is, what differed has to be told
-        errors.append(f"GitHub doesn't say which attempts asked AnTT. {why!r}")
     for group in groups:
         errors += uncompared([reports[name] for name in group if name in reports])
     lines = said_of(reports.values()) + said_of_answers(asked, groups)
-    earlier.tell("\n".join(lines + faults(differed, unfinished, errors)))
-    if words := last_words(differed, unfinished, errors):
+    earlier.tell("\n".join(lines + faults(differed, errors)))
+    if words := last_words(differed, errors):
         raise SystemExit(words)
 
 

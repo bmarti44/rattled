@@ -1448,18 +1448,34 @@ class Workflow(Run):
         """And it takes nothing from an earlier run."""
         for name in (
             "Get the results",
-            "Require that no attempt found a disagreement since all jobs were started",
             "Require two equal copies made in this run for each step taken",
             "Get what the ARM64 jobs made and took",
             COMPARES,
         ):
             ours, theirs = (re.sub(r"(?m) *#.*", "", self.step(name, job)).rstrip() for job in (self.both, self.last))
             self.assertEqual(ours, theirs)
-        # The second of these asks GitHub what earlier attempts left.
-        self.assertRegex(self.both.partition("    steps:\n")[0], r"\n    permissions:\n      actions: read( #.*)?\n")
         known = {"github.ref_type": "branch", "github.ref_name": "work", "github.run_attempt": 1}
         name = "Look for this compiler's target proofs in a full run that reached main"
         self.assertEqual([self.runs(name, known | {"inputs.both_ways": turn}) for turn in ("", "0", "1")], [True, False, False])
+
+    def test_a_run_that_asks_both_ways_is_red_if_any_job_was_started_again(self):
+        """GitHub starts a job again with each that it needs, whether somebody starts that one again, all that failed or the whole
+        run. What the first attempt found may be gone by then, and all jobs can be green."""
+        jobs = dict(re.findall(r"^  ([\w-]+):\n    (?:name: .*\n    )?if: \$\{\{ (.*?) \}\}", self.text, re.MULTILINE))
+        known = {"cancelled()": False, "inputs.targets": "", "inputs.checked_by": "", "inputs.both_ways": "0"}
+        run = {name for name, when in jobs.items() if self.value(when, known)}
+        self.assertEqual({*re.search(r"\n    needs: \[(.*)\]\n", self.both)[1].split(", "), "both-ways"}, run)
+        known |= {"github.ref_type": "branch", "github.ref_name": "trial/it", "needs.compiler.outputs.sharing": "yes"}
+        refuses, commit, *others = re.findall(r"\n      - name: (.*)\n", self.both)[1:]
+        self.assertRegex(self.step(refuses, self.both), r"\n          echo \"error: .* Start a new run\"\n          exit 1\n")
+        for attempt in (1, 2, 10):
+            known |= {"github.run_attempt": attempt, "failure()": attempt != 1}
+            red, goes_on = (self.runs(name, known, self.both) for name in (refuses, commit))
+            self.assertEqual((red, goes_on), (attempt != 1, attempt == 1))
+            outcome = "success" if goes_on else "skipped"
+            known |= {f"steps.{step}.outcome": outcome for step in ("checkout", "shares", "loads", "both")}
+            ran = [name for name in others if self.runs(name, known, self.both)]
+            self.assertEqual(ran, others[:-1] if goes_on else [])  # the last one leaves a notice
 
     def test_no_test_runs_before_the_steps_are_handed_over(self):
         order = [self.jobs.index(f"arm64_shares.py {action} ") for action in ("prove", "give", "take", "report")]

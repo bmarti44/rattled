@@ -2401,7 +2401,7 @@ esac
         self.assertEqual({*needed}, jobs.keys() - {"all-tests", "both-ways", "trial"})
         # A run has either the trial or all the others. If it asks AnTT both ways, it has another last job.
         [both] = re.findall(r"^    needs: \[(.*)\]", jobs["both-ways"], re.MULTILINE)
-        self.assertEqual({*both.split(", ")}, {*needed} - {"same-compiler", "antt", "model"})
+        self.assertEqual({*both.split(", ")}, {*needed} - {"same-compiler", "model"})
         conditions = {name: re.findall(r"^    if: (.*)$", job, re.MULTILINE) for name, job in jobs.items()}
         # ./dev merge reads the two last ones. GitHub skips a job if one that it needs has failed, unless its condition names
         # a status, and a whole run that failed would then look like one of a few targets.
