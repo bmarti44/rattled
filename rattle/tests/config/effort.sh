@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: it says that `core` has a proof, and that nothing proves a
 # program, and how a proof step ends that gets too little memory, and two limits on a proof that no
-# option raises.
+# option raises. Its MIR goes where the interpreter's text lay, so that goes first.
 
 # Checks that each limit on the compiler's work can be raised, that its error names its option, and
 # that raising it further changes nothing. Two limits on a proof have no option, and their errors say what
@@ -32,6 +32,7 @@ each() { seq "$1" | awk -v text="$2" '{ it = text; gsub(/This/, $1, it); gsub(/L
 # These take OUTPUT OPTION...
 crate=app
 mir() {
+    rm -f "$1" # the interpreter's answer may lie there, and this step writes over no text
     "$rattle" mir --crate-name "$crate" --output "$@" --interface core.rti --codegen-interface core.rtc app.rt
 }
 theorem() {
