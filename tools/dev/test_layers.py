@@ -174,6 +174,8 @@ class Layers(unittest.TestCase):
         self.made()
         layers.pack()
         offered = json.loads(self.outputs()["fresh"])
+        # Of two entries for one step Python would take the last, which is what the two parts made.
+        twice = f'{{"{LOGIC}": {json.dumps([KEY, sha(b"different"), 1])}, {json.dumps(offered)[1:]}'
         offered[LOGIC][1] = sha(b"different")
         Path("results-1-of-2.json").touch()
         for part in (1, 2):
@@ -181,7 +183,7 @@ class Layers(unittest.TestCase):
             say(f"steps-{part}.json", part, row("made", "compiler/front_logic.logic"), *steps)
         shares.compare(".")
         short = {step: offered[step] for step in STEPS[1:]}
-        for fresh in ("", "{}", "{", json.dumps(short), json.dumps(offered)[:-9]):
+        for fresh in ("", "{}", "{", json.dumps(short), json.dumps(offered)[:-9], twice):
             with (
                 self.subTest(fresh),
                 mock.patch.dict(os.environ, MADE_LAYERS="yes", FRESH_LAYERS=fresh),
