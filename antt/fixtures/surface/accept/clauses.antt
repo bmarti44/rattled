@@ -1,6 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: two modules are new.
+-- Changed by the Rattled project: some modules are new.
 
 mod ABlankBehindAllThatIsMatchedNeedNotBeRead
 mod ABlankIsDecidedThroughAComponentOfAFieldsCurrentValue
@@ -124,6 +124,7 @@ mod AReflexiveIndexEquationIsLeftStandingTwin
 mod ASectionOfTheFunctionIsACall
 mod ASiblingsCallTwoConstructorsDownAcrossAPathConstructorsPattern
 mod AVariableWhereAKeptPatternHasAConstructorWithAFieldThatIsTaken
+mod AWhereFunctionsArgumentsKeepTheirPlaces
 mod AWitnessIsWrittenAtEveryForm
 mod AWitnessThatDoesNotFitIsFollowedByNoneThatIsFitted
 mod AfterAnOpenPartThatMayLackItsTypeNoLaterPartIsAskedOf
