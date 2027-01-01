@@ -79,7 +79,7 @@ class Readings(unittest.TestCase):
         self.assertLess(parts.index('pace.py "$PARTS"'), parts.index("shares.py take"))
         self.assertLess(independent.index("kept_antt.py compare"), independent.index('pace.py "$PARTS"'))
         self.assertLess(independent.index('pace.py "$PARTS"'), independent.index("tests.py list"))
-        for text, when, most in ((parts, "env.SHARING", "31m"), (independent, "needs.compiler.outputs.sharing", "15s")):
+        for text, when, most in ((parts, "env.SHARING", "31m"), (independent, "needs.compiler.outputs.sharing", "30s")):
             step = text.split("- name: Read the processors of the first attempt\n")[1].split("      - name:")[0]
             self.assertIn(f"if: ${{{{ {when} }}}}", step)
             self.assertIn("GH_TOKEN: ${{ github.token }}", step)

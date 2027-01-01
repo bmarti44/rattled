@@ -924,7 +924,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PARTS: ${{ inputs.machine && 1 || 17 }}
-        run: timeout 15s python3 tools/ci/pace.py "$PARTS" publish
+        run: timeout 30s python3 tools/ci/pace.py "$PARTS" publish # a retry asks GitHub up to six times within 7 seconds of waiting
 
       - name: Record a fixed division too so a missing artifact can never mean fixed
         id: fixed

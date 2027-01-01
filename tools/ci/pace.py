@@ -1,8 +1,9 @@
 """One division of the tests for the whole run, even if a part runs again on a different machine.
 
 Only the independent job that lists the targets reads the job list, once in attempt one. It publishes the
-relative times and starts, including how long machines were still queued. A retry reads that same artifact or fails. A later view of
-the job list can never change the division. No label or test result comes from the artifact.
+relative times and starts, including how long machines were still queued. A retry reads that same artifact. If attempt one surely
+saved none, all keep the original division, and otherwise a missing one is an error. A later view of the job list can never change
+the division. No label or test result comes from the artifact.
 """
 
 import contextlib
@@ -23,13 +24,16 @@ import measure
 MODELS = {"9V45": 81, "6975P": 92, "6973P": 92, "9V74": 100, "8573C": 119, "8370C": 125, "7763": 127}
 MARK = "Prepare the disk, processor time "
 PLAN = "test-division"
+KEEPER = "macos-std"
+KEEP = "Keep the division for all parts and retries"
 FILE = "speeds.json"
 ANSWERS = 10  # seconds that GitHub has to list the jobs
 # An upload can have finished a little before GitHub lists it.
 SOON = (0, 1, 2, 4)
 # The division is there 7 to 10 minutes after its own job starts. A part asks when its share is proved, 13 minutes after the first
 # part starts at the earliest (runs 53146121848, 53159156359 and 53114260998). But in the last of these GitHub gave a job a machine
-# 20 minutes late. So in the first attempt a part waits up to 29 minutes for it, since without it a sound part is red.
+# 20 minutes late. So in the first attempt a part waits up to 29 minutes for it. Without it a sound part is red, unless its job has
+# ended by then.
 LATER = (60,) * 29
 
 
@@ -109,10 +113,23 @@ def saved(run, parts, *, allow_fixed=False, waits=SOON):
             if decision := record(run):
                 break
     else:
-        raise ValueError("no division from attempt one. If lost, start a new run")
+        if not ended_without(run):
+            raise ValueError("no division from attempt one. If lost, start a new run")
+        # That job can save nothing more, so what GitHub lists now is final, and all parts see the same.
+        if not (decision := record(run)):
+            print("Attempt one ended before it saved a division, so no part had one. Keeping the original folders")
+            return None if allow_fixed else {}
     if allow_fixed and decision["times"] == "fixed":
         return None
     return decode(decision["times"], parts)
+
+
+def ended_without(run):
+    """Whether the job that saves the division ended in attempt one and surely didn't. It may have lost its machine or not begun."""
+    jobs = [job for job in earlier.listing(f"runs/{run}/attempts/1/jobs?per_page=100", "jobs") if job["name"] == KEEPER]
+    if len(jobs) != 1 or jobs[0]["status"] != "completed" or jobs[0]["conclusion"] == "success":
+        return False
+    return not any(step["name"] == KEEP and step["conclusion"] == "success" for step in jobs[0].get("steps") or ())
 
 
 def record(run):
