@@ -15,7 +15,7 @@ prepare() {
   for cache in "${caches[@]}"; do
     [ ! -e "$cache/no-module-files" ] || { echo "error: the step that made $cache left no module files there, so there is nothing to check" >&2; exit 1; }
     # antt-core reads only the files right in it and in its `long`.
-    found=$(cd "$cache" && find . -maxdepth 2 -type f -name '*.oantt' \( -path './long/*' -o ! -path './*/*' \) -print -quit) ||
+    found=$(cd "$cache" && find . -maxdepth 2 -type f -name '?*.oantt' \( -path './long/*' -o ! -path './*/*' \) -print -quit) ||
       { echo "error: $cache can't be read" >&2; exit 1; }
     [ -n "$found" ] || { echo "error: $cache has no checked modules" >&2; exit 1; }
   done

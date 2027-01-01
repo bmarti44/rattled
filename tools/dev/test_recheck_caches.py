@@ -24,7 +24,7 @@ STD = [
 CORE = made("library/core", "contracts", "theorem")
 # Where a module's file may lie, and whether that makes it one that a kernel reads.
 ELSEWHERE = [("A.oantt", 0), ("long/A.oantt", 0), ("run-1/A.oantt", 1), ("records/A.oantt", 1)]
-ELSEWHERE += [("long/more/A.oantt", 1), ("A.oantt/", 1)]
+ELSEWHERE += [("long/more/A.oantt", 1), ("A.oantt/", 1), (".oantt", 1), ("long/.oantt", 1)]
 
 
 class Caches(unittest.TestCase):

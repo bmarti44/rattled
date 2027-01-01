@@ -303,6 +303,10 @@ done
 own='bash command "$@"'
 fresh="$two_files; rm -rf bin/out.cache; mkdir -p bin/out.cache/long; cd bin/out.cache"
 told="$fresh; "'if [ "${2-}" = --no-module-files ]; then touch no-module-files; else touch long/A.oantt; fi'
+run record "$fresh; touch .oantt long/.oantt" step # AnTT passes over a file without a name before its ending
+entry=$(echo checked/*)
+left "$(basename "$entry" .tar)" "$entry" began made
+rm "$entry"
 run record "$told" step
 entry=$(echo checked/*)
 key=$(basename "$entry" .tar)

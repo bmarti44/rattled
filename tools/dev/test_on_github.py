@@ -240,6 +240,12 @@ class OnGithub(unittest.TestCase):
         self.main(upstream.VARIANTS, "--test_env=VARIANTS=1/3")
         self.assertIn("--test_env=VARIANTS=1/3", self.ran.call_args[0][0])
 
+    def test_nobody_can_ask_for_a_step_without_module_files(self):
+        for part, parts, *named in (("1", "1", upstream.VARIANTS), ("1", "1"), ("2", "17"), ("rest", "found")):
+            for more in ([], ["--define=checked=run"]):
+                words = [*more, "--define=unfiled=//compiler/resolve:resolve", *named]
+                self.assertIn("leave out module files", upstream.main(part, parts, *words))
+
     def shares(self, *results):
         """Writes one part's results for each, and gathers them."""
         for file in self.log.parent.glob("results-*.json"):

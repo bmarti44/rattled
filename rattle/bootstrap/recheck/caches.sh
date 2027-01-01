@@ -37,7 +37,7 @@ for crate in $listed; do
       exit 1
     }
     # antt-core reads only the files right in it and in its `long`.
-    found=$(cd "$own.$step.cache" && find -L . -maxdepth 2 -type f -name '*.oantt' \( -path './long/*' -o ! -path './*/*' \) -print -quit) || {
+    found=$(cd "$own.$step.cache" && find -L . -maxdepth 2 -type f -name '?*.oantt' \( -path './long/*' -o ! -path './*/*' \) -print -quit) || {
       echo "error: the cache of the $step of $crate in $bin can't be read" >&2
       exit 1
     }

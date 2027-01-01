@@ -165,7 +165,7 @@ take() (
 modules_in() {
   local found=
   if [ -d "$1" ]; then
-    found=$(cd "$1" && find . -maxdepth 2 -type f -name '*.oantt' \( -path './long/*' -o ! -path './*/*' \) -print -quit) || return
+    found=$(cd "$1" && find . -maxdepth 2 -type f -name '?*.oantt' \( -path './long/*' -o ! -path './*/*' \) -print -quit) || return
   fi
   if [ -e "$1/no-module-files" ]; then
     [ -z "$found" ] || refuse "$1 says that it has no module files, and has some"
