@@ -588,14 +588,18 @@ class Scripts(unittest.TestCase):
         )
         self.assertEqual(len(builds), 15)
 
-    def test_what_a_part_and_the_mac_s_library_measure_is_kept(self):
-        """Else the report of what cost the most leaves it out without a word. A step that fails keeps it too."""
+    def test_what_the_jobs_with_proofs_measure_is_kept(self):
+        """Else the report of what cost the most leaves it out without a word. A step that fails keeps it too.
+
+        measure.py writes it where it runs, and the jobs keep only what lies in the repository's folder.
+        """
         text = (CI.parents[1] / ".github/workflows/tests.yml").read_text(encoding="utf-8")
         text = re.sub(r"\$\{\{ matrix\.part \}\}", "$PART", text)
-        for job, count in (("test", 5), ("macos-std", 3)):
+        for job, count in (("test", 5), ("macos-std", 3), ("arm64", 3)):
             [steps] = re.findall(rf"(?ms)^  {job}:\n(.*?)(?=^  \S)", text)
             steps = steps.split("\n      - ")
-            names = [(at, name) for at, step in enumerate(steps) for name in re.findall(r'tools/ci/measure\.py "?([\w$-]+)', step)]
+            measured = r'[ (]tools/ci/measure\.py "?([\w$-]+)'  # not ../tools, which would leave it in rattle/
+            names = [(at, name) for at, step in enumerate(steps) for name in re.findall(measured, step)]
             self.assertEqual(len(names), count)
             for at, name in names:
                 kept = [step for step in steps[at + 1 :] if "actions/upload-artifact@" in step]

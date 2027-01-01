@@ -930,12 +930,11 @@ jobs:
 
       - name: Build the small compiler for ARM64 Linux
         if: matrix.target == 'aarch64-linux' && matrix.loads == 'plain'
-        working-directory: rattle
         run: |
           # So Bazel's server gets the limit on memory here, and what it loads for this serves the proofs too.
           target=//targets/aarch64-linux/tests:compiler
-          ../tools/ci/measure.py small-compiler \
-            bazelisk build --noshow_progress --norun_validations --define=target=aarch64-linux "$target"
+          tools/ci/measure.py small-compiler \
+            env -C rattle bazelisk build --noshow_progress --norun_validations --define=target=aarch64-linux "$target"
 
       # Run all tests and verdicts. On a branch, the run number and commit select earlier proof
       # entries to make again. Main, tags and retries take nothing. A failed comparison leaves a stop notice.
