@@ -300,6 +300,23 @@ again: sure
 ok, and --misplace changed new:sure
 END
 
+# The same in a folder with a file that no check left, such as the source itself. antt takes the folder `carried` away before it
+# checks anything, and a retry empties the whole. So nothing begins, and all of it stays.
+taken=$work/taken.theorem
+for name in source.rt notes carried/notes; do
+  mkdir -p "$taken.cache/carried"
+  cp "$app" "$taken.cache/$name"
+  given=("${theorem[@]}")
+  [ "$name" != source.rt ] || given[${#given[@]}-1]=$taken.cache/$name
+  if "$RATTLE" "${given[@]}" --incremental --misplace new:sure --output "$taken" </dev/null > "$work/said" 2> "$work/errors"; then
+    echo "$name: it took a folder with a file of somebody's own"
+    failed=1
+  fi
+  grep -qF "no check left $taken.cache/$name there" "$work/errors" || { cat "$work/errors"; failed=1; }
+  cmp "$app" "$taken.cache/$name" && [ ! -e "$taken" ] || { echo "$name: it removed that file, or left a theorem"; failed=1; }
+  rm -rf "$taken.cache"
+done
+
 edited 'a line in a function, with places' '// first' $'// first\n    // more' '' 'low sure'
 edited 'a line below, with places' '// end' $'// more\n// end' '' 'low sure'
 edited 'a body, with places' 'x + 1' 'x + 2' 'low' 'sure'
