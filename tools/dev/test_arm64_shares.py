@@ -4,9 +4,7 @@
 
 import ast
 import contextlib
-import hashlib
 import io
-import itertools
 import json
 import os
 import re
@@ -19,6 +17,8 @@ import unittest
 import zipfile
 from pathlib import Path
 from unittest import mock
+
+from receipts_for_tests import forget, leave, sha
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/ci"))
@@ -139,10 +139,6 @@ REALLY_RUN = subprocess.run  # not the stand-in below
 ENCODING = "compiler/backend/x86/assembler/assembler.theorem"  # which both jobs make, each with a key of its own
 
 
-def sha(data):
-    return hashlib.sha256(data).hexdigest()
-
-
 class Run(unittest.TestCase):
     """The four jobs of a run in a folder each, with files in the places of Bazel's and answers in the place of GitHub's."""
 
@@ -173,6 +169,7 @@ class Run(unittest.TestCase):
             for file in ("rattle/build/rattle", "rattle/bazel/checked.sh"):
                 (self.root / name / file).parent.mkdir(parents=True)
                 (self.root / name / file).write_bytes(b"the same in all")
+            (self.root / name / "rattle" / kept_proofs.BEGUN).mkdir()  # as `prove` leaves it
 
     def key(self, step, name):
         own = step == ENCODING or (name in (PLAIN, ORDERED) and step in self.by_loads)
@@ -186,33 +183,39 @@ class Run(unittest.TestCase):
 
     def build(self, name, wanted):
         """As Bazel and checked.sh do it. What is there is kept, what arrived under the right key is taken, the rest is made. A
-        step in `unended` is refused, dies or is stopped, so it leaves only its mark, and the folder that Bazel made for it."""
-        marks = Path("rattle", kept_proofs.BEGUN)
-        marks.mkdir(exist_ok=True)
+        step in `unended` is refused, dies or is stopped, so it leaves only its first receipt, and the folder that Bazel made."""
+        rattle = Path("rattle")
         for step in wanted:
             folder, key = Path("rattle/bazel-out/k8-fastbuild/bin", f"{step}.record"), self.key(step, name)
             if folder.exists() and any(folder.iterdir()):
                 continue
             folder.mkdir(parents=True, exist_ok=True)
-            arrived = Path("rattle", shares.TAKEN, step, f"{key}.tar")
-            stops = (name, step) in self.unended
-            if not arrived.exists():
-                (marks / f"{key}.12345678{'' if stops else '.ended'}").write_text(step + "\n")
-                if stops:
-                    continue
+            arrived = rattle / shares.TAKEN / step / f"{key}.tar"
             if arrived.exists():
                 (folder / f"{key}.taken").touch()
+                leave(rattle, "taken", step, key, arrived.read_bytes(), configuration="k8-fastbuild")
+            elif (name, step) in self.unended:
+                leave(rattle, "began", step, key, configuration="k8-fastbuild")
             else:
-                (folder / f"{key}.tar").write_bytes(self.wrong.get((name, step), step.encode()))
+                data = self.wrong.get((name, step), step.encode())
+                (folder / f"{key}.tar").write_bytes(data)
+                leave(rattle, "made", step, key, data, configuration="k8-fastbuild")
+
+    def prove(self, name):
+        """Bazel makes this job's half and all contracts, before any test runs."""
+        os.chdir(self.root / name)
+        target, loads = name.rsplit("-", 1)
+        half = pairs.steps(target, loads) & {*self.all_steps(name)}
+        early = [*half, *(step for step in self.all_steps(name) if step.endswith("contracts"))]
+        ran = mock.Mock(side_effect=lambda *_, **__: self.build(name, early) or mock.Mock(returncode=0))
+        with mock.patch.object(shares.subprocess, "run", ran):
+            pairs.main("prove", target, loads)
+        ran.assert_called_once()
 
     def half(self, name):
         """Until the steps are handed over."""
-        os.chdir(self.root / name)
-        target, loads = name.rsplit("-", 1)
-        pairs.main("prove", target, loads)
-        half = pairs.steps(target, loads) & {*self.all_steps(name)}
-        self.build(name, [*half, *(step for step in self.all_steps(name) if step.endswith("contracts"))])
-        pairs.main("give", target, loads)
+        self.prove(name)
+        pairs.main("give", *name.rsplit("-", 1))
         self.artifacts[f"given-{name}"] = self.zipped("rattle" / Path(shares.GIVEN))
 
     def zipped(self, folder):
@@ -239,8 +242,16 @@ class Run(unittest.TestCase):
         items = [self.item(it) for it in self.artifacts]
         jobs = [self.job(pairs.JOBS[name])]
         answers = {"artifacts": iter(listed or [items]), "jobs": iter(going or [jobs])}
-        last, clock = {}, itertools.count(0, 60)
-        self.asked = 0
+        last, now = {}, [0]
+        self.asked, self.waited = 0, now
+
+        def clock(seconds=1):
+            now[0] += seconds
+            return now[0]
+
+        def download(item, path, seconds):
+            self.assertGreaterEqual(seconds, shares.ENOUGH)
+            path.write_bytes(self.artifacts[item["name"]])
 
         def listing(_, field):
             self.asked += field == "jobs"
@@ -252,8 +263,9 @@ class Run(unittest.TestCase):
 
         with (
             mock.patch.object(earlier, "listing", side_effect=listing),
-            mock.patch.object(proofs, "download", side_effect=lambda item, path: path.write_bytes(self.artifacts[item["name"]])),
-            mock.patch.object(pairs.time, "monotonic", side_effect=lambda: next(clock)),
+            mock.patch.object(proofs, "download", side_effect=download),
+            mock.patch.object(pairs.time, "monotonic", side_effect=clock),
+            mock.patch.object(pairs.time, "sleep", side_effect=clock),
         ):
             pairs.main("take", *name.rsplit("-", 1), *([most] if most else []))
 
@@ -444,6 +456,52 @@ class Shared(Run):
             file.write_text(json.dumps(data))
             self.refused(rf"{ORDERED} took {len(taken)} steps and made only {count} again")
 
+    def test_a_step_that_both_made_with_another_key_than_the_one_offered(self):
+        """It says nothing about the file that was offered, which nobody has made again then."""
+        self.all_four()
+        again, taken = self.tenth(ORDERED)
+        for name in (PLAIN, ORDERED):
+            file = self.root / name / f"loads-{name}.json"
+            data = json.loads(file.read_text())
+            data["made"][again[0]][sha(b"another key")] = sha(b"equal in both")
+            file.write_text(json.dumps(data))
+        self.compare()
+        del data["made"][again[0]][self.key(again[0], ORDERED)]
+        file.write_text(json.dumps(data))
+        self.refused(f"{ORDERED} took {len(taken)} steps and made only {len(again) - 1} again with the same key")
+
+    def test_what_was_offered_counts_even_if_its_maker_s_report_got_lost_or_says_something_else(self):
+        """A second attempt of the maker reports what it made then. Only who took the step still has the first file's hash."""
+        [step, *_], _ = self.tenth(ORDERED)
+        self.wrong[PLAIN, step] = b"wrong"
+        self.all_four()
+        report = self.root / PLAIN / f"loads-{PLAIN}.json"
+        data = json.loads(report.read_text())
+        for its in (None, data | {"made": data["made"] | {step: {self.key(step, PLAIN): sha(step.encode())}}}):
+            report.unlink() if its is None else report.write_text(json.dumps(its))
+            self.refused(f"{ORDERED} was offered {step}, but .* made another file with the same key", notice=True)
+            Path(f"{library.STOP}.txt").unlink()
+
+    def test_what_was_offered_in_a_way_that_nobody_can_read(self):
+        self.all_four()
+        file = self.root / ORDERED / f"loads-{ORDERED}.json"
+        data = json.loads(file.read_text())
+        step = self.tenth(ORDERED)[0][0]
+        for wrong in (None, self.key(step, PLAIN), [self.key(step, PLAIN)], [self.key(step, PLAIN), None], ["x", "y"]):
+            file.write_text(json.dumps(data | {"offered": data["offered"] | {step: wrong}}))
+            self.refused(f"unreadable report of {ORDERED}. It has no hashes for what it was offered: {step}")
+        file.write_text(json.dumps(data | {"offered": None}))
+        self.refused(f"unreadable report of {ORDERED}")
+
+    def test_a_step_that_its_maker_made_only_after_handing_over(self):
+        """So it can't be what was taken, whatever its bytes."""
+        self.all_four()
+        file, step = self.root / PLAIN / f"loads-{PLAIN}.json", self.tenth(ORDERED)[1][0]
+        data = json.loads(file.read_text())
+        self.assertFalse({*data["late"]} & pairs.steps(LINUX, "plain"))
+        file.write_text(json.dumps(data | {"late": {step: [self.key(step, PLAIN)]}}))
+        self.refused(f"{ORDERED} took {step}, which {PLAIN} has to make with this key before its tests")
+
     def test_a_step_of_the_tenth_that_was_taken(self):
         [step, *_], _ = self.tenth(ORDERED)
         real = pairs.tenth
@@ -474,7 +532,7 @@ class Shared(Run):
             (None, f"no report of {ORDERED}"),
             (json.dumps(json.loads(text) | {"whole": False, "taken": {}}), "no whole report"),
             (json.dumps({key: value for key, value in json.loads(text).items() if key != "offered"}), "unreadable report"),
-            (json.dumps({key: value for key, value in json.loads(text).items() if key != "before"}), "unreadable report"),
+            (json.dumps({key: value for key, value in json.loads(text).items() if key != "before"}), "no list `before`"),
             ("{", "faults in the reports"),
         ):
             with self.subTest(words=words):
@@ -511,6 +569,7 @@ class Waiting(Run):
         os.chdir(self.root)
         shutil.rmtree(self.root / PLAIN / "rattle" / shares.GIVEN)
         shutil.rmtree(self.root / PLAIN / "rattle/bazel-out")
+        forget(self.root / PLAIN / "rattle")
         self.assertGreater(self.waits(listed=[none, none, there], going=[busy]), 0)
         self.assertEqual(self.asked, 3)
 
@@ -543,14 +602,43 @@ class Waiting(Run):
         skipped = [self.job(PLAIN, handed="completed")]
         self.assertEqual(self.waits(listed=[[]], going=[skipped]), 0)
         self.assertEqual(self.asked, 2)
-        (self.root / PLAIN / "rattle" / kept_proofs.BEGUN).mkdir(exist_ok=True)
         self.report(PLAIN, shared="")
         self.assertIn("aarch64-linux, plain loads. Shared nothing.", self.said.getvalue())
         for name in ("aarch64-macos-plain", "aarch64-macos-ordered"):
-            (self.root / name / "rattle" / kept_proofs.BEGUN).mkdir()
+            os.chdir(self.root / name)
+            self.build(name, [ENCODING])
             self.report(name, shared="")
         self.compare()
         self.assertNotIn("::warning::", self.said.getvalue())
+
+    def test_one_deadline_covers_looking_pausing_and_loading(self):
+        """Each takes as long as it may here. Too little time for a download starts none, and this job makes the steps itself."""
+        now, seen = [0.0], []
+
+        def pass_by(seconds):
+            now[0] += seconds
+
+        def download(item, path, seconds):
+            seen.append(seconds)
+            pass_by(min(seconds, proofs.DOWNLOAD_SECONDS))
+            raise subprocess.TimeoutExpired("gh", seconds)
+
+        os.chdir(self.root / ORDERED)
+        busy = self.job(PLAIN)
+        for most, loads in ((shares.ENOUGH + 1, 0), (200, 1), (600, 1), (900, 2), (5000, 2)):
+            for delay in (5, 70):
+                now[0], seen[:] = 0.0, []
+                with (
+                    mock.patch.object(shares.time, "monotonic", side_effect=lambda: now[0]),
+                    mock.patch.object(shares.time, "sleep", side_effect=pass_by),
+                    mock.patch.object(shares, "running", side_effect=lambda *_, delay=delay: pass_by(delay) or {"plain": 1}),
+                    mock.patch.object(earlier, "listing", return_value=[self.item(f"given-{PLAIN}"), busy]),
+                    mock.patch.object(proofs, "download", side_effect=download),
+                ):
+                    self.assertEqual(pairs.arrive(LINUX, "ordered", Path("steps"), most), 0)
+                self.assertLessEqual(now[0], most + delay, "only the last look may end later")
+                self.assertEqual(len(seen), loads, (most, delay))
+                self.assertGreaterEqual(min(seen, default=shares.ENOUGH), shares.ENOUGH)
 
     def test_a_damaged_or_foreign_file(self):
         good = "given-" + PLAIN
@@ -593,7 +681,7 @@ class Waiting(Run):
         self.build(ORDERED, self.all_steps(ORDERED))
         self.assertEqual(
             json.loads(Path(f"offered-{ORDERED}.json").read_text()),
-            {step: self.key(step, PLAIN) for its in self.tenth(ORDERED) for step in its},
+            {step: [self.key(step, PLAIN), sha(step.encode())] for its in self.tenth(ORDERED) for step in its},
         )
 
 
@@ -725,13 +813,15 @@ class BesideAnArchive(Run):
             record.mkdir(parents=True)
             (record / f"{key}.taken").touch()
             (older / f"{key}.tar").write_bytes(self.kept.get((name, step), step.encode()))
+            leave(Path("rattle"), "taken", step, key, (older / f"{key}.tar").read_bytes(), configuration="k8-fastbuild")
         Path("rattle/bazel-bin").symlink_to("bazel-out/k8-fastbuild/bin")
         tested = "failure" if dies else "success"
         with self.assertRaisesRegex(ValueError, "didn't end") if dies else contextlib.nullcontext():
             proofs.compare(*name.rsplit("-", 1), tested)
         # This run is the first that knows this step, so the job's own comparison has nothing to say.
         self.assertFalse(Path(f"disagreement-{name}.txt").exists())
-        self.report(name, tested, shared="")
+        with self.assertRaisesRegex(ValueError, "didn't end") if dies else contextlib.nullcontext():
+            self.report(name, tested, shared="")
         self.unended = set()
 
     def shares_alone(self, name, dies=()):
@@ -751,6 +841,7 @@ class BesideAnArchive(Run):
             for file in ("rattle/build/rattle", "rattle/bazel/checked.sh"):
                 Path(name, file).parent.mkdir(parents=True)
                 Path(name, file).write_bytes(b"the same in all")
+            Path(name, "rattle", kept_proofs.BEGUN).mkdir()
 
     def macos(self):
         for name in ("aarch64-macos-plain", "aarch64-macos-ordered"):
@@ -819,11 +910,11 @@ class BesideAnArchive(Run):
         self.shares_alone(ORDERED)
         self.refused(f"made different files for {self.both[0]}", notice=True)
 
-    def test_marks_that_nobody_can_read(self):
+    def test_a_receipt_that_nobody_can_read(self):
         self.found(PLAIN)
         self.assertTrue(json.loads(Path(f"loads-{PLAIN}.json").read_text())["whole"])
         Path("rattle", kept_proofs.BEGUN, "odd").touch()
-        with self.assertRaisesRegex(ValueError, "nothing says which steps it proved .*unknown mark odd"):
+        with self.assertRaisesRegex(ValueError, "unreadable receipt odd"):
             self.report(PLAIN, shared="")
         self.shares_alone(ORDERED)
         self.macos()
@@ -861,10 +952,11 @@ class BesideAnArchive(Run):
         file = self.root / ORDERED / f"loads-{ORDERED}.json"
         data = json.loads(file.read_text())
         data["taken"] = {step: data["made"].pop(step)}
-        data["offered"] = {it: self.key(it, PLAIN) for it in self.both}
+        data["offered"] = {it: [self.key(it, PLAIN), sha(it.encode())] for it in self.both}
         file.write_text(json.dumps(data))
         self.refused(f"^1 faults in the reports. {ORDERED} took {step}, which {PLAIN} has to make with this key")
         data["taken"][step] = {self.key(step, PLAIN): sha(b"wrong")}
+        data["offered"][step][1] = sha(b"wrong")
         file.write_text(json.dumps(data))
         self.refused(f"{PLAIN} took {step} from an earlier run, but {ORDERED} took another file", notice=True)
 
@@ -874,12 +966,20 @@ class BesideAnArchive(Run):
         self.macos()
         file, step = self.root / PLAIN / f"loads-{PLAIN}.json", self.both[4]
         data = json.loads(file.read_text())
+        first = {"before": {"a/a.theorem": {"x": 1}, step: {self.key(step, PLAIN): sha(b"wrong")}}}
+        for name in ("taken", "unended", "offered", "differs"):
+            first[name] = {"a/a.theorem": 1}  # none of which hides that one
+        file.write_text(json.dumps(data | first))
+        self.refused(f"{PLAIN} took {step} from an earlier run, but {ORDERED} made another file", notice=True)
+        Path(f"{library.STOP}.txt").unlink()
         for wrong in ([self.key(step, PLAIN)], {self.key(step, PLAIN): "x"}, {"x": sha(b"")}, {self.key(step, PLAIN): None}):
             file.write_text(json.dumps(data | {"before": {step: wrong}}))
-            self.refused(f"unreadable report of {PLAIN}")
+            self.refused(f"loads-{PLAIN}.json: invalid hashes for {step} in `before`")
+        # Only the receipt says which file was used. What lies there in the end may be another.
         os.chdir(self.root / PLAIN)
-        Path("rattle", kept_proofs.KEPT, f"{self.key(step, PLAIN)}.tar").unlink()
-        with self.assertRaisesRegex(ValueError, "nothing says which steps it proved"):
+        for receipt in Path("rattle", kept_proofs.BEGUN).glob("*.taken"):
+            receipt.unlink()
+        with self.assertRaisesRegex(ValueError, "has no receipt"):
             self.report(PLAIN, shared="")
         self.refused(f"part {PLAIN} has no whole report")
 
@@ -890,7 +990,8 @@ class BesideAnArchive(Run):
         Path("rattle", kept_proofs.KEPT, f"{self.key(self.both[4], name)}.tar").write_bytes(b"cut off")
         self.unended = {(name, step) for step in dies}
         self.build(name, self.all_steps(name))
-        self.report(name, "failure" if dies else "success", shared="")
+        with self.assertRaisesRegex(ValueError, "didn't end") if dies else contextlib.nullcontext():
+            self.report(name, "failure" if dies else "success", shared="")
         self.unended = set()
 
     def test_a_job_whose_lookup_failed_reports_all_the_same(self):
@@ -910,9 +1011,53 @@ class BesideAnArchive(Run):
                 self.refused(f"part {name} began {self.both[0]} and didn't end it, but it was proved", notice=True)
                 self.start_again()
 
-    def test_a_job_that_left_no_marks_is_never_whole(self):
+    def test_two_files_for_one_key_in_an_archive_and_from_here(self):
+        """Two configurations can have the same step and key. Neither file may take the place of the other."""
+        self.found(PLAIN, took=self.both[3:9])
+        self.shares_alone(ORDERED)
+        self.macos()
+        step, rattle = self.both[4], self.root / PLAIN / "rattle"
+        key = self.key(step, PLAIN)
+        for what, suffix in (("taken", "taken"), ("made", "tar")):
+            os.chdir(self.root / PLAIN)
+            folder = rattle / "bazel-out/k8-opt/bin" / f"{step}.record"
+            folder.mkdir(parents=True)
+            (folder / f"{key}.{suffix}").touch()
+            number = leave(rattle, what, step, key, b"another")
+            if what == "taken":
+                with self.assertRaisesRegex(ValueError, f"two configurations have different files for {step}"):
+                    self.report(PLAIN, shared="")
+                self.refused(f"made different files for {step}", notice=True)
+            else:
+                self.report(PLAIN, shared="")
+                self.refused(f"made different files for {step}", notice=True)
+            Path(f"{library.STOP}.txt").unlink()
+            shutil.rmtree(folder)
+            for file in (rattle / kept_proofs.BEGUN).glob(f"{number}.*"):
+                file.unlink()
+
+    def test_a_job_without_zstd_says_so(self):
+        """Then it has no keys, so nobody can compare its steps. But each that didn't end is known."""
         os.chdir(self.root / PLAIN)
-        with self.assertRaisesRegex(ValueError, "nothing says which steps it proved"):
+        for step in self.all_steps(PLAIN):
+            file = Path("rattle/bazel-out/k8-fastbuild/bin", step)
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.touch()
+            leave(Path("rattle"), "made", step, configuration="k8-fastbuild")
+        self.report(PLAIN, shared="")
+        self.shares_alone(ORDERED)
+        self.macos()
+        self.compare()
+        self.assertIn(f"::warning::{PLAIN} made no step with a key", self.said.getvalue())
+        os.chdir(self.root / PLAIN)
+        leave(Path("rattle"), "began", "a/a.theorem")
+        with self.assertRaisesRegex(ValueError, f"{PLAIN}: a/a.theorem began with no key and didn't end"):
+            self.report(PLAIN, "failure", shared="")
+
+    def test_a_job_that_left_no_receipts_is_never_whole(self):
+        os.chdir(self.root / PLAIN)
+        Path("rattle", kept_proofs.BEGUN).rmdir()
+        with self.assertRaisesRegex(ValueError, "nothing says which steps began"):
             self.report(PLAIN, shared="")
 
 
@@ -925,11 +1070,11 @@ class Again(Run):
             for file in ("rattle/build/rattle", "rattle/bazel/checked.sh"):
                 (self.root / PLAIN / file).parent.mkdir(parents=True)
                 (self.root / PLAIN / file).write_bytes(b"the same in all")
-            os.chdir(self.root / PLAIN)
+            (self.root / PLAIN / "rattle" / kept_proofs.BEGUN).mkdir()
             _, [step, *_] = self.tenth(ORDERED)
             self.wrong = {} if right else {(PLAIN, step): b"other"}
             with mock.patch.dict(os.environ, GITHUB_RUN_ATTEMPT="2"):
-                pairs.main("prove", LINUX, "plain")
+                self.prove(PLAIN)
                 self.build(PLAIN, self.all_steps(PLAIN))
                 self.report(PLAIN)
             self.assertFalse(Path("outputs").exists(), "no later run may take this")
@@ -941,8 +1086,7 @@ class Again(Run):
     def test_all_four_run_again(self):
         with mock.patch.dict(os.environ, GITHUB_RUN_ATTEMPT="2"):
             for name in pairs.JOBS:
-                os.chdir(self.root / name)
-                pairs.main("prove", *name.rsplit("-", 1))
+                self.prove(name)
                 self.build(name, self.all_steps(name))
                 self.report(name)
             self.compare()
@@ -960,8 +1104,9 @@ class Kept(Run):
         for name in pairs.JOBS:
             os.chdir(self.root / name)
             output = Path("outputs").read_text()
-            for folder in ("rattle/bazel-out", "rattle/" + shares.TAKEN, "rattle/" + proofs.FOLDER):
-                shutil.rmtree(folder)
+            for folder in ("bazel-out", shares.TAKEN, proofs.FOLDER):
+                shutil.rmtree(Path("rattle", folder))
+            forget(Path("rattle"))
             Path("outputs").unlink()
             Path("rattle", "build/checked").mkdir()
             self.build(name, self.all_steps(name))
@@ -980,7 +1125,7 @@ class Kept(Run):
         self.assertEqual(self.archive(ORDERED), {})
 
     def test_an_older_answer_never_counts_as_one_of_this_run(self):
-        """KEY.taken doesn't say where a step came from. So the report wants its file among those that arrived in this run."""
+        """A receipt doesn't say where a step came from. So the report wants its file among those that arrived in this run."""
         for name in pairs.JOBS:
             self.half(name)
         os.chdir(self.root / ORDERED)
@@ -990,7 +1135,7 @@ class Kept(Run):
         older = Path("rattle", kept_proofs.KEPT)  # where an archive of an earlier run is unpacked
         older.mkdir()
         arrived.rename(older / arrived.name)
-        with self.assertRaisesRegex(ValueError, "no proof for"):
+        with self.assertRaises(FileNotFoundError):
             self.report(ORDERED)
         self.assertEqual(self.archive(ORDERED), {})
 
@@ -1102,8 +1247,9 @@ class Workflow(Run):
         """Bazel's words for a job's half, and for all its targets, from the workflow's own lines."""
         fill = lambda text: text.replace("${{ matrix.target }}", target).replace("${{ matrix.loads }}", loads)  # noqa: E731
         script = fill(self.step("Prove").partition("        run: |\n")[2]).replace("${{ matrix.targets }}", "//a:a_test")
-        said = "measure() { printf '%s\\n' \"$@\"; }\n" + script.replace("tools/ci/measure.py", "measure")
-        clean = {"PATH": os.environ["PATH"], "EARLIER": "success", "SHARED": "", "SHARING": "yes"} | variables
+        said = "measure() { printf '%s\\n' \"$@\"; }\ncommand() { [[ $* = '-v zstd' && $ZSTD ]]; }\n"
+        said += script.replace("tools/ci/measure.py", "measure")
+        clean = {"PATH": os.environ["PATH"], "EARLIER": "success", "SHARED": "", "SHARING": "yes", "ZSTD": "yes"} | variables
         ran = REALLY_RUN(["bash", "-euc", said], env=clean, capture_output=True, text=True, check=True).stdout.split()
         self.assertEqual(ran[:4], ["arm64", "tools/ci/tests.py", "1", "1"])
         [line] = re.findall(r"run: tools/ci/measure\.py arm64-half python3 (.*arm64_shares\.py prove .*)", self.jobs)
@@ -1134,15 +1280,16 @@ class Workflow(Run):
                 self.assertEqual({word for word in command if "define" in word}, words)
                 self.assertIn(f"--sandbox_writable_path={marks}", command)
             self.assertIn("--cache_test_results=no", whole)
-            for sharing, earlier_one, mode in (
-                ("yes", "success", "targets"),
-                ("", "success", "targets"),
-                ("yes", "failure", "run"),
-                ("yes", "cancelled", "run"),
-                ("", "failure", "off"),
-                ("", "skipped", "off"),
+            for sharing, earlier_one, zstd, mode in (
+                ("yes", "success", "yes", "targets"),
+                ("", "success", "yes", "targets"),
+                ("yes", "failure", "yes", "run"),
+                ("yes", "cancelled", "yes", "run"),
+                ("yes", "failure", "", "note"),  # the lookup needs zstd too
+                ("", "failure", "yes", "off"),
+                ("", "skipped", "yes", "off"),
             ):
-                _, whole = self.asked(target, loads, SHARING=sharing, EARLIER=earlier_one)
+                _, whole = self.asked(target, loads, SHARING=sharing, EARLIER=earlier_one, ZSTD=zstd)
                 self.assertEqual([word for word in whole if "checked=" in word], [f"--define=checked={mode}"], earlier_one)
                 self.assertEqual(f"--define=begun={marks}" in whole, mode != "off")
         # A variable that is misspelt there is empty.

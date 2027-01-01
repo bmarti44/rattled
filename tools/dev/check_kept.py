@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Ask Bazel which actions can take or record proofs, without building a compiler or running a proof.
 
-On Linux it also runs made-up steps through the same rule, to see what is left of one that doesn't come to an end.
+On Linux it also runs made-up steps through the same rule, to see what is left of each, also of one that doesn't come to an end.
 """
 
+import hashlib
 import json
 import os
 import shutil
@@ -19,6 +20,7 @@ import pinned
 RATTLE = Path(__file__).resolve().parents[2] / "rattle"
 sys.path.insert(0, str(RATTLE.parent / "tools/ci"))
 import kept_proofs  # noqa: E402
+import receipts  # noqa: E402
 
 LARGE = "//compiler/resolve:resolve"
 CORE = "//library/core:core"
@@ -81,6 +83,22 @@ def check_shared():
         print(f"checked=run with shared={named} uses checked.sh for {steps}")
 
 
+def check_receipts():
+    """In a job that compares, each proof step goes through checked.sh, with a key or without. A verdict does only if it has one."""
+    libraries = [CORE, LARGE, "//compiler/base/memo:memo"]
+    programs = [LARGE + "_verdict", "//tests/library/whole:whole"]
+    expected = {(label, "Rattle" + kind) for label in libraries + programs for kind in ("Contracts", "Theorem")}
+    expected |= {(label, "RattleTyping") for label in libraries} | {(label, "RattleLogic") for label in LOGIC}
+    expected |= {(label + ".tests", "RattleTheorem") for label in (CORE, LARGE)}
+    for mode in kept_proofs.COMPARED:
+        steps = {*reading(mode, "bazel/checked[.]sh$", "--define=begun=/begun")}
+        if not expected <= steps or (others := {kind for _, kind in steps} - {kind for _, kind in expected}):
+            sys.exit(f"error: with checked={mode} these leave no receipt: {sorted(expected - steps)}, or these do: {others}")
+        print(f"checked={mode} has {len(steps)} steps that leave receipts")
+    if reading("take", "bazel/checked[.]sh$", "--define=begun=/begun") != reading("take", "bazel/checked[.]sh$"):
+        sys.exit("error: with checked=take, which compares nothing, a folder for receipts changes which steps use checked.sh")
+
+
 RULE = """
 load("//bazel:checked.bzl", "CHECKED_ATTRIBUTES", "actions_for")
 
@@ -112,18 +130,43 @@ step = rule(
 ENDS = {"passes": "echo proof > $1", "refused": "false", "dies": "kill -9 $$", "stopped": "sleep 600", "waits": "echo proof > $1"}
 
 
+def sha256(file):
+    return hashlib.sha256(file.read_bytes()).hexdigest()
+
+
+def check_made(top, mode, kind, has_key):
+    """What the receipts say of the step that passes, and of it again after another job's copy has arrived."""
+    step = f"{kind}/passes/passes.theorem"
+    found, errors = receipts.read(top)
+    [began, made] = [it for it in found if it.step == step]
+    [file] = [it for it in top.glob(f"bazel-out/*/bin/{step}")]
+    [*records] = [it for folder in file.parent.glob(f"{file.name}.*record") for it in folder.iterdir()]
+    archive = sha256(records[0]) if records else ""
+    says = (made.what, made.configuration, made.key, made.archive, made.outputs)
+    expected = ("made", str(file.relative_to(top)).removesuffix(f"/{step}"), records[0].stem if records else "", archive)
+    if errors or (*expected, {step: sha256(file)}) != says or (began.what, began.id) != ("began", made.id):
+        sys.exit(f"error: with checked={mode} the receipts say {began} and {made}, not {expected}. {errors}")
+    if bool(made.key) != has_key or len(records) != has_key:
+        sys.exit(f"error: with checked={mode} a step has the key {made.key!r}, and {len(records)} records")
+    return step, made, records
+
+
 def check_unended(*options):
     """Of a step that failed Bazel leaves at most an empty folder for its record, and it says nothing of one that was stopped with
-    it. Only the mark tells."""
+    it. Only the receipt tells."""
     with tempfile.TemporaryDirectory() as folder:
         top = Path(folder).resolve()
         (top / "bazel").mkdir()
         for name in ("bazel/checked.bzl", "bazel/checked.sh", ".bazelversion"):
             shutil.copy(RATTLE / name, top / name)
         (top / "MODULE.bazel").touch()
-        inputs = ("checked", "compiler_theorems", "run_steps")
+        inputs = {"checked": "checked/*.tar", "compiler_theorems": "compiler-theorems/*.tar", "run_steps": "run-steps/**/*.tar"}
         (top / "BUILD.bazel").write_text(
-            "".join(f'filegroup(name = "{name}", visibility = ["//visibility:public"])\n' for name in inputs)
+            "".join(
+                f'filegroup(name = "{name}", srcs = glob(["build/{files}"], allow_empty = True), '
+                'visibility = ["//visibility:public"])\n'
+                for name, files in inputs.items()
+            )
         )
         (top / "bazel/BUILD.bazel").write_text('exports_files(["checked.sh"])\n')
         (top / "bazel/step.bzl").write_text(RULE)
@@ -135,31 +178,56 @@ def check_unended(*options):
                 (top / kind / name / "source").write_text(name)
                 (top / kind / name / "BUILD.bazel").write_text(f'load("//bazel:step.bzl", "step")\n\n{rule}\n')
         bazel = [pinned.path("bazelisk"), "build", "--noshow_progress", "--keep_going", "--lockfile_mode=off", *options]
+        unended = lambda: receipts.unended(receipts.read(top)[0])  # noqa: E731
         try:
-            for mode, kind in (("run", "compiler"), ("targets", "compiler"), ("compiler", "compiler"), ("record", "library")):
+            for mode, kind, has_key in (
+                ("run", "compiler", True),
+                ("targets", "compiler", True),
+                ("compiler", "compiler", True),
+                ("record", "library", True),
+                ("record", "compiler", False),
+                ("note", "library", False),
+            ):
                 shutil.rmtree(top / kept_proofs.BEGUN, ignore_errors=True)
+                subprocess.run([bazel[0], "clean"], cwd=top, check=True)  # as on a machine of its own
                 command = [*bazel, f"--define=checked={mode}", *kept_proofs.marking(top)]
                 subprocess.run([*command, *(f"//{kind}/{name}" for name in ENDS if name != "stopped")], cwd=top)
-                left = [step for step, _ in kept_proofs.unended(top)]
+                left = [it.step for it in unended()]
                 if left != [f"{kind}/{name}/{name}.theorem" for name in ("dies", "refused")]:
                     sys.exit(f"error: with checked={mode} these steps began and didn't end: {left}")
+                step, made, records = check_made(top, mode, kind, has_key)
                 # As `timeout` stops the build of a job.
                 running = subprocess.Popen([*command, f"//{kind}/stopped"], cwd=top, start_new_session=True)
                 try:
                     until = time.monotonic() + 120
-                    while len(kept_proofs.unended(top)) == len(left) and running.poll() is None and time.monotonic() < until:
+                    while len(unended()) == len(left) and running.poll() is None and time.monotonic() < until:
                         time.sleep(0.5)
                 finally:
                     os.killpg(running.pid, signal.SIGTERM)
                     running.wait(timeout=60)
-                more = [step for step, _ in kept_proofs.unended(top) if step not in left]
+                more = [it.step for it in unended() if it.step not in left]
                 if more != [f"{kind}/stopped/stopped.theorem"]:
                     sys.exit(f"error: with checked={mode} a step that was stopped with Bazel left {more}")
                 folders = {step: [*top.glob(f"bazel-out/*/bin/{step}.*record")] for step in left + more}
-                if ended := [step for step, its in folders.items() if not all(map(kept_proofs.unfinished, its))]:
+                if ended := [step for step, its in folders.items() if not all(map(receipts.unfinished, its))]:
                     sys.exit(f"error: with checked={mode} these steps didn't end but have an entry: {ended}")
-                print(f"with checked={mode} a step that was refused, died or was stopped leaves its mark, and no other")
+                print(f"with checked={mode} a step that was refused, died or was stopped leaves only its first receipt")
                 print(f"  and for its record {', '.join(f'{len(its)} empty for {step}' for step, its in folders.items())}")
+                faults = receipts.astray(top, receipts.read(top)[0])
+                if faults:
+                    sys.exit(f"error: with checked={mode} the receipts and Bazel's folder don't fit: {faults}")
+                if mode == "run":
+                    arrived = top / "build/run-steps" / step / records[0].name
+                    arrived.parent.mkdir(parents=True)
+                    shutil.copy(records[0], arrived)
+                    subprocess.run([*command, f"//{kind}/passes"], cwd=top, check=True)
+                    [*_, last] = [it for it in receipts.read(top)[0] if it.what == "taken"] or [None]
+                    if not last or (last.step, last.key, last.archive) != (step, made.key, sha256(arrived)):
+                        sys.exit(f"error: the step took {arrived}, but its receipt says {last}")
+                    if faults := receipts.astray(top, [it for it in receipts.read(top)[0] if it.id != made.id]):
+                        sys.exit(f"error: after a step was taken the receipts and Bazel's folder don't fit: {faults}")
+                    shutil.rmtree(top / "build/run-steps")
+                    print("  and one that is taken leaves one with the SHA-256 of what arrived")
         finally:
             subprocess.run([bazel[0], "clean", "--expunge"], cwd=top)
 
@@ -197,9 +265,10 @@ if __name__ == "__main__":
     )
     if not missing.returncode or "--compress requires zstd" not in missing.stderr:
         sys.exit("error: a compressed proof step must report a missing zstd")
-    for choice in ("off", "keep", "record", "take", "share", "targets", "compiler", "compiler+share", "run"):
+    for choice in ("off", "note", "keep", "record", "take", "share", "targets", "compiler", "compiler+share", "run"):
         check(choice)
     check_shared()
+    check_receipts()
     check_arrival()
     check_unread()
     if sys.platform == "linux":  # a Mac lacks the tools of checked.sh

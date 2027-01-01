@@ -510,7 +510,7 @@ def main(part, parts, *words):
         ):
             print("Checking the library here for a test that needs its .oantt files")
             options = [option for option in options if not option.startswith("--define=checked=")]
-            mode = "--define=checked=off"
+            mode = f"--define=checked={'off' if named else 'note'}"  # the parts are compared with each other
             options.append(mode)
     if has_proofs and not mode and not os.environ.get("CHECKED_BY"):
         command.append("--define=checked=keep")

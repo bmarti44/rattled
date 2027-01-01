@@ -26,6 +26,7 @@ from pathlib import Path
 
 import earlier
 import kept_proofs
+import receipts
 import shared_library as library
 
 RATTLE = kept_proofs.RATTLE
@@ -76,14 +77,14 @@ def find(key, limit=None):
     return None
 
 
-def download(item, path):
+def download(item, path, seconds=DOWNLOAD_SECONDS):
     # A single zip can be several GiB. Stream it to disk, then check the digest before reading its entries.
     repo = os.environ["GITHUB_REPOSITORY"]
     with path.open("xb") as dest:
         # On the Linux proof runner, bound what gh can write even if the transfer never reaches EOF.
         limit = f"--fsize={item['size_in_bytes']}"
         command = ["prlimit", limit, "--", "gh", "api", f"repos/{repo}/actions/artifacts/{int(item['id'])}/zip"]
-        subprocess.run(command, stdout=dest, check=True, timeout=DOWNLOAD_SECONDS)
+        subprocess.run(command, stdout=dest, check=True, timeout=min(seconds, DOWNLOAD_SECONDS))
     if path.stat().st_size != item["size_in_bytes"] or item["digest"] != "sha256:" + library.digest(path):
         raise ValueError("the size or SHA-256 of the proof archive differs from GitHub's")
 
@@ -222,17 +223,14 @@ def compare(target, loads, tested, mode="", *, required=None):
     root = RATTLE / "bazel-bin"
     notice = Path(f"disagreement-{target}-{loads}.txt")
     pattern = "**/*.compiler-record" if compiler else "**/*.record"
-    begun, unknown = [], []
-    try:
-        begun = kept_proofs.unended(RATTLE)
-    except (OSError, ValueError) as why:
-        unknown = [f"nothing says which steps began. {why!r}"]
-    open_ones = {step for step, _ in begun}
+    found, unknown = receipts.read(RATTLE)
+    begun = receipts.unended(found)
+    open_ones = {it.step for it in begun}
     for folder in sorted(root.glob(pattern)):
         if not folder.is_dir() or any(part.endswith((".runfiles", ".cache")) for part in folder.parts):
             continue
         step = folder.relative_to(root).as_posix().removesuffix(".compiler-record").removesuffix(".record")
-        if step in open_ones and kept_proofs.unfinished(folder):
+        if step in open_ones and receipts.unfinished(folder):
             continue
         try:
             entry = kept_proofs.only(folder)
@@ -266,9 +264,19 @@ def compare(target, loads, tested, mode="", *, required=None):
             made[key] = entry
         except (OSError, ValueError) as why:
             errors.append(why)
-    for step, key in begun:
-        why = f"{step} began with the key {key} and didn't end"
-        if f"{key}.tar" in {*expected, *made} or (where / f"{key}.tar").exists():
+    made_here = [it for it in found if it.what == "made" and it.key]
+    for it in made_here:
+        want, source = expected.get(f"{it.key}.tar"), where / f"{it.key}.tar"
+        if want is None and not fresh and source.is_file():
+            want = library.digest(source)
+        if want not in (None, it.archive):
+            why = f"{it.step} came out different from the earlier proof with the key {it.key}"
+            notice.write_text(why + "\n", encoding="utf-8")
+            errors.insert(0, why)
+    errors += receipts.gone(RATTLE, made_here)
+    for it in begun:
+        why = receipts.said(it)
+        if it.key and (f"{it.key}.tar" in {*expected, *made} or (where / f"{it.key}.tar").exists()):
             why += ", but it was proved before"
             notice.write_text(why + "\n", encoding="utf-8")
             errors.insert(0, why)

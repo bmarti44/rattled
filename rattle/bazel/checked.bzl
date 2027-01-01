@@ -1,7 +1,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: `keep` for trials, `share` for test jobs that compare with fresh proofs, and `run` for
-# jobs that hand each other the steps they made in the same run.
+# jobs that hand each other the steps they made in the same run. In jobs that compare, each proof step leaves a receipt.
 
 """Takes the logic's and the library's proof results from a release, in place of checking them.
 
@@ -18,9 +18,14 @@ With `run` the contracts, typing and theorem steps of every crate take what anot
 (../../tools/ci/shares.py). Each step has a folder of its own in build/run-steps, and only the files in it are inputs. So
 steps that this job made itself stay as they are when those of other jobs arrive. With `--define shared=//A:B,//C:D` too,
 only the steps of these crates do. All others run as with `off`, which saves reading every input once more for the key.
-With `--define begun=FOLDER`, an absolute path, each step that runs here leaves a mark there, also if it never ends.
+With `--define begun=FOLDER`, an absolute path, each proof step leaves a receipt there when it begins, ends or takes its
+outputs, also one without a key (../../tools/ci/receipts.py). `note` is `off` for a job that wants only those.
 Otherwise this does nothing.
 """
+
+# The steps whose outputs several jobs make and can compare. A verdict isn't one, since a step can make those of several
+# executables, and the jobs don't group them alike.
+_PROOFS = ["contracts", "typing", "theorem", "linked-theorem"]
 
 CHECKED_ATTRIBUTES = {
     "_checked": attr.label(default = "//:checked"),
@@ -37,11 +42,8 @@ def _is_released(label):
 def _as_file(ctx, files, **kwargs):
     return ctx.actions.args().add_all(files, **kwargs).use_param_file("%s", use_always = True).set_param_file_format("multiline")
 
-def actions_for(ctx, extension = None):
-    """Gives `ctx.actions`, or a stand-in whose `run` and `run_shell` go through checked.sh."""
-    mode = ctx.var.get("checked", "off")
-    if mode not in ["off", "record", "take", "keep", "share", "targets", "compiler", "compiler+share", "run"]:
-        fail("--define checked has to be off, record, take, keep, share, targets, compiler, compiler+share or run")
+def _has_key(ctx, mode, extension):
+    """Whether the step takes its outputs or records them, and so needs a key."""
     # A trial can keep the costliest step of a compiler crate. Check the contracts, types and verdict every time.
     # A release still records only the logic and the standard library and takes nothing.
     large = (
@@ -60,25 +62,55 @@ def actions_for(ctx, extension = None):
     )
     if mode in ["targets", "run"]:
         if extension not in ["contracts", "typing", "theorem"] or ctx.label.repo_name != Label("//:checked").repo_name:
-            return ctx.actions
+            return False
         own_name = "//%s:%s" % (ctx.label.package, ctx.label.name)
         if mode == "run" and "shared" in ctx.var and own_name not in ctx.var["shared"].split(","):
-            return ctx.actions
-    elif not compiler and (mode in ["off", "compiler"] or not (large or _is_released(ctx.label))):
+            return False
+    elif not compiler and (mode in ["off", "note", "compiler"] or not (large or _is_released(ctx.label))):
+        return False
+
+    # A release has only the theorem of NAME.tests, and not the steps that running its tests adds.
+    return extension == "theorem" or not ctx.label.name.endswith(".tests")
+
+def actions_for(ctx, extension = None):
+    """Gives `ctx.actions`, or a stand-in whose `run` and `run_shell` go through checked.sh.
+
+    Args:
+      ctx: the rule's.
+      extension: that of the step's first output. Without one the step checks the logic.
+    """
+    mode = ctx.var.get("checked", "off")
+    if mode not in ["off", "note", "record", "take", "keep", "share", "targets", "compiler", "compiler+share", "run"]:
+        fail("--define checked has to be off, note, record, take, keep, share, targets, compiler, compiler+share or run")
+    has_key = _has_key(ctx, mode, extension)
+    is_ours = ctx.label.repo_name == Label("//:checked").repo_name
+    receipt = ["--begun", ctx.var["begun"]] if "begun" in ctx.var and mode != "take" else []
+    if not has_key and not (receipt and is_ours and (not extension or extension in _PROOFS)):
         return ctx.actions
+    compiler = mode in ["compiler", "compiler+share"] and ctx.label.package.startswith("compiler/")
 
     def run_shell(command, tools, arguments, inputs, outputs, progress_message, **kwargs):
-        # A release has only the theorem of NAME.tests, and not the steps that running its tests adds.
-        if ctx.label.name.endswith(".tests") and outputs[0].extension != "theorem":
-            ctx.actions.run_shell(command = command, tools = tools, arguments = arguments, inputs = inputs, outputs = outputs, progress_message = progress_message, **kwargs)
-            return
-
         # Other proof steps use the outputs alone. Tests of the individual .oantt files
         # need a fresh build or `record` (NEED_MODULES in tools/ci/tests.py).
         results = _as_file(ctx, [file for file in outputs if file.extension != "cache"], expand_directories = False)
+        if not has_key:
+            words = receipt + ["--no-key", ctx.bin_dir.path, ctx.label.repo_name, "", "", results, "", command, "", ""]
+            # Of an output that came from a cache there would be no receipt.
+            kwargs["execution_requirements"] = kwargs["execution_requirements"] | {"no-cache": ""}
+            ctx.actions.run_shell(
+                command = 'exec bash %s "$@"' % ctx.file._checked_script.path,
+                arguments = words + arguments,
+                inputs = depset([ctx.file._checked_script], transitive = [inputs]),
+                tools = tools,
+                outputs = outputs,
+                progress_message = progress_message,
+                **kwargs
+            )
+            return
+
         environment = json.encode(kwargs.get("env", {}))
         words = ["--compress"] if compiler or mode in ["targets", "run"] else []
-        words += ["--begun", ctx.var["begun"]] if "begun" in ctx.var and mode != "take" else []
+        words += receipt
         words += [ctx.bin_dir.path, ctx.label.repo_name, tools[0].path, _as_file(ctx, inputs), results, environment, command]
         own = "build/run-steps/%s" % outputs[0].short_path
         folder = "/" + own if mode == "run" else "/build/compiler-theorems" if compiler else "/build/checked"
