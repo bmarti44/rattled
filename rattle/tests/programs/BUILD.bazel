@@ -7,7 +7,7 @@
 load("//bazel:logic.bzl", "logic_test")
 
 # The build proves the library with this logic, which has no program's host. The test finds its list in bazel/logic.hashes,
-# and what the build has checked of it in bazel/checked_logic.
+# and what the build has checked of it in bazel/checked_logic.logic.
 filegroup(
     name = "library_logic_hashes",
     srcs = ["//bazel:logic"],

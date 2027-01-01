@@ -222,7 +222,7 @@ def compare(target, loads, tested, mode="", *, required=None):
     steps, errors = receipts.read(RATTLE)
     # check_one had this one made again, so its record no longer says that it was taken.
     steps = [it for it in steps if not (it.what == "taken" and f"{it.key}.tar" == required)]
-    errors += receipts.faults(RATTLE, steps, all_marked=False)
+    errors += receipts.faults(RATTLE, steps)
 
     def differ(why):
         with open(f"disagreement-{target}-{loads}.txt", "a", encoding="utf-8") as notice:

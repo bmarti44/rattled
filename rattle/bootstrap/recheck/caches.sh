@@ -15,7 +15,7 @@ bin=$(realpath "${BIN:-bazel-bin}")
 # Most programs use no logic beside the shared one, so none of these has to be there. antt-core refuses a proof that uses
 # one which is missing.
 shopt -s nullglob
-printf '%s\n' "$bin"/bazel/checked_linux_logic "$bin"/compiler/*logic "$bin"/targets/*/*/*logic "$bin"/targets/*/*/*/*logic
+printf '%s\n' "$bin"/bazel/checked_linux_logic.logic "$bin"/compiler/*.logic "$bin"/targets/*/*/*.logic "$bin"/targets/*/*/*/*.logic
 
 listed=$(crates "$1")
 for crate in $listed; do

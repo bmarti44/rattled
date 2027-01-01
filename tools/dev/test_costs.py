@@ -206,7 +206,7 @@ class ReportTest(unittest.TestCase):
             "RattleBuild": [1, None],
         }
         tests = {f"/_tmp/{SCRATCH}": {"theorem": 1, "typing": 0.5}, "//a:a_test": {"theorem": 3}}
-        steps[f"{OUT}/bazel/checked_logic"], kinds["RattleLogic"] = 3, [1, 4]
+        steps[f"{OUT}/bazel/checked_logic.logic"], kinds["RattleLogic"] = 3, [1, 4]
         return {"kinds": kinds, "steps": steps, "tests": tests}
 
     def test_without_ledgers(self):
@@ -223,7 +223,7 @@ class ReportTest(unittest.TestCase):
                 "a/quick.object": 0,
                 "Building //a:unproved": 0,
                 "a/b.unproved": 2,
-                "bazel/checked_logic": 4,
+                "bazel/checked_logic.logic": 4,
                 "Testing //a:a_test": 7,
                 "Rustc, not in the profile": 1.5,
                 "a Bazel inside a test, 0a0a0a0a": 1.5,

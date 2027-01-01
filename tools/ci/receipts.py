@@ -36,9 +36,9 @@ NAME = re.compile(r"\w{8}\.(began|made|taken)", re.ASCII)
 CONFIGURATION = re.compile(r"bazel-out/[\w.+-]+/bin", re.ASCII)
 RECORDS = (".record", ".compiler-record")
 ENTRY = re.compile(r"[0-9a-f]{64}\.(tar|taken)")
-# What a contracts, typing or theorem step writes for a crate or its tests. Any other step checks a logic, and writes a folder.
+# What a contracts, typing or theorem step writes for a crate or its tests, and the folder of a checked logic.
 PROOF = re.compile(r".+?\.(?:contracts(?:\.(?:below|layouts|records))?|typing|theorem|linked-theorem)")
-LOGICS = ("bazel/checked_logic", "bazel/checked_linux_logic")
+LOGIC = re.compile(r".+\.logic")
 # What each report has. `offered` is what its job was offered: the step, the key and the SHA-256 of each archive. `shared` says
 # whether that and what it took came from this run, and not from an earlier one.
 FIELDS = {"part": (int, str), "whole": bool, "steps": list, "offered": list, "shared": bool, "errors": list}
@@ -124,13 +124,12 @@ def said(it):
     return f"{it.step} began with {f'the key {it.key}' if it.key else 'no key'} and didn't end"
 
 
-def faults(rattle, steps, all_marked=True):
+def faults(rattle, steps):
     """Each step that didn't end, and where Bazel's folder and the receipts don't fit: a proof or a record without a receipt, or
     a receipt whose file isn't there.
 
-    A step writes into the folder of its own package. So links and copies of proofs in other places are none of its own. Of the
-    checked logics only the two that ship are looked for. `all_marked` is for a job whose every command of Bazel had the receipts
-    on. In another one a file without a key needs none.
+    A step writes into the folder of its own package. So links and copies of proofs in other places are none of its own. Each
+    command of Bazel that makes any has the receipts on. tests.yml has one more in an ARM64 job, which only compiles.
     """
     errors, known, records, there = [said(it) for it in steps if it.what == "began"], set(), set(), set()
     began = {it.place() for it in steps if it.what == "began"}
@@ -171,14 +170,14 @@ def faults(rattle, steps, all_marked=True):
             continue
         package = "/".join(here.split("/")[3:])
         own = [it for it in folders if it.endswith(RECORDS)]
-        proofs = [it for it in names if PROOF.fullmatch(it)] + [it for it in folders if os.path.join(package, it) in LOGICS]
+        proofs = [*filter(PROOF.fullmatch, names), *filter(LOGIC.fullmatch, folders)]
         folders[:] = [it for it in folders if it not in (*own, *proofs) and not it.endswith((".cache", ".checked", ".runfiles"))]
         for name in own:
             try:
                 errors += filter(None, [look(os.path.join(here, name).rpartition(".")[0], os.path.join(folder, name))])
             except OSError as why:
                 unreadable(why)
-        if all_marked and os.path.exists(rattle / package / "BUILD.bazel"):
+        if os.path.exists(rattle / package / "BUILD.bazel"):
             paths = [os.path.join(here, it) for it in proofs if not os.path.islink(os.path.join(folder, it))]
             errors += [f"{path} has no receipt" for path in paths if path not in known]
     return errors + [f"the record {name} of {step} is gone" for step, name in sorted(records - there)]
