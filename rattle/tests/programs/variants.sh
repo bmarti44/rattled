@@ -183,6 +183,17 @@ proving_step() {
     esac
 }
 
+# Only four refusals assert a particular diagnostic and allow unrelated answers.
+# Keep the whole source, contracts, proof files and callees. No theorem is produced by a trial.
+focus() {
+    case "$program:$1" in
+        cells:core) echo cell-plain_cell- ;;
+        cells:std) echo rc- ;;
+        sending:std) echo sync-arc- ;;
+        guard:std) echo sync-mutex- ;;
+    esac
+}
+
 build_crate() {
     local dependency=${depends_on[$1]:-} root=$(ls "$here/$1"/src/{lib,main}.rt 2> /dev/null)
     if [[ -n $dependency ]]; then
@@ -211,8 +222,14 @@ build_crate() {
     if [[ $root == */main.rt ]]; then
         proving_step theorem $1 "${theorem_options[@]}" $source $contracts $(antt_files $1/specs --spec) $proofs
     else
-        proving_step contracts $1 $source $contracts $(antt_files $1/specs --antt) $impls &&
-            proving_step theorem $1 ${sliced[$1]:-} $source $contracts --contracts "$out/$name.contracts" $proofs &&
+        proving_step contracts $1 $source $contracts $(antt_files $1/specs --antt) $impls || return
+        local prefix
+        prefix=$(focus "$1")
+        if [[ -n $prefix ]]; then
+            proving_step theorem $1 --trial --only "$prefix" $source $contracts --contracts "$out/$name.contracts" $proofs
+            return
+        fi
+        proving_step theorem $1 ${sliced[$1]:-} $source $contracts --contracts "$out/$name.contracts" $proofs &&
             proving_step typing $1 ${sliced[$1]:-} $(outputs contracts --contracts $(below $1)) "$out/$name.theorem"
     fi
 }
@@ -235,8 +252,10 @@ fix_dependency() {
 build() {
     local name=${1##*/}
 
-    build_crate $1 &&
-        proving_step verdict $1 "${verdict_options[@]}" $(linked $(below $1)) "$out/$name.theorem"
+    build_crate $1 || return
+    # An unexpected success must reach fails, even when there's no theorem to link.
+    [[ -z $(focus "$1") ]] || return 0
+    proving_step verdict $1 "${verdict_options[@]}" $(linked $(below $1)) "$out/$name.theorem"
 }
 
 restore() {
