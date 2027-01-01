@@ -1,6 +1,6 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
-# Trial only. One machine. No credentials after checkout.
+# Trial only. Fetch the published compiler before profiling, with the token scoped to the download.
 name: Diff
 
 on:
@@ -12,7 +12,7 @@ permissions:
 jobs:
   overhead:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -38,12 +38,34 @@ jobs:
             test_ci.Scripts.test_only_the_parts_can_say_where_the_time_of_proofs_goes \
             test_ci.Scripts.test_workflows_of_one_run_keep_their_files_apart \
             test_ci.Scripts.test_the_reference_checks_share_nothing_but_the_completed_antt
-      - name: Check sampling support without changing this machine
+      - name: Fetch the pinned compiler of the toolchain release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          cat /proc/sys/kernel/perf_event_paranoid
-          perf --version || true
-          perf stat -a -e cpu-clock true || true
-          find /usr/lib/linux-tools* -name perf -print || true
+          cd "$RUNNER_TEMP"
+          gh release download toolchain --repo bmarti44/rattled --pattern rattle-b4866dd91c5d141e.zst -O rattle.zst
+          echo "0d03ce84488a5f59237f2f6a81a2c8f497c03643c2f99f11a7abb33c33b15df4  rattle.zst" | sha256sum --check
+          zstd -qd rattle.zst -o rattle
+          echo "40eb10dc00c9d85455bde75aab92ba55e0f9246b585c06547b0248b4b4c34c24  rattle" | sha256sum --check
+          chmod +x rattle
+      - name: Check the tools and fetch the locked inputs
+        run: |
+          perf --version
+          "$RUNNER_TEMP/rattle" --version
+          nm --defined-only "$RUNNER_TEMP/rattle" | awk '$2 ~ /^[tT]$/ {n++} END {print n+0, "text symbols in rattle"}'
+          cd antt
+          rustup toolchain install
+          rustc --version
+          cargo fetch --locked
+      - name: Allow system-wide sampling on this disposable runner
+        id: counter
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$GITHUB_REF" = refs/heads/trial/where-probe-2
+          test "$(id -u)" -ne 0
+          echo "before=$(cat /proc/sys/kernel/perf_event_paranoid)" >> "$GITHUB_OUTPUT"
+          sudo sysctl --quiet --write kernel.perf_event_paranoid=0
+          perf stat -a -e cpu-clock true
       - name: Measure on the same inputs in both orders
         run: |
           cat > "$RUNNER_TEMP/work.c" <<'EOF'
@@ -65,6 +87,11 @@ jobs:
           EOF
           cc -rdynamic -fno-omit-frame-pointer -O2 "$RUNNER_TEMP/work.c" -o "$RUNNER_TEMP/work"
           python3 -B tools/ci/probe.py "$RUNNER_TEMP/work"
+      - name: Restore the runner setting before keeping results
+        if: ${{ always() && steps.counter.outputs.before != '' }}
+        env:
+          BEFORE: ${{ steps.counter.outputs.before }}
+        run: sudo sysctl --quiet --write "kernel.perf_event_paranoid=$BEFORE"
       - name: Keep only the aggregates
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
