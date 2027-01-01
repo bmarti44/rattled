@@ -26,7 +26,6 @@ rattle_library(
         "//compiler/base",
         "//compiler/cli/executable:executable_file",
         "//compiler/cli/header:file_header",
-        "//compiler/cli/outputs",
         "//compiler/cli/source-hash:compiler_source",
         "//compiler/cli/sparse:sparse_file",
         "//compiler/driver",

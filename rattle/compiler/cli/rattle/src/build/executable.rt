@@ -1,22 +1,22 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: link just what the program reaches if the file can't be patched.
-// Remove our program if it can't be moved, and never a file of somebody's own that has come to lie in its place.
+// Remove our program if it can't be moved, and no file that isn't ours.
 
 //! The executable of an incremental build, which each link patches if it can.
 
 use super::stamp::Stamp;
+use cli::apart::FileStamp;
 use cli::arguments::Arguments;
-use cli::disk::Form;
+use cli::outputs::{self, Form, Own};
 use cli::stored::Input;
 use cli::{disk, steps};
 use codegen::{Program, Seen};
 use executable_file::IS_LINKERS;
 use link::{Patch, Update};
 use object::Object;
-use outputs::FileStamp;
 use pool::Pool;
-use std::fs::{self, File, Metadata, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::os::unix::fs::FileExt;
 use std::sync::Arc;
@@ -30,6 +30,8 @@ pub struct Executable {
     pub(super) published: Option<FileStamp>,
     /// What the last link left.
     last: Option<(Program, Stamp)>,
+    /// What this session has left at the partial name.
+    aside: Option<Own>,
     /// None of these needs an image.
     standalone: Seen,
 }
@@ -42,6 +44,7 @@ impl Executable {
             partial: disk::partial_path(path),
             published: None,
             last: None,
+            aside: None,
             standalone: Seen::new(),
         }
     }
@@ -50,23 +53,31 @@ impl Executable {
     #[never_panics]
     #[unconfined]
     pub fn set_aside(&mut self) -> Result<(), String> {
-        self.published = None;
-        let old = match disk::find_old(&self.path, Form::Binary) {
-            Ok(Some(old)) => old,
-            Ok(None) => return Ok(()),
-            Err(error) => return Err(not_moved(&self.path, &error)),
+        disk::take_lists_away(&self.path)?;
+        // Somebody can have made it unreadable, so don't ask what it is.
+        let known = self.published.take().map(|it| Own::new(&self.path, it));
+        let old = match known {
+            Some(it) if it.is_there() => it,
+            _ => match outputs::find_old(&self.path, Form::Machine) {
+                Ok(Some(it)) => it,
+                Ok(None) => return Ok(()),
+                Err(error) => return Err(format!("error: can't move {}:\n{error}", self.path)),
+            },
         };
-        if old.is_link() {
-            return old.take_away();
-        }
-        // A build that failed can have left the program before it there.
-        let Err(message) = self.clean_up().and_then(|()| old.move_to(&self.partial)) else {
-            return Ok(());
-        };
-        // For instance, a directory may be in the way. Don't leave a stale program by its last name.
-        match old.take_away() {
-            Ok(()) => Err(message),
-            Err(other) => Err(format!("{message}\n{other}")),
+        self.clean_up()?;
+        match old.move_to(&self.partial) {
+            Ok(aside) => {
+                self.aside = Some(aside);
+                Ok(())
+            }
+            // For instance, a directory may be in the way. Don't leave a stale program by its last name.
+            Err(error) => {
+                let message = disk::cannot("move", &self.path, &error);
+                match old.take_away() {
+                    Ok(()) => Err(message),
+                    Err(other) => Err(format!("{message}\n{other}")),
+                }
+            }
         }
     }
 
@@ -80,25 +91,28 @@ impl Executable {
     ) -> Result<(), String> {
         self.check_needs_no_image(&objects)?;
 
-        let (patchable, file) = if IS_LINKERS {
-            let (mut program, old) = match self.take_patchable() {
-                Some((program, file)) => (program, Some(file)),
-                None => (Program::new(arguments.crate_name, arguments.limits, arguments.runtime()), None),
+        let (patchable, written) = if IS_LINKERS {
+            let mut program = match self.take_patchable() {
+                Some(program) => program,
+                None => Program::new(arguments.crate_name, arguments.limits, arguments.runtime()),
             };
-            let file = match program.link_shared(objects, pool) {
-                Ok(update) => self.write(&update, old)?,
+            let written = match program.link_shared(objects, pool) {
+                Ok(update) => self.write(&update)?,
                 Err(error) => return Err(steps::link_error(arguments, &error)),
             };
-            (Some(program), file)
+            (Some(program), written)
         } else {
             // A Mac needs a new file, with a signature over every page. It can't use the room for patches.
             let inputs = link::unshare(&objects).into_iter().map(|it| Input::Loaded(it)).collect();
             let program = steps::link_reached(arguments, inputs, pool)?;
-            (None, self.write(&Update::Whole(program), None)?)
+            (None, self.write(&Update::Whole(program))?)
         };
 
-        self.published = Some(FileStamp::of(&file));
-        if let (Some(program), Some(stamp)) = (patchable, Stamp::of(Ok(file))) {
+        self.published = Some(written.stamp());
+        let file = fs::symlink_metadata(&self.path);
+        if file.as_ref().is_ok_and(|it| written.stamp().matches(it))
+            && let (Some(program), Some(stamp)) = (patchable, Stamp::of(file))
+        {
             self.last = Some((program, stamp));
         }
         Ok(())
@@ -106,8 +120,8 @@ impl Executable {
 
     #[never_panics]
     #[unconfined]
-    pub fn clean_up(&self) -> Result<(), String> {
-        disk::clear(&self.partial, Form::Binary)
+    pub fn clean_up(&mut self) -> Result<(), String> {
+        self.aside.take().map_or(Ok(()), |it| it.take_away())
     }
 
     #[never_panics]
@@ -124,48 +138,51 @@ impl Executable {
     /// The file has to be as the last link left it. It can't be opened while it is running.
     #[never_panics]
     #[unconfined]
-    fn take_patchable(&mut self) -> Option<(Program, File)> {
+    fn take_patchable(&mut self) -> Option<Program> {
         let (program, stamp) = self.last.take()?;
-        let file = OpenOptions::new().write(true).open(&self.partial).ok()?;
-        (Stamp::of(file.metadata())? == stamp).then_some((program, file))
+        if Stamp::of(fs::symlink_metadata(&self.partial))? == stamp && self.open().is_ok() {
+            Some(program)
+        } else {
+            None
+        }
     }
 
-    /// Patches `old`, or writes a new file. Gives what it wrote.
     #[never_panics]
     #[unconfined]
-    fn write(&mut self, update: &Update, old: Option<File>) -> Result<Metadata, String> {
-        // If a process has made the program from the same text, that one keeps its place until now.
-        let earlier = self.published.take();
-        match (update, old) {
-            (Update::Patches(patches), Some(file)) => {
-                let written = write_patches(&file, patches).and_then(|()| file.metadata());
-                // Nobody can start a program that is open for writing.
-                drop(file);
-                let written = written.map_err(|error| disk::cannot("write", &self.path, &error))?;
-                if !fs::symlink_metadata(&self.partial).is_ok_and(|it| FileStamp::of(&written).matches(&it)) {
-                    return Err(format!("error: can't write {}: {} has changed", self.path, self.partial));
-                }
-                outputs::publish(&self.partial, &self.path, earlier)?;
-                Ok(written)
-            }
-            (Update::Patches(_), None) => Err(String::from("error: internal: there is no program to patch")),
-            (Update::Whole(bytes), _) => {
+    fn open(&self) -> io::Result<File> {
+        OpenOptions::new().write(true).open(&self.partial)
+    }
+
+    #[never_panics]
+    #[unconfined]
+    fn write(&mut self, update: &Update) -> Result<Own, String> {
+        match update {
+            Update::Whole(bytes) => {
                 self.clean_up()?;
                 // A directory can occupy this name without being an old file. Don't hand out a
                 // program if the session already knows it can't move it aside at the next edit.
                 if fs::symlink_metadata(&self.partial).is_ok() {
                     return Err(format!("error: this session needs {} for its previous program", self.partial));
                 }
-                disk::write_executable_over(&self.path, bytes, earlier)
+                disk::write_for_target(&self.path, bytes, false)
+            }
+            Update::Patches(patches) => {
+                let patched = self.patch(patches).map_err(|error| disk::cannot("write", &self.path, &error))?;
+                patched.publish(&self.path)
             }
         }
     }
-}
 
-/// `why` is an error of its own.
-#[never_panics]
-fn not_moved(path: &str, why: &str) -> String {
-    format!("error: can't move {path}: {}", why.strip_prefix("error: ").unwrap_or(why))
+    #[never_panics]
+    #[unconfined]
+    fn patch(&mut self, patches: &[Patch]) -> io::Result<Own> {
+        let file = self.open()?;
+        let outcome = write_patches(&file, patches);
+        let patched = Own::new(&self.partial, FileStamp::of(&file.metadata()?));
+        // It has to go even if only a part of it was written.
+        self.aside = Some(patched.clone());
+        outcome.map(|()| patched)
+    }
 }
 
 #[never_panics]
