@@ -533,6 +533,50 @@ if compgen -G '.rattle-run.*'; then fails "a refused output left a claim"; fi
 : > replaced
 for it in 1 2; do rattle-run --unproved --output replaced includes.rs > out 2> err || fails "replaced: build $it"; done
 runs 5 "" "" ./replaced
+# A link goes, and what it leads to stays.
+ln -s notes.txt lead
+rattle-run --unproved --output lead includes.rs > out 2> err || fails "lead: a link is in the way"
+if [ -L lead ] || [ "$(cat notes.txt)" != kept ]; then fails "lead: it wrote where the link leads"; fi
+runs 5 "" "" ./lead
+# For some tools, this name is their standard input, which is a program here.
+echo kept > ./-
+refuses "- is there and isn't a program" rattle-run --unproved --output - includes.rs < replaced
+[ "$(cat ./-)" = kept ] || fails "-: it took its input for the file"
+rm ./- lead
+# A file can come there after any look. So these put one there right before they do what they are asked.
+mkdir swaps
+for it in mv link; do
+  cat > "swaps/$it" << END
+#!/bin/bash
+if [ -e swap-$it ] && [[ " \$* " == *raced\ * ]]; then
+  rm -f swap-$it raced
+  echo mine > raced
+fi
+if [ -e no-links ] && [ $it = link ]; then exit 1; fi
+exec $(command -v "$it") "\$@"
+END
+  chmod +x "swaps/$it"
+done
+swapped() { env PATH="$PWD/swaps:$PATH" timeout 60 rattle-run --unproved "$@" --output raced includes.rs; }
+for it in "" --watch; do
+  cp replaced raced
+  : > swap-mv
+  refuses "raced has just changed and isn't a program, so it stays" swapped $it
+  if [ -e swap-mv ] || [ "$(cat raced)" != mine ]; then fails "raced $it: it removed what came after its look"; fi
+  rm raced
+done
+# Some file systems have no links.
+for it in links no-links; do
+  : > "$it"
+  cp replaced raced
+  swapped > out 2> err || fails "raced, $it: it couldn't name its program"
+  runs 5 "" "" ./raced
+  : > swap-link
+  refuses "something else has come to lie at raced, so it stays" swapped
+  if [ -e swap-link ] || [ "$(cat raced)" != mine ]; then fails "raced, $it: it wrote over what came during the build"; fi
+  rm "$it" raced
+done
+if compgen -G '.rattle-run.*'; then fails "a file that came meanwhile left a claim"; fi
 ln -s "$PWD/release/build/release/library" installed
 for it in release/rattle-run release/build/rattle release/build/release/new release/build/release/library/new installed/new; do
   refuses "choose an output outside the installed compiler and library" rattle-run --output "$it" hello.rt

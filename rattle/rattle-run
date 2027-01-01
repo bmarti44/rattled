@@ -13,10 +13,10 @@
 # below first: NAME=FILE,CRATE... has its root, seen from the folder, and the other ones that it names. The last one is the program.
 # With --unproved, nothing is proved. A program in Rattle's own dialect then checks its arithmetic on integers, its
 # indexes and its casts while it runs, and nothing else of what a proof would show. With --output, it is written there and
-# doesn't run. An old FILE is deleted before the build starts, if it is a program or empty. Anything else stays, and nothing is
-# built: a source may include it. The build's own files lie beside it meanwhile, in .rattle-run.*, and stay there if it is
-# killed. With -O3 it is optimized, which takes longer. Like every build, this is a development
-# build: only verdict.sh gives a verdict that counts.
+# doesn't run. An old FILE is deleted before the build starts, if it is a program, a link or empty. Anything else stays, and
+# nothing is built: a source may include it. What comes to lie there during the build stays too, and then the program isn't
+# written. The build's own files lie beside it meanwhile, in .rattle-run.*, and stay there if it is killed. With -O3 it is
+# optimized, which takes longer. Like every build, this is a development build: only verdict.sh gives a verdict that counts.
 #
 # With --watch it is a session: it goes on, and builds again each time that a source is saved. It runs nothing. After each build
 # it prints one line: `built, not proved`, or `failed` after the errors, and then there is no FILE. It ends with an interrupt.
@@ -206,13 +206,68 @@ keep_installation() {
 # A session's FILE is its own. Otherwise a program without proofs could lie where another session told of proofs. Each first
 # leaves its file and then looks for others, so of two that start at once, none or one goes on. A build that runs once
 # also claims the output, or a session could start between its check and the last rename.
-claims='' work='' probe='' staging='' numbered='' candidate=''
+claims='' held='' work='' probe='' staging='' numbered='' candidate=''
+
+# Whether FILE is an old program, and may go. A source can name any file below its root's folder, as in include_str!("notes.txt").
+# Only the compiler finds that out, and by then FILE is gone. So look at the file itself: a program begins with these bytes on
+# Linux, or on a Mac. A link may go too, since what it leads to stays. The compiler does the same for its own outputs (find_old in
+# compiler/cli/src/disk.rt).
+is_old() {
+  local start
+  if [[ -L $1 || -f $1 && ! -s $1 ]]; then return 0; fi
+  [[ -f $1 && -r $1 ]] || return 1
+  start=$(head -c 4 < "$1" | od -An -tx1 | tr -d ' \n') || return 1
+  [[ $start == 7f454c46 || $start == cffaedfe ]]
+}
+
+# Gives the file FROM the name TO, unless something lies there. Neither name begins with a dash.
+name_new() {
+  if link "$1" "$2" 2> /dev/null; then
+    rm -f -- "$1"
+    return
+  fi
+  # Some file systems have no links. Then an empty file holds the name until the move.
+  [[ ! -e $2 && ! -L $2 ]] && (set -C; : > "$2") 2> /dev/null && mv -f -- "$1" "$2"
+}
+
+# Call these two inside the output's folder. This one fails if something else lies at the name again.
+put_back() {
+  if [[ -f $held/file && ! -L $held/file ]]; then
+    name_new "$held/file" "./${output##*/}"
+  else
+    [[ ! -e ./${output##*/} && ! -L ./${output##*/} ]] && mv -n -- "$held/file" "./${output##*/}"
+  fi
+}
+# The name alone can lead to another file at each look. So move the old FILE to where nobody else puts one, and look there.
+take_away() {
+  local file=./${output##*/} at
+  [[ -e $file || -L $file ]] || return 0
+  # Another build may have removed it.
+  mv -- "$file" "$held/file" 2> /dev/null || [[ ! -e $file && ! -L $file ]] || {
+    echo "error: can't remove $output" >&2
+    return 2
+  }
+  [[ -e $held/file || -L $held/file ]] || return 0
+  if is_old "$held/file"; then
+    rm -f -- "$held/file"
+    return
+  fi
+  at='so it stays'
+  put_back || at="and now lies at ${parent%/}/$held/file"
+  echo "error: $output has just changed and isn't a program, $at. Give --output another name" >&2
+  return 2
+}
 clean_up() {
   local it
   [ -z "$work" ] || rm -rf -- "${work:?}"
   [[ -n $claims ]] || return 0
   (
     CDPATH='' cd -P -- "$parent" 2> /dev/null || exit 0
+    if [[ -n $held && -d $held && ! -L $held ]]; then
+      # Something has ended this between the move and the look.
+      [[ ! -e $held/file && ! -L $held/file ]] || put_back || true
+      rmdir -- "$held" 2> /dev/null || true
+    fi
     [[ -d $claims && ! -L $claims ]] || exit 0
     [[ -z $probe || ! -f $claims/$probe || -L $claims/$probe ]] || rm -f -- "$claims/$probe"
     [[ -z $numbered || ! -f $claims/$numbered || -L $claims/$numbered ]] || rm -f -- "$claims/$numbered"
@@ -303,17 +358,6 @@ if [ -n "$output" ]; then
   for file in "${outputs[@]}"; do keep_installation "$file"; done
   [ -z "$watch" ] || staging_name
   for file in "${outputs[@]}"; do numbered_name "$file"; done
-  # A source can name any file below its root's folder, as in include_str!("notes.txt"). Only the compiler finds that out, and by
-  # then FILE is gone. So look at what lies there: a program begins with these bytes on Linux, or on a Mac. The compiler does the
-  # same for its own outputs (check_old in compiler/cli/src/disk.rt).
-  for file in "$output" ${watch:+"$output.partial"}; do
-    [ -s "$file" ] || continue
-    start=$(head -c 4 -- "$file" 2> /dev/null | od -An -tx1 | tr -d ' \n') || start=''
-    if [[ $start != 7f454c46 && $start != cffaedfe ]]; then
-      echo "error: $file is there and isn't a program, so it stays. Give --output another name" >&2
-      exit 2
-    fi
-  done
   claims=$(CDPATH='' cd -P -- "$parent" && mktemp -d -- ".rattle-run.claim.$$.XXXXXX")
   (
     # Use short paths inside the output folder. The full path to a marker can otherwise be too long.
@@ -330,8 +374,18 @@ if [ -n "$output" ]; then
     # Let this filesystem decide, for example, whether .PARTIAL is .partial.
     if [[ -n $numbered && -f $claims/$candidate ]]; then claim "${parent%/}/$numbered" numbered; fi
   )
+  # A session's previous program is the compiler's to remove.
+  for file in "$output" ${watch:+"$output.partial"}; do
+    if [[ -e $file || -L $file ]] && ! is_old "$file"; then
+      echo "error: $file is there and isn't a program, so it stays. Give --output another name" >&2
+      exit 2
+    fi
+  done
   # Once the output name is valid, a failed build must never leave the previous program there.
-  rm -f -- "${output:?}"
+  held=$(CDPATH='' cd -P -- "$parent" && mktemp -d -- ".rattle-run.XXXXXX")
+  (CDPATH='' cd -P -- "$parent" && take_away) || exit
+  (CDPATH='' cd -P -- "$parent" && rmdir -- "$held")
+  held=''
 fi
 # Even a broken compiler link must leave no previous program at a valid output path.
 if [[ -z $rattle || ! -f $rattle ]]; then
@@ -436,7 +490,7 @@ if [ -n "$proved" ]; then
 fi
 read -ra library < "$release/crates"
 of_library=$release/library
-# The last step renames the finished file in its own folder. A session does that itself.
+# The last step names the finished file in its own folder. A session does that itself.
 if [ -z "$watch" ]; then
   if [ -n "$output" ]; then
     work=$(mktemp -d -- "${parent%/}/.rattle-run.XXXXXX")
@@ -563,8 +617,16 @@ link or somebody else's, or gives others a right" >&2
   echo "rattle-run: proved that each function of $name is safe and keeps its contract, in a development build. Only verdict.sh gives a verdict that counts." >&2
 fi
 if [ -n "$output" ]; then
-  mv -- "$work/$name" "$output"
-  exit
+  from=$work/$name to=$output
+  [[ $from == /* ]] || from=./$from
+  [[ $to == /* ]] || to=./$to
+  name_new "$from" "$to" && exit
+  if [[ -e $output || -L $output ]]; then
+    echo "error: something else has come to lie at $output, so it stays, and the program isn't written. Give --output another name" >&2
+  else
+    echo "error: can't write $output" >&2
+  fi
+  exit 2
 fi
 
 # The shell would add a line of its own if a signal ends the program.
