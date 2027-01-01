@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: choose the sharpest bounds before translating their variables.
 
 //! Linear arithmetic over the classes of numbers, the cases of `-`, `min`, `max`, division and `≢`, and the values.
 //!
@@ -52,6 +53,36 @@ struct Row {
     /// `b - a`
     sum: Rc<Lin>,
     by: By,
+}
+
+/// Keep the first place of each constraint and the first proof of its sharpest bound.
+/// Equations must agree on the constant too. The variables here and their column numbers
+/// in the solver identify each other, so the keys can borrow the original coefficients.
+fn sharpest(rows: &[(u32, Lin)], equation: impl Fn(u32) -> bool) -> Vec<usize> {
+    let key = |i: usize| {
+        let (at, sum) = &rows[i];
+        (&sum.terms, equation(*at).then_some(&sum.c))
+    };
+    let mut chosen = Vec::<usize>::with_capacity(rows.len());
+    let mut had = Map::default();
+    for i in 0..rows.len() {
+        let this = key(i);
+        // For small systems a short scan costs less than building the table.
+        let k = if rows.len() <= 16 {
+            chosen
+                .iter()
+                .position(|&j| key(j) == this)
+                .unwrap_or(chosen.len())
+        } else {
+            *had.entry(this).or_insert(chosen.len())
+        };
+        if k == chosen.len() {
+            chosen.push(i);
+        } else if rows[i].1.c < rows[chosen[k]].1.c {
+            chosen[k] = i;
+        }
+    }
+    chosen
 }
 
 undone! {
@@ -710,23 +741,22 @@ impl Search<'_, '_, '_> {
             rows.push((at, it));
         }
         vars.sort_unstable();
-        rows.sort_by_key(|it| it.0);
-        // (of inequalities over one sum the sharpest serves)
-        let (mut all, mut from, mut had) = (Vec::<Constraint>::new(), Vec::new(), Map::default());
-        for (at, it) in rows {
+        // Each row number entered `met` once.
+        rows.sort_unstable_by_key(|it| it.0);
+        let equation = |at: u32| self.numbers.known.rows[at as usize].says.eq;
+        let chosen = sharpest(&rows, equation);
+        let mut all = Vec::with_capacity(chosen.len());
+        let mut from = Vec::with_capacity(chosen.len());
+        for i in chosen {
+            let (at, sum) = &mut rows[i];
+            let Lin { c, terms } = std::mem::replace(sum, Lin::of(Int::ZERO));
             let place = |x| vars.binary_search(&x).expect("a variable");
-            let a = Vec::from_iter(it.terms.into_iter().map(|(x, k)| (place(x), k)));
-            let eq = self.numbers.known.rows[at as usize].says.eq;
-            let k = *had
-                .entry((a.clone(), eq.then(|| it.c.clone())))
-                .or_insert(all.len());
-            if k == all.len() {
-                all.push(Constraint { c: it.c, a, eq });
-                from.push(at);
-            } else if it.c < all[k].c {
-                (all[k].c, from[k]) = (it.c, at);
-            }
+            let a = Vec::from_iter(terms.into_iter().map(|(x, k)| (place(x), k)));
+            let eq = equation(*at);
+            all.push(Constraint { c, a, eq });
+            from.push(*at);
         }
+        drop(rows);
         let left = self.until.saturating_sub(self.steps());
         let hard = (vars.iter()).any(|x| self.of_numbers.too_hard.contains(x));
         let share = match hard {
@@ -1172,4 +1202,26 @@ impl Search<'_, '_, '_> {
     pub fn by_cases(&self) -> &[N] {
         &self.numbers.known.by_cases
     }
+}
+
+#[test]
+fn a_sharper_bound_keeps_its_place_and_uses_its_first_proof() {
+    let row = |x, c: i128| Lin {
+        c: Int::from(c),
+        terms: vec![(N(x), Int::ONE)],
+    };
+    let mut rows = vec![
+        (0, row(0, 2)),
+        (1, row(0, 2)),
+        (2, row(0, -3)),
+        (3, row(0, 2)),
+        (4, row(0, -3)),
+        (5, row(0, -3)),
+    ];
+    let equation = |at| matches!(at, 1 | 3 | 5);
+    assert_eq!(sharpest(&rows, equation), [2, 1, 5]);
+    rows.extend((6..22).map(|i| (i, row(i, 2))));
+    let mut wanted = vec![2, 1, 5];
+    wanted.extend(6..22);
+    assert_eq!(sharpest(&rows, equation), wanted);
 }
