@@ -2,6 +2,7 @@
 """tools/ci/twins.py, with files that a test writes in place of Bazel."""
 
 import contextlib
+import fnmatch
 import io
 import json
 import os
@@ -21,13 +22,13 @@ ROOT = Path(__file__).resolve().parents[2]
 LEVELS = {"sort": [".baseline"], "words": [".baseline"], "cat": [".baseline", ".o3", ".o3_crates"]}
 # What `run` calls, directly or not, in the files whose functions MODE names, and what can't mix up two executables.
 APART = {
-    "main.rt": {"asks_for", "print", "version", "words"},  # before the words are divided
+    "main.rt": {"asks_for", "print", "version"},  # only for `--help` and `--version`
     "proofs.rt": {
         *("check_output", "conditional_verdict", "contracts", "logic", "theorem", "typing"),  # other steps, which refuse `--each`
         *("note_limits", "note_loads", "note_processor", "note_space", "note_target"),  # about the one program
         *("read_theorems", "start", "without_sources"),
     },
-    "arguments.rt": {"level", "may_read", "parse", "runtime", "wants_notes"},  # one executable's own, as in a step of its own
+    "arguments.rt": {"level", "may_read", "parse", "wants_notes"},  # one executable's own, as in a step of its own
     "disk.rt": {"cannot", "damaged", "note", "read", "write"},  # one file's bytes, or a message
 }
 OPTIONS = ["--jobs=HOST_CPUS*2", "--define=begun=/begun", "--define=twins=together", "--define=checked=run"]
@@ -120,6 +121,16 @@ class Twins(unittest.TestCase):
         self.assertIn(".baseline differs", result)
         self.assertIn("Compared 6 executables of 2 of the 3 programs with variants here\n1 of these have all alike", said)
         self.assertIn("//tests/cat:cat", said)
+
+    def test_a_program_with_one_file_here_hides_no_fault_of_the_others(self):
+        """It has no two that could be the same, so a sample of it alone would pass."""
+
+        def shared(files):
+            return {"cat": "cat"} if "cat" in files else dict.fromkeys(files, "same")
+
+        with mock.patch.object(twins, "chosen", lambda found, commit, every: [*found] if every == 1 else ["//tests/cat:cat"]):
+            result = self.ran("20", shared=shared, unasked=[f"//tests/cat:cat{level}" for level in LEVELS["cat"]])[0]
+        self.assertIn("would show nothing", result)
 
     def test_another_level_still_shows_a_difference_when_two_are_alike(self):
         def twice(files):
@@ -324,7 +335,7 @@ class Mode(unittest.TestCase):
             for owner, name in re.findall(r"(\w+::|\.|)\b([a-z_]\w*)(?=\(|::<|\))", text):
                 for its in [it for it in known if name in known[it]]:
                     of_module = owner == f"{Path(its).stem}::"
-                    of_arguments = its == "arguments.rt" and owner in (".", "Arguments::")
+                    of_arguments = its == "arguments.rt" and owner in (".", "Arguments::", "Self::")
                     if of_module or of_arguments or (not owner and (its == file or name not in known.get(file, ()))):
                         yield its, name
 
@@ -360,6 +371,12 @@ class Mode(unittest.TestCase):
                 lines = [line.strip() for line in text.splitlines() if re.search(words, line)]
                 others |= {f"{file}: {line}" for line in lines if not line.startswith("//") and not line.startswith(tuple(apart))}
         self.assertEqual(others, set())
+
+    def test_check_runs_these_tests_if_what_they_read_changes(self):
+        check = (ROOT / ".github/workflows/check.yml").read_text(encoding="utf-8")
+        listed = check.partition("- name: Test the tools,")[2].partition("|| tools/dev/run_tests.py")[0].split()
+        for file in [*twins.MODE, "rattle/compiler/cli"]:
+            self.assertTrue(any(Path(file).is_relative_to(it) or fnmatch.fnmatch(file, it.strip("'")) for it in listed), file)
 
 
 class FullRun(unittest.TestCase):

@@ -47,10 +47,10 @@ MODE = {
     "rattle/bazel/rules.bzl": (),
     "rattle/tests/defs.bzl": (),
     f"{CLI}/rattle/src/config.rt": (),
-    f"{CLI}/rattle/src/main.rt": ("run",),
+    f"{CLI}/rattle/src/main.rt": ("run", "words"),
     f"{CLI}/rattle/src/proofs.rt": ("list_axioms", "verdict", "without_outputs", "write_lists"),
     f"{CLI}/rattle/src/proved.rt": (),
-    f"{CLI}/src/arguments.rt": ("check_own", "check_twins", "takes_no_value", "words_of_each"),
+    f"{CLI}/src/arguments.rt": ("check_own", "check_twins", "runtime", "takes_no_value", "words_of_each"),
     f"{CLI}/src/disk.rt": (
         "axioms_beside",
         "begin_executable",
@@ -169,7 +169,8 @@ def sample(found, commit, every, built):
     """If the shared step left each one's variants identical, check them all and add one that can show a swap."""
     picks = chosen(found, commit, every)
     if picks and all(alike(built, found[label]) for label in picks):
-        picks += [it for it in chosen(found, commit, 1) if it not in picks and not alike(built, found[it])][:1]
+        others = [it for it in chosen(found, commit, 1) if it not in picks and len(found[it]) > 1]
+        picks += sorted(others, key=lambda it: alike(built, found[it]))[:1]  # if none can, `main` says so
     return {label: found[label] for label in picks}
 
 
