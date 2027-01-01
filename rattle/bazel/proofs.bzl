@@ -69,9 +69,11 @@ _RESERVED_LIBRARY_PERCENT = 135
 _COMPILERS_MEGABYTES = {"contracts": 2400, "theorem": 3600, "typing": 2000, "verdict": 8000}
 _LARGE_COMPILERS_CONTRACTS_MEGABYTES = 6700
 
-# A step that asks both ways holds the question's bytes and a second project beside what it takes anyway. AnTT gives back
-# what it took for the first answer, so the peak rose by at most 12% in 132 steps on Linux, by nothing in the theorems of
-# `proof_terms`, `simplify` and `resolve`, and by 19% in `alloc`'s on a Mac. No verdict was measured.
+# A step that asks both ways holds the question's bytes and a second project beside what it takes anyway. In each of 132
+# steps on Linux, the process said the most that it had held after its first answer, and again after its second. That grew
+# by at most 12%, and by nothing in the theorems of `proof_terms`, `simplify` and `resolve`, which went by the bytes last.
+# The comparison of the files comes after that. Nobody measured it, nor a verdict, nor these three the other way round. On a
+# Mac, the theorem of `alloc` took up to 19% more than in a process that asks once. So these 20% are an estimate.
 _BOTH_WAYS_PERCENT = 120
 
 def crate_name(ctx):
