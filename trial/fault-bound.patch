@@ -1,0 +1,11 @@
+--- a/rattle/compiler/proving/proof-terms/src/callees/calls.rt
++++ b/rattle/compiler/proving/proof-terms/src/callees/calls.rt
+@@ -677,7 +677,7 @@
+ 
+         let mut info = x.call(
+             "callee_info",
+-            &[code, x.list(&parameters), result, x.list(&bounds)],
++            &[code, x.list(&parameters), result, x.list(&[])],
+         );
+         if !merges.is_empty() {
+             info = x.call("with_merges", &[x.list(&merges), info]);

@@ -1,0 +1,24 @@
+{
+  "written": "before the run",
+  "question": "Do T40, T41 and T42 together make the theorems of proof_terms and resolve faster, and do both compilers ask antt the same questions?",
+  "arms": {"A": "the base, faster-proofs-4", "B": "the base with the three commits"},
+  "order": "B1 A1 A2 B2, and in each proof_terms before resolve. One theorem for each command, with swap and page cache emptied before each",
+  "judge": "judge.py with SHA-256 dd6245a07a4e2a8d0fbda46625fc636900f24f21faf68542afc03b633554e0b0, written for these three on January 1, 2027, before any run of all three in this order",
+  "clock": [
+    "A crate gains only if both hold in both pairs, B1 with A1 and B2 with A2.",
+    "1. The seconds of the families that the change touches (needs.callee, needs.lemma, needs.found, needs.other), elaborator and kernel together, fall by more than any two equal runs differ.",
+    "2. Their ratio to the families that it leaves alone (needs.cuts, needs.known, needs.tables, answers) falls by more than that ratio differs between two equal runs.",
+    "Equal runs are the four of run 53099493565 and the two of one compiler here. The larger difference counts.",
+    "Claimed is the smaller of two means: the seconds saved, and the seconds that the fall of the ratio is worth. They are seconds of workers, not of the clock.",
+    "The whole command (command_s) is told beside it with both pairs. It is called shorter only if it is less in both by more than equal runs differ."
+  ],
+  "without_a_gain_by_the_clock": "That is said. Then the change goes in only if the steps of both theorems are lower, the peak of memory is lower in both pairs, and nothing gets harder to read.",
+  "not_judged": [
+    "Like runs take other steps or write other files.",
+    "The steps of the families left alone change by over 1 percent."
+  ],
+  "withdraw": [
+    "A file of goals, contracts or statements differs in more than the compiler's number and the hashes of the changed libraries.",
+    "antt accepts a planted fault in every crate that has a place for it."
+  ]
+}

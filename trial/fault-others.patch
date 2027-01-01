@@ -1,0 +1,11 @@
+--- a/rattle/compiler/proving/proof-terms/src/certificate/entry.rt
++++ b/rattle/compiler/proving/proof-terms/src/certificate/entry.rt
+@@ -756,7 +756,7 @@
+         } else {
+             self.dangling_lifetimes()
+         };
+-        let stated = x.call("own_descriptions", &[self.own_givens(), callees]);
++        let stated = x.call("own_descriptions", &[self.own_givens(), x.list(&[])]);
+         x.call(
+             "described_at_once",
+             &[
