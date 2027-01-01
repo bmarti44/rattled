@@ -115,7 +115,8 @@ def sampled(names, commit, number):
 
 
 def unpack(path, folder, commit, limit=None):
-    """Leave a sample out of Bazel's inputs, remembering its hashes for the comparison."""
+    """Leave a sample out of Bazel's inputs, remembering its hashes for the comparison. Gives how many entries there are, how many
+    are in the sample, and the SHA-256 of the list as it has to be, whatever becomes of the file."""
     with zipfile.ZipFile(path) as archive:
         items = archive.infolist()
         if not items or sum(item.file_size for item in items) > (LIMIT if limit is None else limit):
@@ -136,8 +137,9 @@ def unpack(path, folder, commit, limit=None):
                 else:
                     with (folder / item.filename).open("xb") as dest:
                         transfer(source, dest.write, item.file_size)
-        (folder / "sample.json").write_text(json.dumps(expected), encoding="utf-8")
-    return len(items), len(sample)
+        listed = json.dumps(expected).encode()
+        (folder / "sample.json").write_bytes(listed)
+    return len(items), len(sample), hashlib.sha256(listed).hexdigest()
 
 
 def get(target, loads):
@@ -153,10 +155,9 @@ def get(target, loads):
                 path, proofs = Path(work, "download.zip"), Path(work, "proofs")
                 proofs.mkdir()
                 download(item, path)
-                total, count = unpack(path, proofs, os.environ["GITHUB_SHA"], limit)
+                total, count, sample = unpack(path, proofs, os.environ["GITHUB_SHA"], limit)
                 made = item["workflow_run"]
                 earlier.tell(f"Found {total} steps from run {made['id']} at {made['head_sha']}. Setting aside {count} to recheck.")
-                sample = library.digest(proofs / "sample.json")
                 proofs.rename(where)
             # An ARM64 job that found nothing shares with the other one instead (arm64_shares.py). `compare` hears of it too, and
             # knows by this the list of what was set aside.

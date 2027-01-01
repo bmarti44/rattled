@@ -1204,11 +1204,11 @@ class Kept(Run):
         """Without a word for it, the job would look like one that has to share. The word is the hash of the list of its sample."""
         os.chdir(self.root / PLAIN)
         item = self.item("proofs") | {"workflow_run": {"id": 6, "head_sha": "d" * 40}}
-        for found, said in ((None, ""), (item, f"found={sha(b'{}')}\n")):
+        for found, said in ((None, ""), (item, f"found={'5' * 64}\n")):
             with (
                 mock.patch.object(proofs, "find", return_value=found),
                 mock.patch.object(proofs, "download"),
-                mock.patch.object(proofs, "unpack", side_effect=lambda _, to, *__: ((to / "sample.json").write_text("{}"), 1)),
+                mock.patch.object(proofs, "unpack", return_value=(2, 1, "5" * 64)),
             ):
                 proofs.get(LINUX, "plain")
             self.assertEqual(Path("outputs").read_text() if Path("outputs").exists() else "", said)
