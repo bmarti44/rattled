@@ -627,8 +627,8 @@ class Scripts(unittest.TestCase):
                 self.assert_the_ledgers_outlive_the_cleaning(steps, [name for _, name in names])
             if job == "all-tests":
                 self.assert_the_report_has_its_own_jobs_ledgers(steps, [name for _, name in names])
-        named = {folder: costs.called(folder) for folder in ("costs-all-tests", "costs-compile-antt", "part-3", "first")}
-        self.assertEqual([*named.values()], ["all tests", "compile-antt", "test (3)", "test (1)"])
+        named = [costs.called(it) for it in ("part-rest", "costs-all-tests", "costs-compile-antt", "part-3", "first")]
+        self.assertEqual(named, ["all tests", "all tests", "compile-antt", "test (3)", "test (1)"])
 
     def assert_the_ledgers_outlive_the_cleaning(self, steps, names):
         [clean] = [line.strip() for step in steps for line in step.splitlines() if " git clean " in line]
