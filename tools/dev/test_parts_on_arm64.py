@@ -9,6 +9,7 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -275,6 +276,9 @@ class Verdicts(unittest.TestCase):
 class Variants(unittest.TestCase):
     """The test that divides its programs by itself."""
 
+    # A Mac's own is Bash 3.2, and another may come first there. Both have to divide alike.
+    BASHES = sorted({os.path.realpath(bash) for bash in ("/bin/bash", shutil.which("bash"))})
+
     def setUp(self):
         programs = RATTLE / "tests/programs"
         text = (programs / "variants.sh").read_text(encoding="utf-8")
@@ -286,10 +290,11 @@ class Variants(unittest.TestCase):
 
     def chosen(self, variants, **settings):
         functions = "".join(f"check_{name}() {{ :; }}\n" for name in self.names)
-        command = ["bash", "-euo", "pipefail", "-c", f"{functions}{self.divides}\necho $programs"]
+        command = ["-euo", "pipefail", "-c", f"{functions}{self.divides}\necho $programs"]
         env = os.environ | {"VARIANTS": variants} | settings
-        ran = subprocess.run(command, env=env, check=True, capture_output=True, text=True)
-        return ran.stdout.split()
+        ran = [subprocess.run([bash, *command], env=env, check=True, capture_output=True, text=True) for bash in self.BASHES]
+        self.assertEqual(len({it.stdout for it in ran}), 1)
+        return ran[0].stdout.split()
 
     def test_bazel_runs_each_program_of_its_machine_once(self):
         for part in ["", "hello", *(f"{n}/4" for n in range(1, 5))]:

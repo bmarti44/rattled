@@ -1410,7 +1410,7 @@ promised 30 echo 30"
 programs=$(compgen -A function check_ | sed 's/^check_//')
 wanted=${VARIANTS:-1/1}
 shards=${TEST_TOTAL_SHARDS-} shard=${TEST_SHARD_INDEX-}
-if [[ ! -v TEST_TOTAL_SHARDS && ! -v TEST_SHARD_INDEX ]]; then shards=1 shard=0; fi
+if [[ -z ${TEST_TOTAL_SHARDS+x}${TEST_SHARD_INDEX+x} ]]; then shards=1 shard=0; fi
 if [[ ! $shards =~ ^[1-9][0-9]*$ || ! $shard =~ ^(0|[1-9][0-9]*)$ ]] || ! [ "$shard" -lt "$shards" ]; then
     echo "error: no such shard $shard of $shards" >&2
     exit 2
