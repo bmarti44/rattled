@@ -268,11 +268,22 @@ class Variants(unittest.TestCase):
         self.divides = re.search(r'^seconds=".*?^esac$', text, re.MULTILINE | re.DOTALL)[0]
         self.seconds = re.search(r'^seconds="(.*?)"$', text, re.MULTILINE | re.DOTALL)[1].split()
 
-    def chosen(self, variants):
+    def chosen(self, variants, **settings):
         functions = "".join(f"check_{name}() {{ :; }}\n" for name in self.names)
         command = ["bash", "-euo", "pipefail", "-c", f"{functions}{self.divides}\necho $programs"]
-        ran = subprocess.run(command, env=os.environ | {"VARIANTS": variants}, check=True, capture_output=True, text=True)
+        env = os.environ | {"VARIANTS": variants} | settings
+        ran = subprocess.run(command, env=env, check=True, capture_output=True, text=True)
         return ran.stdout.split()
+
+    def test_bazel_runs_each_program_of_its_machine_once(self):
+        for part in ["", "hello", *(f"{n}/4" for n in range(1, 5))]:
+            shards = [self.chosen(part, TEST_TOTAL_SHARDS="4", TEST_SHARD_INDEX=str(i)) for i in range(4)]
+            self.assertEqual(sorted(name for shard in shards for name in shard), sorted(self.chosen(part)))
+            if part != "hello":
+                self.assertTrue(all(shards))
+        for bad in ({"TEST_TOTAL_SHARDS": "4"}, {"TEST_SHARD_INDEX": "1"}, {"TEST_TOTAL_SHARDS": "4", "TEST_SHARD_INDEX": "4"}):
+            with self.assertRaises(subprocess.CalledProcessError):
+                self.chosen("1/4", **bad)
 
     def test_each_program_is_in_one_part(self):
         self.assertGreater(len(self.names), 50)

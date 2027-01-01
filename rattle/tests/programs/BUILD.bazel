@@ -154,6 +154,7 @@ logic_test(
         ]
     ],
     program = "variants.sh",
+    shard_count = 4,  # Each machine can schedule four smaller pieces over one library.
     tags = [
         # Alone where Bazel has less memory than this to give. On a large machine it runs beside others, 16 programs at once.
         "cpu:4",
