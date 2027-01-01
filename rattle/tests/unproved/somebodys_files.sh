@@ -78,13 +78,13 @@ for before in none own another empty link dangling; do
         case $before in
             another) LC_ALL=C sed '1s/^rattle ................ /rattle 0123456789abcdef /' "$it" > new && mv new "$it" ;;
             empty) : > $it ;;
-            link) put text; ln -sf text $it ;;
+            link) put text.$it; ln -sf text.$it $it ;;
             dangling) ln -sf absent $it ;;
         esac
     done
     takes out interface "${options[@]}" --output out --codegen-output out.rtc app.rt
     [[ -f out && ! -L out && -s out && -f out.rtc && ! -L out.rtc && -s out.rtc ]] || fail "$before: there is no new output"
-    if [[ $before == link ]]; then stays text; fi
+    if [[ $before == link ]]; then stays text.out && stays text.out.rtc; fi
     [[ ! -e absent ]] || fail "it wrote where a link leads"
 done
 rm out out.rtc
