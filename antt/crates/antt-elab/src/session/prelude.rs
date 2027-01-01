@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: no record is asked for a text that may lie where the system can't look, old parts that stay stop the check, and a host can ask for plain names of variables.
-// The builder and printer fixture tests can load the checked module Prim.Derive.
+// Share Prim's exports with Prim.Derive. The builder and printer fixture tests can load that checked module.
 
 //! The prelude and the modules of native extensions.
 
@@ -495,6 +495,8 @@ fn prelude(
             _ => return Err(want("Unit")),
         },
     };
+    // From here on Prim's exports are complete. All the built-in modules see that same table.
+    let exports = std::sync::Arc::new(exports);
     // the DERIVATION LIBRARY (prelude/Derive.antt), elaborated right after the prelude in every session, so that its globals precede every
     // module's (an artifact lists a module's own globals only) and a loaded module's items may mention it
     let derive_exports = {
@@ -502,7 +504,7 @@ fn prelude(
         let found = builtin_module(
             scope,
             &mut admit,
-            &std::sync::Arc::new(exports.clone()),
+            &exports,
             ("", DERIVE_SRC),
             DERIVE_LIB_FILE,
             DERIVE_PREFIX,
@@ -551,7 +553,6 @@ fn prelude(
     )]
     let no_axiom = exports.names.iter().all(|i| i.spelling != "Axiom");
     debug_assert!(no_axiom);
-    let exports = std::sync::Arc::new(exports);
     let axiom_exports = builtin_module(
         scope,
         &mut admit,
