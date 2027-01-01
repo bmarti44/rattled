@@ -1,0 +1,1478 @@
+diff --git a/rattle/compiler/backend/codegen/optimizing/passes/simplify/proofs/Hints.antt b/rattle/compiler/backend/codegen/optimizing/passes/simplify/proofs/Hints.antt
+new file mode 100644
+index 0000000000000000000000000000000000000000..216a714e6a15305866a0778bf515db2867b6588d
+--- /dev/null
++++ b/rattle/compiler/backend/codegen/optimizing/passes/simplify/proofs/Hints.antt
+@@ -0,0 +1,924 @@
++-- By the Rattled project.
++
++-- What the last proof of each of these goals rests on: names of entries in the record that the goal takes. A tactic
++-- looks at those first, and at all others if they aren't enough. So a line only saves time. Delete one that no longer
++-- helps, or write the file anew.
++
++-- analyses-climb-impl-Climb-V-N-next-returns-clause-ends by rules: in_ok-join pop-join pred requires this-call
++-- blocks-all_nops-loop-k-preserved by rules: element-f-insts in-Nop loop-k loop-k-test requires
++-- branches-copies-is_plain_join-in_bounds-f-blocks by rules: if-ways-gt4 if-ways-lt2 loop-k-test npreds-ways pred-p requires
++-- branches-copies-rotate-has-requires by rules: element-analyses-graph-order if-i-norder requires
++-- branches-costly-cut-returns-then-not-is_whole: end-f end-spare ranges requires this-call
++-- branches-costly-cut_heads-returns: cut end-f end-s ranges-returned-s-2 ranges-returned-s-analyses update
++-- branches-costly-part-returns: cut if-found-eq0 this-call
++-- branches-either-part_ends-returns-then-not-is_whole: end-f end-spare ranges requires this-call
++-- branches-either-part_for-returns: part_ends part_ends-2
++-- branches-either-raise-returns: end-spare is_ssa_so_far requires this-call
++-- branches-ends-write-write_block-copy_term-term-requires by rules: b copy_insts element-f-blocks requires
++-- branches-ends-write-write_lines-loop-k-preserved: loop-k loop-k-test target this-call
++-- branches-entries-copy_block-copy_insts-requires by rules: element-turns-f-blocks requires start
++-- branches-entries-is_near-dominates-requires by rules: if-not-in_order if-not-in_order-else-not-in_order in_order in_order-else-not-in_order requires
++-- branches-entries-spread-hand_on-requires by rules: element-g-order loop-i-test requires target
++-- branches-entries-way_in-returns by rules: pred requires
++-- branches-ladders-is_in_ladder-above-preserved by rules: above element-a-dom-idom element-a-graph-rank if-rank-gt0 requires
++-- branches-leaves-impl-Leaves-next-returns-then-not-tests_again by rules: edge-to edges element-f-blocks end-self if-tried-edges loop-counter requires
++-- branches-leaves-impl-Leaves-next-tests_again-requires by rules: edge-to edges element-f-blocks if-tried-edges loop-counter requires
++-- branches-merges-first_merge-loop-counter-preserved by rules: edge-at edges element-f-blocks if-edges-eq0 loop-counter loop-counter-test requires target
++-- branches-merges-first_merge-tests_again-requires by rules: edge-at edges element-f-blocks if-edges-eq0 loop-counter requires
++-- branches-runs-impl-Runs-copy_with_room-copy_term-term-requires by rules: element-f-blocks push_rooms requires
++-- branches-spans-join_either-join_pair-2-requires by rules: if-join if-join_keys if-join_order if-join_pair join join_keys join_order join_pair requires
++-- branches-spans-pair_of-returns-then-id-id-2 by rules: all_nops-in-Branch both-span-then-id-id element-f-blocks if-all_nops-in-Branch if-id-id-then-all_nops in-Branch span_of-then-id-id
++-- branches-spans-same_code-inst-requires by rules: element-f-blocks element-f-blocks-2 if-i-len if-j-len requires
++-- cleanup-classes-keep_all-writes-requires by rules: element-f-insts ranges-returned-list reads requires
++-- cleanup-dead-drop_if_dead-returns-then-needed-2 by rules: element-f-insts element-t-needed end-f eq has_effect if-eq if-has_effect if-needed-then-eq in-AssumeFits requires
++-- cleanup-dead-impl-Tables-need_addr-returns by rules: need_base need_index
++-- cleanup-dead-impl-Tables-need_both-returns by rules: need_operand need_operand-2
++-- cleanup-dead-mark-returns by rules: end-t loop-t loop-t-test ranges
++-- cleanup-dead-need_reads-returns by rules: ranges requires this-call
++-- cleanup-dead-note_row-in_bounds-t-writers by rules: element-f-insts has_effect if-has_effect in-One requires written_by
++-- cleanup-dead-note_row-waits-requires by rules: element-f-insts has_effect if-has_effect in-One ranges requires this-call written_by
++-- cleanup-dead-settle_havoc-returns by rules: element-f-insts element-f-insts-2 element-t-writers end-f in-Move in-Reg in-Row ranges requires this-call
++-- cleanup-forgotten-block_holds-loop-row-preserved by rules: element-f-blocks element-t-after if-not-row_holds loop-row loop-row-test row_holds target
++-- cleanup-forgotten-holds-loop-b-preserved: block_holds if-not-block_holds loop-b loop-b-test target
++-- cleanup-forgotten-sweep-loop-counter-preserved: loop-counter loop-counter-test this-call
++-- cleanup-loose-fate-turned-requires: requires
++-- cleanup-loose-reading-of_test-returns by rules: this-call
++-- cleanup-loose-rows-line-returns by rules: element-f-insts requires
++-- cleanup-stores-last_access-loop-at-preserved by rules: at element-f-insts in_default loop-at loop-at-test requires
++-- cleanup-stores-merge-loop-i-init: loop-r loop-r-test
++-- cleanup-stores-merge-loop-row-2-init by rules: element-a-dom-preorder element-f-blocks loop-i-2 loop-i-2-test
++-- cleanup-stores-merge-merge_with_last-requires by rules: element-a-dom-preorder element-f-blocks loop-f loop-i-2 loop-row-2 loop-row-2-test requires this-call
++-- cleanup-stores-merge-note_writers-requires by rules: element-a-dom-preorder element-f-blocks loop-i loop-i-test requires take
++-- cleanup-stores-merge-overflow_add-first by rules: element-a-dom-preorder element-f-blocks loop-i-2 loop-i-2-test requires
++-- cleanup-stores-merge-returns: end-f end-roles loop-i-2 requires
++-- cleanup-stores-merge-take-requires by rules: element-a-dom-preorder element-f-blocks loop-i-test requires
++-- cleanup-stores-merge_rows-halves-a-requires by rules: element-f-insts element-f-insts-2 in-Store in-Store-insts requires
++-- cleanup-stores-merge_with_last-returns-in-Row by rules: element-f-insts in-Row in-Store last_access merge_rows this-call
++-- cleanup-stores-note_writers-in_bounds-t-writer by rules: element-f-insts in-One loop-row-test requires written_by
++-- cleanup-tidy-tidy-loop-i-preserved: loop-i loop-i-test target this-call
++-- diamonds-bounds-gives_bound-gives_bit-requires by rules: element-f-blocks-2 if-not-in_order if-not-in_order-else-not-in_order in_order in_order-else-not-in_order requires
++-- diamonds-bounds-gives_bound-gives_floor-requires by rules: element-f-blocks-2 if-not-in_order if-not-in_order-else-not-in_order in_order in_order-else-not-in_order requires
++-- diamonds-bounds-gives_bound-loop-row-init by rules: element-f-blocks-2 if-not-in_order if-not-in_order-else-not-in_order in_order in_order-else-not-in_order requires
++-- diamonds-bounds-gives_bound-npreds-requires by rules: if-not-in_order-else-not-in_order in_order-else-not-in_order requires
++-- diamonds-bounds-tester-returns by rules: npreds requires this-call
++-- diamonds-flatten_all-flatten-requires by rules: diamond_at-d has_room_for if-has_room_for if-pays in-Some loop-i loop-i-test pays
++-- diamonds-flatten_all-keeps_branch-requires by rules: diamond_at-d in-Some loop-i
++-- diamonds-flatten_maps-flatten-requires by rules: diamond_at-d fits_map has_room_for if-fits_map if-has_room_for in-Some loop-i loop-i-test requires
++-- diamonds-hides_one-in_bounds-f-blocks by rules: element-g-order loop-i-test requires
++-- diamonds-maps-impl-Maps-begin-weigh-requires by rules: element-a-graph-order in-Loop innermost-head loop-i-test requires
++-- diamonds-maps-impl-Maps-fill-in_bounds-self-loops by rules: element-a-graph-order in-Loop innermost loop-i-test requires
++-- diamonds-maps-impl-Maps-fill-tally-requires by rules: element-a-graph-order in-Loop innermost loop-i loop-i-test requires
++-- diamonds-maps-impl-Maps-has_branch-has-requires by rules: element-a-graph-order loop-i-test requires
++-- diamonds-maps-impl-Maps-mark_singles-has-requires by rules: element-a-graph-order loop-i-test requires
++-- diamonds-maps-impl-Maps-mark_singles-runs_always-requires by rules: element-a-graph-order in-Loop innermost-head loop-i-test requires
++-- diamonds-maps-impl-Maps-part_arms-is_shared_arm-requires by rules: element-a-graph-order in-Loop innermost-head loop-i-test requires
++-- diamonds-nests-follows_check-is_arm_of-requires by rules: if-npreds-ne1 npreds pred-arm requires
++-- diamonds-nests-is_arm_of-contains-requires by rules: if-npreds-ne1 npreds pred-from requires
++-- diamonds-nests-is_arm_of-in_bounds-f-blocks-2 by rules: if-npreds-ne1 npreds pred-from requires
++-- diamonds-nests-latch-contains-requires by rules: if-npreds-ne2 npreds pred-first requires
++-- diamonds-nests-latch-returns by rules: if-npreds-ne2 npreds pred-first requires this-call
++-- diamonds-recurrences-impl-Recurrences-mark_block-in_bounds-self-of by rules: element-f-blocks element-f-insts in-One loop-row-test requires written_by
++-- edit-copy-copy_term-term-requires by rules: copy_insts element-f-blocks loop-b-test requires
++-- edit-copy-loop-b-init: begin name_blocks
++-- edit-with_reads_renamed-returns: ranges requires this-call
++-- mates-pair-search_block-requires by rules: b element-a-graph-order element-f-blocks loop-i-test requires
++-- mates-pair-seat_crossings-requires by rules: b element-a-graph-order element-f-blocks loop-i-test requires
++-- mates-write-enter-enter_row-requires by rules: if-link-ne0 loop-link requires row-row
++-- mates-write-enter-loop-link-preserved by rules: enter_row if-link-ne0 loop-link requires row-row
++-- mates-write-enter-loop-link-smaller by rules: if-link-ne0 loop-link requires row-row
++-- mates-write-enter-row-row-requires by rules: if-link-ne0 loop-link requires
++-- mates-write-function-enter-requires by rules: element-a-graph-order loop-i loop-i-test requires
++-- mates-write-function-write_block-requires by rules: element-a-graph-order enter loop-i loop-i-test requires
++-- mates-write-propose_built-loop-k-preserved: loop-k loop-k-test target this-call
++-- mates-write-propose_kept-loop-number-preserved: loop-number loop-number-test ranges requires target this-call
++-- mates-write-write_block-loop-row-preserved: end loop-row loop-row-test target this-call
++-- motion-carried-shared-follows_part-follows_test-requires by rules: if-id-nblocks loop-k-test npreds-2 pred-from requires
++-- motion-carried-shared-joins_arms-follows_test-requires by rules: if-id-nblocks loop-k-test npreds pred-from requires
++-- motion-carried_check-all_still-loop-k-preserved by rules: element-f-insts if-not-is_still is_still loop-k loop-k-test target this-call
++-- motion-carried_check-fork_holds-is_choice_of-requires by rules: args element-target-blocks if-len-len-3 requires row
++-- motion-carried_check-fork_holds-is_load_of-requires by rules: args element-target-blocks if-len-len-2 requires row
++-- motion-carried_check-fork_holds-overflow_add-row by rules: args element-target-blocks if-len-len requires
++-- motion-carried_check-head_holds-all_still-requires by rules: element-source-blocks if-at-len requires
++-- motion-carried_check-head_holds-is_moved-requires by rules: args element-source-blocks element-target-blocks if-at-len if-len-len requires row row2
++-- motion-carried_check-head_holds-overflow_add-result by rules: after element-source-blocks if-at-len requires
++-- motion-carried_check-head_holds-overflow_add-result-2 by rules: after args element-target-blocks if-at-len if-len-len requires
++-- motion-carried_check-head_holds-overflow_add-row by rules: element-source-blocks if-at-len requires
++-- motion-carried_check-head_holds-overflow_add-row2 by rules: args element-target-blocks if-at-len if-len-len requires
++-- motion-carried_check-head_holds-same_rows-2-requires by rules: after args element-source-blocks element-target-blocks if-at-len if-len-len requires this-call
++-- motion-carried_check-is_still-returns: in_default this-call written_by
++-- motion-carried_check-same_rows-loop-k-preserved: args if-not-inst inst loop-k loop-k-test this-call
++-- motion-hoist-highest-may_leave-requires by rules: if-id-id in-Loop loop-within requires
++-- motion-hoist-hoist-loop-i-init by rules: requires reset
++-- motion-hoist-hoist-loop-row-init by rules: element-analyses-graph-order element-f-blocks loop-i loop-i-test requires
++-- motion-hoist_check-block_holds-in_bounds-source-insts by rules: element-source-blocks end if-x-end-else-x-end requires
++-- motion-hoist_check-block_holds-in_bounds-target-insts by rules: args element-target-blocks end2 if-y-end2-else-x-end requires
++-- motion-hoist_check-block_holds-inst-requires by rules: args element-source-blocks element-target-blocks end end2 if-x-end-then-y-end2 if-y-end2-then-x-end requires
++-- motion-hoist_check-block_holds-is_hoisted-requires by rules: element-source-blocks end if-x-end-else-x-end-2 requires
++-- motion-hoist_check-block_holds-loop-x-init by rules: args element-source-blocks element-target-blocks end end2 x y
++-- motion-hoist_check-block_holds-overflow_add-end by rules: element-source-blocks requires
++-- motion-hoist_check-block_holds-overflow_add-end2 by rules: args element-target-blocks requires
++-- motion-hoist_check-block_holds-same_term-requires by rules: element-source-blocks element-target-blocks requires
++-- motion-hoist_check-holds-block_holds-requires by rules: args element-a-dom-preorder if-id-nblocks if-nblocks-nblocks loop-i-test requires
++-- motion-hoist_check-holds-loop-i-preserved by rules: args block_holds element-a-dom-preorder if-not-block_holds loop-i loop-i-test target
++-- motion-hoist_check-is_hoisted-dominates-requires by rules: args if-id-nblocks if-not-is_reached is_reached ranges requires
++-- motion-hoist_check-is_hoisted-inst-requires by rules: args element-target-blocks if-id-nblocks if-row-first-else-row-first requires
++-- motion-hoist_check-is_hoisted-overflow_add-first by rules: args element-target-blocks if-id-nblocks requires
++-- motion-hoist_check-is_reached-returns by rules: at element-a-dom-first
++-- motion-hoist_check-note_block-in_bounds-t-block by rules: args element-target-blocks element-target-insts in-One loop-row-test requires written_by
++-- motion-hoist_check-same_cases-loop-k-preserved by rules: args element-source-cases element-target-cases if-id-id if-key-key if-len-len loop-k loop-k-test
++-- motion-hoist_check-same_term-returns: args this-call
++-- motion-paces-impl-Plan-copy_block-copy_term-term-requires by rules: copy_insts element-f-blocks requires
++-- motion-versions-check-ends-measure_at-returns by rules: args difference_at-gap element-s-target-insts element-s-target-insts-2 element-s-target-insts-3 element-s-target-insts-4 if-not-same_addr if-not-same_addr-else-not-same_addr if-not-same_addr-else-not-same_addr-2 in_ok-far in_ok-gap in_ok-start in_ok-words requires same_addr same_addr-else-not-same_addr same_addr-else-not-same_addr-2 sum_at-far sum_at-start sum_at-words
++-- motion-versions-check-ends-same_cases-loop-k-preserved by rules: args element-s-source-cases element-s-target-cases follows if-key-key if-not-follows loop-k loop-k-test
++-- motion-versions-check-facts-impl-Alive-lasts-returns-then-derives by rules: derives element-plan-facts if-derives
++-- motion-versions-check-facts-impl-Alive-shows-loop-k-preserved by rules: has loop-k loop-k-test target this-call
++-- motion-versions-check-lines-both-is_idle-requires by rules: element-s-source-blocks loop-x loop-x-test requires
++-- motion-versions-check-lines-both-loop-x-smaller by rules: element-s-source-blocks loop-x loop-x-test x
++-- motion-versions-check-lines-both-overflow_add-first by rules: element-s-source-blocks requires
++-- motion-versions-check-lines-both-overflow_add-x by rules: element-s-source-blocks loop-x-test requires
++-- motion-versions-check-lines-both-pass-y-requires by rules: element-s-source-blocks if-y-stop loop-x loop-x-test requires
++-- motion-versions-check-lines-is_idle-returns by rules: element-s-source-insts this-call
++-- motion-versions-check-rest_holds-measured-requires by rules: both-at element-s-plan-claims in-Some in-Some-measures requires stop_of-stop this-call
++-- motion-versions-check-rest_holds-overflow_add-first-in-None by rules: element-s-source-blocks if-id-nblocks requires
++-- motion-versions-loops-finds-in_bounds-analyses-loops-is_head by rules: element-analyses-graph-order loop-i-test requires
++-- motion-versions-loops-is_chosen-returns: this-call
++-- motion-versions-search-impl-Version-find_words-returns: end-self requires target this-call
++-- motion-versions-search-words-impl-Range-joined-cast-len: if-high-gt if-high-low max-high min-low
++-- motion-versions-search-words-impl-Range-joined-overflow_sub-high: max-high min-low ranges
++-- motion-versions-search-words-impl-Range-joined-overflow_sub-len: if-high-gt if-high-low max-high min-low
++-- motion-versions-sums-write-testing-requires by rules: counting element-blocks-list new_block-3 new_block-4 requires
++-- motion-versions-write-impl-Copy-lead_on-loop-to-preserved: loop-to loop-to-test target this-call
++-- motion-versions-write-impl-Copy-put_row-returns: requires target this-call
++-- pool-carry-agrees-loop-block-preserved: hands_on if-not-hands_on loop-block loop-block-test target
++-- pool-write_by-block-requires by rules: ensures loop-b loop-b-test requires
++-- sink-check-are_fresh-loop-i-preserved by rules: element-regs-regs loop-i loop-i-test number_of target this-call
++-- sink-check-leaves-number_written-k-requires by rules: element-source-insts requires
++-- sink-check-pass-returns by rules: element-f-insts end-here end-l loop-k loop-k-test
++-- sink-check-pass-writes-requires by rules: element-f-insts ranges requires
++-- sink-check-pays-number_written-k-requires by rules: args element-target-insts requires
++-- sink-check-stays-returns by rules: element-source-insts if-not-inst if-not-reads_fresh inst pass reads_fresh
++-- sink-delay-crowded-impl-Tables-take_reads-loop-j-preserved by rules: element-list-regs loop-j loop-j-test r requires target this-call
++-- sink-delay-rows-written-returns by rules: element-f-insts requires written_by
++-- sink-impl-Tables-place_block-in_bounds-f-insts by rules: element-f-blocks loop-row requires row-2
++-- sink-impl-Tables-place_block-place-requires by rules: element-f-blocks loop-row loop-row-test requires row-2
++-- sink-merged-check-block_holds-hands_on-requires by rules: element-g-blocks first last loop-row loop-row-test requires
++-- sink-merged-check-block_holds-loop-row-init by rules: element-f-blocks element-g-blocks end first last requires x
++-- sink-merged-check-block_holds-row_holds-rows-requires by rules: element-f-blocks element-g-blocks end first last loop-row loop-row-test requires x
++-- sink-merged-check-impl-Here-hands_on-returns by rules: edges element-self-g-blocks loop-nth loop-nth-test this-call
++-- sink-merged-claims-impl-Seen-pass-writes-requires by rules: element-g-insts requires
++-- sink-merged-facts-parts_are_below-loop-k-preserved by rules: element-it-parts loop-k loop-k-test target
++-- sink-merged-rows-impl-Tables-note_readers-loop-back-preserved: loop-back loop-back-test target this-call
++-- sink-merged-taken-impl-Here-stores_part-holding-requires by rules: element-self-g-insts in-Reg in-Store-new requires
++-- sink-merged-words-impl-Here-both_hold-line_of-line-requires by rules: element-it-parts lanes_of loop-k loop-k-test requires
++-- sink-merged-words-impl-Here-both_hold-returns: end-list lanes_of loop-k loop-k-test
++-- sink-merged-words-impl-Here-counts_hold-returns: end-list lanes_of loop-k loop-k-test
++-- sink-merged-words-impl-Here-makes_word-lanes_hold-requires by rules: element-self-g-insts fact-it in-Lanes in-Some requires
++-- sink-merged-words-impl-Here-picks_hold-lends-then-lends-requires by rules: element-it-parts-2 lends requires
++-- sink-merged-words-impl-Here-side_of-returns by rules: this-call
++-- sink-merged-write-impl-Tables-write_row-returns: end-list keep-2 list_reads target this-call
++-- sink-packs-check-answers-returns by rules: args element-source-insts element-target-insts if-id-id if-not-same if-not-same-else-id-id in-F64 in-FloatBin in-Lanes in-W64 reg reg-2 same same-2 same-else-id-id
++-- sink-packs-check-answers-returns-then-inst by rules: args if-inst inst
++-- sink-packs-check-only_reads-returns by rules: this-call
++-- sink-packs-counts-early_step-returns-then-passes by rules: element-f-blocks len loop-first-test requires store
++-- sink-packs-counts-put_first_last-loop-row-preserved by rules: last loop-row loop-row-test ranges
++-- sink-packs-handing-order-copy_term-term-requires by rules: element-f-blocks loop-b-test requires target this-call
++-- sink-packs-late-impl-Tables-delay_rows-loop-row-preserved: loop-row loop-row-test requires target this-call
++-- sink-steps-impl-Tables-rebuild-copy_row-requires by rules: element-f-blocks loop-row loop-row-test requires target this-call
++-- sink-steps-impl-Tables-rebuild-copy_term-term-requires by rules: element-f-blocks loop-row requires target this-call
++-- ssa-build-returns: end-a end-eq loop-i loop-n
++-- ssa-check-any_line_is_ssa-are_written-requires by rules: reads requires
++-- ssa-check-any_line_is_ssa-writes_once-requires by rules: requires
++-- ssa-check-edge_fits-returns by rules: at element-d-first requires this-call
++-- ssa-check-edges_fit-edge_fits-requires by rules: edge-to edges element-f-blocks loop-k-test requires
++-- ssa-check-holds-block_is_ssa-requires-clause-marks by rules: element-analyses-dom-preorder if-not-is_tree is_tree loop-i loop-i-test this-call
++-- ssa-check-is_tree-returns: climb loop-i loop-i-test ranges requires
++-- ssa-check-line_is_ssa-is_written_above-requires by rules: in-Zext requires
++-- ssa-check-line_is_ssa-reads_addr-requires by rules: requires
++-- ssa-check-line_is_ssa-reads_operand-requires by rules: in-Move requires
++-- ssa-check-line_is_ssa-reads_operands-requires by rules: requires
++-- ssa-check-line_is_ssa-reads_store-requires by rules: in-Store requires
++-- ssa-check-line_is_ssa-write-in-Bin-requires by rules: requires
++-- ssa-check-line_is_ssa-write-in-Havoc-requires by rules: in-Havoc requires this-call
++-- ssa-check-line_is_ssa-write-in-Lea-requires by rules: requires
++-- ssa-check-line_is_ssa-write-in-Zext-requires by rules: in-Zext requires this-call
++-- ssa-check-line_is_ssa-write-requires by rules: in-Move requires this-call
++-- ssa-check-part_of_move-returns-then-is_phi by rules: if-is_phi is_phi requires
++-- ssa-check-reads_addr-reads_index-requires: requires this-call
++-- ssa-check-reads_operands-reads_operand-2-requires: requires this-call
++-- ssa-check-reads_operands-reads_operand-requires: requires this-call
++-- ssa-check-reads_store-reads_addr-requires: requires
++-- ssa-check-reads_store-reads_operand-requires: requires
++-- ssa-check-writes_once-write-requires by rules: in-One requires this-call written_by
++-- ssa-dominated-dominated-first_use-link-requires by rules: requires
++-- ssa-dominated-dominated-use_at-it-requires by rules: loop-link loop-link-test requires
++-- ssa-dominated-fill_entries-loop-word-preserved by rules: leave_out loop-word loop-word-test ranges ranges-returned-live-2 requires target
++-- ssa-dominated-writers-first_use-link-requires by rules: requires
++-- ssa-dominated-writers-use_at-it-requires by rules: loop-link loop-link-test requires
++-- ssa-find_writers-note_word-requires by rules: loop-n loop-n-test loop-word loop-word-test ranges requires
++-- ssa-find_writers-returns: end-t loop-n loop-n-test loop-word ranges requires
++-- ssa-impl-Tables-set_name-returns-then-nlog-ge2097152: end-self ranges requires
++-- ssa-impl-Tables-with_block-returns-then-nlisted-eq2097152: end-self if-nlisted-eq2097152 ranges requires this-call
++-- ssa-note_word-first_use-link-requires by rules: requires
++-- ssa-note_word-use_at-it-requires by rules: loop-link loop-link-test requires
++-- ssa-rename-impl-Renamer-add_phi-returns-then-nphis-eq262144: end-self fresh-reg if-nphis-eq262144 ranges requires
++-- ssa-rename-impl-Renamer-enter_block-loop-self-init by rules: depth element-self-analyses-dom-depth ranges requires start
++-- ssa-rename-impl-Renamer-enter_block-returns: end-self loop-link target this-call
++-- ssa-rename-impl-Renamer-propose_entry-returns: end-self propose_names ranges requires
++-- ssa-rename-impl-Renamer-read_phis-loop-link-init by rules: element-self-t-phis_of requires
++-- ssa-rename-impl-Renamer-rename_block-edge-to-requires by rules: edges element-self-f-blocks loop-k loop-k-2 loop-k-2-test read_phis requires this-call
++-- ssa-rename-impl-Renamer-rename_block-edges-requires by rules: element-self-f-blocks loop-k read_phis requires this-call
++-- ssa-rename-impl-Renamer-rename_block-in_bounds-f-insts by rules: element-self-f-blocks loop-k loop-k-test read_phis
++-- ssa-rename-impl-Renamer-rename_block-loop-k-init by rules: depth element-self-analyses-dom-depth element-self-f-blocks read_phis requires target this-call
++-- ssa-rename-impl-Renamer-rename_block-overflow_add-first by rules: element-self-f-blocks loop-k loop-k-test read_phis
++-- ssa-rename-impl-Renamer-rename_block-write_phi_inputs-requires by rules: edge-to edges loop-k loop-k-2 loop-k-2-test read_phis
++-- ssa-rename-impl-Renamer-rename_move-is_left_out-requires by rules: requires
++-- ssa-rename-impl-Renamer-rename_other-push-requires: target this-call with_reads_renamed-renamed
++-- ssa-rename-impl-Renamer-write_phi_inputs-loop-link-init by rules: element-self-t-phis_of ranges requires
++-- ssa-rename-propose_names-loop-link-preserved by rules: loop-link loop-link-test propose_word requires row-row
++-- ssa-rename-propose_names-propose_word-requires by rules: loop-link loop-link-test ranges requires row-row word
++-- ssa-rename-propose_names-row-row-requires by rules: loop-link loop-link-test requires
++-- ssa-steady-propose-loop-k-preserved: loop-k loop-k-test requires target this-call
++-- ssa-steady-propose-returns: end-eq end-t loop-k ranges requires
++-- ssa-trivial-drop_phis-write_block-requires by rules: element-a-graph-order loop-i loop-i-test requires settle_entries
++-- ssa-trivial-search-loop-row-init by rules: element-a-graph-order element-f-blocks loop-i loop-i-test requires
++-- ssa-trivial-write_block-loop-row-init by rules: element-f-blocks requires start
++-- ssa-trivial-write_block-overflow_add-first by rules: element-f-blocks requires
++-- stages-carrying-carry_and_peel-returns: carry_updates this-call
++-- stages-carrying-carry_and_peel-returns-in_err-carry_updates: carry_updates end-f end-s end-spare
++-- stages-carrying-carry_updates-returns: build_and_walk carry_loads
++-- stages-carrying-plan_common-plan_common-requires by rules: ranges-returned-s-plans requires
++-- stages-carrying-raise_common-loop-counter-preserved: keep_if_carried loop-counter loop-counter-test
++-- stages-carrying-raise_flagged-returns: build_and_walk end_unreached raise_common
++-- stages-early-unroll_early-returns-in_err-unroll_fully: end-eq end-f end-s end-spare unroll_fully
++-- stages-early-unroll_early-returns-in_err-unroll_periods: end-eq end-f end-s end-spare unroll_fully unroll_periods
++-- stages-early-unroll_periods-returns-in_err-walk_with_preheaders: end-f end-s end-spare unroll walk_with_preheaders
++-- stages-first_rounds-returns: end-f in_ok-part_asked_twice part_and_thread part_asked_twice part_switches waits_for_tables
++-- stages-first_rounds-returns-in_err-part_asked_twice: end-f end-s part_and_thread part_asked_twice part_switches
++-- stages-first_rounds-returns-then-waits_for_tables: end-f part_and_thread part_asked_twice part_switches waits_for_tables
++-- stages-holding-copy_loops-returns: end-s hold_cells in-Ok-settle_loops settle_loops settle_unrolled
++-- stages-holding-copy_loops-returns-else-settle_loops: end-s hold_cells settle_loops settle_unrolled
++-- stages-holding-hold_stores-returns: hold_cells settle_loops
++-- stages-holding-part_last_turns-returns-in_err-build_with_preheaders: build_with_preheaders copy_last_turns end-eq end-f end-s end-spare
++-- stages-holding-settle_unrolled-returns: fuse_loops walk_with_preheaders
++-- stages-holding-settle_unrolled-returns-in_err-walk_with_preheaders: end-eq end-f end-s end-spare walk_with_preheaders
++-- stages-holding-sink_stores-returns: hold_stores part_in_loops part_last_turns
++-- stages-holding-sink_stores-returns-in_err-hold_stores: end-eq end-f end-s end-spare hold_stores part_in_loops
++-- stages-lookups-after_walk-returns-then-rounds-eq0: look_up-looked_up raise_flagged
++-- stages-lookups-drop_levels-loop-counter-preserved: loop-counter loop-counter-test tidy_graph
++-- stages-lookups-drop_levels-returns-then-nblocks-blocks: end-f end-s end-spare loop-counter tidy_graph
++-- stages-lookups-look_up-returns: build_and_walk drop_levels merge_arms part_merges walk_for_hints
++-- stages-lookups-look_up-returns-then-nhints-eq0: end-eq end-f end-s end-spare merge_arms walk_for_hints
++-- stages-lookups-merge_arms-returns: build_ssa insert_merges
++-- stages-maps-flatten_map_loops-returns: end-eq end-f end-s end-spare free_singles loop-step
++-- stages-maps-reshape_maps-returns: this-call
++-- stages-optimize-returns: run_stages tidy_if_stopped
++-- stages-part_and_thread-returns: part-long part-spared thread_jumps thread_jumps-2
++-- stages-part_asked-returns: part_merges tidy_and_walk
++-- stages-part_asked_twice-loop-counter-preserved: in_ok-part_asked loop-counter part_asked
++-- stages-part_asked_twice-loop-counter-smaller: loop-counter-test
++-- stages-part_asked_twice-returns: loop-counter thread_jumps
++-- stages-run_stages-attempt-requires: first_rounds in_ok-first_rounds requires
++-- stages-run_stages-delay_lines-requires: free_upper_halves
++-- stages-run_stages-free_upper_halves-requires: pair_words
++-- stages-run_stages-hoist_invariants-requires: reorder_chains
++-- stages-run_stages-join_ends-requires: pair_words sink_steps
++-- stages-run_stages-line_up-requires: share_words
++-- stages-run_stages-merge_stores-requires: merge_twins
++-- stages-run_stages-merge_twins-requires: hoist_invariants
++-- stages-run_stages-order_copies-requires: delay_lines
++-- stages-run_stages-pack_doubles-requires: line_up
++-- stages-run_stages-pair_words-requires: pack_doubles share_words
++-- stages-run_stages-share_words-requires: optimize_loops sink_lines walk_again
++-- stages-run_stages-sink_steps-requires: order_copies
++-- stages-run_stages-sweep_last-requires: merge_stores
++-- stages-run_stages-tidy_and_drop-requires: join_ends
++-- stages-shaping-drop_dead_states-returns: fold_constant_phis thread_jumps
++-- stages-shaping-drop_dead_states-thread_jumps-requires: fold_constant_phis ranges ranges-returned-s requires target this-call
++-- stages-shaping-nest_latches-returns: build_and_walk part_latches
++-- stages-shaping-peel_and_split-returns: peel_first_turns split_by_states
++-- stages-shaping-peel_first_turns-returns: peel_once peel_once-2 show_counters
++-- stages-shaping-peel_once-returns: number_with_ranges peel_loops thread_jumps tidy_and_walk
++-- stages-shaping-shape_loops-returns: check_first drop_dead_states nest_latches peel_and_split split_by_states
++-- stages-shaping-show_counters-returns: settle_counters tidy_and_walk
++-- stages-sharing-add_all_lows-loop-_search-preserved: add_lows loop-_search loop-_search-test
++-- stages-sharing-bring_together-returns: delay_stores join_blocks sweep_dead
++-- stages-sharing-hold_words-returns: clear_up hold_loops
++-- stages-sharing-merge_numbers-returns: add_words bring_together build_with_preheaders clear_up end-s
++-- stages-sharing-merge_numbers-returns-else-build_with_preheaders: add_words bring_together build_with_preheaders end-f end-s end-spare
++-- stages-sharing-share_early-returns-in_err-share_pairs: end-eq end-f end-s end-spare share_pairs
++-- stages-sharing-share_pairs-returns: add_words build_with_preheaders clear_up
++-- stages-sharing-share_pairs-returns-in_err-build_with_preheaders: add_words build_with_preheaders end-f end-s end-spare
++-- stages-sharing-share_words-loop-_search-preserved: loop-_search loop-_search-test share_once
++-- stages-sharing-uncut_sums-returns: add_all_lows build_with_preheaders clear_up
++-- stages-sharing-uncut_sums-returns-in_err-build_with_preheaders: add_all_lows build_with_preheaders end-f end-s end-spare
++-- stages-threading-check_first-returns: check_one_arm check_one_arm-2 part_heads
++-- stages-threading-check_one_arm-returns: part_checks raise_flagged show_checked thread_rounds
++-- stages-threading-part_heads-returns: cut_heads part_merges thread_rounds
++-- stages-threading-thread_jumps-flatten_left-requires: in_ok-thread_again-3 thread_again-3
++-- stages-threading-thread_jumps-thread_again-3-requires: part_sets-parted thread_again-2
++-- stages-threading-thread_rounds-loop-rounds-smaller: loop-rounds rounds
++-- stages-walk_again-returns: test_ahead walk_parted
++-- stages-walk_parted-returns: build_with_preheaders carry_loads number_with_ranges-2 part_copies
++-- stages-walk_parted-returns-in_err-build_with_preheaders: build_with_preheaders carry_loads end-f end-s end-spare part_copies
++-- stages-walk_parted-returns-then-not-carry_loads: carry_loads end-eq number_with_ranges part_copies requires
++-- stages-widening-copy_at_once-returns: walk_with_preheaders widen_copies
++-- stages-widening-fuse_loops-returns: build_and_walk drop_trivial_phis flatten_unrolled fuse_chains part_for_blanks
++-- stages-widening-fuse_loops-returns-in_err-flatten_unrolled: end-eq end-f end-s end-spare flatten_unrolled
++-- stages-widening-lap_loops-returns: vectorize walk_with_preheaders
++-- stages-widening-limit_loops-returns-in_err-walk_with_preheaders: end-eq end-f end-s end-spare walk_with_preheaders write_limits
++-- stages-widening-optimize_loops-loop-k-preserved: attempt in_ok-attempt loop-k loop-k-test target
++-- stages-widening-optimize_loops-returns: attempt-2 hold_loops loop-k
++-- stages-widening-part_halved-returns: part tidy_and_walk
++-- stages-widening-prepare_loops-returns-in_err-version_loops: end-eq end-f end-s end-spare sweep_inner version_loops
++-- stages-widening-settle_copies-returns: build_and_walk number_with_ranges settle_loops version_loops
++-- stages-widening-settle_copies-returns-in_err-build_and_walk: build_and_walk end-eq end-f end-s end-spare
++-- stages-widening-settle_loops-returns: build_with_preheaders simplify_loops tidy_graph
++-- stages-widening-settle_loops-returns-in_err-build_with_preheaders: build_with_preheaders end-eq end-f end-s end-spare tidy_graph
++-- stages-widening-simplify_loops-returns: drop_trivial_phis hoist_invariants number_with_ranges
++-- stages-widening-split_and_hold-returns-in_err-split_loops: end-eq end-f end-s end-spare split_loops
++-- stages-widening-split_loops-returns: build_and_walk settle_loops unswitch_loops
++-- stages-widening-split_loops-returns-in_err-build_and_walk: build_and_walk end-eq end-f end-s end-spare unswitch_loops
++-- stages-widening-unroll_fully-loop-depth-preserved: depth in_ok-settle_copies loop-depth loop-depth-test settle_copies unroll
++-- stages-widening-unroll_fully-returns-then-not-unroll: end-eq end-f end-s end-spare loop-depth unroll
++-- stages-widening-unroll_partly-returns: build_ssa part_halved unroll
++-- stages-widening-unroll_partly-returns-then-not-unroll: end-eq end-f end-s end-spare part_halved unroll
++-- stages-widening-version_loops-returns: settle_loops write_versions
++-- stages-widening-walk_and_tidy-returns: settle_loops tidy_and_walk
++-- stages-widening-walk_and_tidy-returns-in_err-tidy_and_walk: end-eq end-f end-s end-spare tidy_and_walk
++-- stages-widening-widen_and_lap-returns-in_err-widen_loops: end-eq end-f end-s end-spare widen_loops
++-- stages-widening-widen_loops-returns-in_err-sink_stores: end-eq end-f end-s end-spare sink_stores
++-- stages-widening-widen_loops-walk_with_preheaders-requires: ranges-returned-s-5 share_early spell_products
++-- steps-ends-join_ends-returns: end-s join move_numbers step_back
++-- steps-keep-can_check-returns: this-call
++-- steps-keep-keep_if_copied-returns: note_check requires this-call
++-- steps-keep-keep_if_reshaped-returns: is_whole requires this-call
++-- steps-keep-keep_if_reshaped-returns-clause-analyses: is_whole this-call
++-- steps-keep-note_check-returns: args ranges this-call
++-- steps-ladders-climb-returns: join_rungs-joined sink_lines sweep_dead tidy_and_walk tidy_and_walk-2 tidy_graph
++-- steps-ladders-join_late-returns: join_rungs requires this-call
++-- steps-ladders-join_rungs-returns: end-s requires this-call
++-- steps-maps-flatten_maps-returns-then-not-is_ssa_so_far: end-f end-s end-spare ranges requires this-call
++-- steps-maps-note_maps-fill-requires: if-not-stopped requires
++-- steps-moving-carry_loads-returns: keep_if_reshaped move_planned tidy_graph
++-- steps-numbering-claim_ranges-has_loop-requires: if-stopped requires
++-- steps-numbering-number_and_free-returns: clear_singles number_with_ranges
++-- steps-numbering-number_with_less-loop-counter-preserved: loop-counter loop-counter-test number_once-walked
++-- steps-numbering-number_with_ranges-number_values-requires: claim_nothing number_with_less-last ranges-returned-s-3 ranges-returned-s-analyses
++-- steps-numbering-settle_phis-returns: fold_constant_phis widen_counters
++-- steps-part_switches-returns-then-not-is_whole: end-f end-spare ranges requires this-call
++-- steps-rebuilding-build_and_walk-returns: build_ssa number_values
++-- steps-rebuilding-build_and_walk-returns-in_err-build_ssa: build_ssa end-f end-s end-spare
++-- steps-rebuilding-build_with_preheaders-returns: build_ssa insert_preheaders
++-- steps-rebuilding-tidy_and_walk-returns: build_and_walk tidy_graph
++-- steps-rebuilding-walk_with_preheaders-returns: build_and_walk insert_preheaders tidy_graph
++-- steps-reshaping-add_rooms-loop-k-preserved by rules: loop-k-test ranges requires target
++-- steps-reshaping-insert_exits-has_loop-requires: if-not-stopped requires
++-- steps-reshaping-part_copies-loop-r-preserved by rules: loop-r loop-r-test part ranges-returned-s-2 target
++-- steps-reshaping-rotate_loops-returns: end-spare requires target this-call
++-- steps-reshaping-rotate_tests-returns: end-spare requires target this-call
++-- steps-reshaping-unswitch_loops-loop-nth-preserved: loop-nth loop-nth-test target unswitch_once
++-- steps-reshaping-unswitch_loops-returns-then-not-unswitch_once: end-f end-s end-spare loop-nth unswitch_once
++-- steps-reshaping-write_limits-returns: add_rooms add_steps copy_limited
++-- steps-round-flatten_found-returns: end-s flatten_all is_ssa ranges ranges-returned-s
++-- steps-round-flatten_found-returns-then-not-is_ssa: args end-f end-s ranges requires this-call
++-- steps-round-flatten_left-returns: flatten_short tidy_and_walk
++-- steps-round-flatten_unrolled-loop-counter-preserved: flatten_short in_ok-walk_with_preheaders loop-counter loop-counter-test walk_with_preheaders
++-- steps-round-flatten_unrolled-returns: end-eq end-f end-s end-spare join_folds loop-counter
++-- steps-round-flatten_unrolled-returns-in_err-join_folds: end-eq end-f end-s end-spare join_folds
++-- steps-round-thread_or_flatten-keep_if_reshaped-requires: copy_all prepare_round-forked ranges-returned-s-5 ranges-returned-s-origins start_copy take_up_spared
++-- steps-round-thread_or_flatten-returns: end-spare flatten_found-changed keep_if_reshaped prepare_round-forked
++-- steps-round-thread_or_flatten-returns-then-proposed-eq0: end-f end-s end-spare flatten_found-changed prepare_round-forked spare_bounds-proposed
++-- steps-runs-add_rooms-loop-k-preserved by rules: loop-k-test ranges requires target
++-- steps-runs-add_rooms-returns: end-spare is_ssa_so_far loop-k requires target this-call
++-- steps-runs-test_ahead-returns: build_with_preheaders number_with_ranges split_runs
++-- steps-runs-test_ahead-returns-in_err-build_with_preheaders: build_with_preheaders end-f end-s end-spare split_runs
++-- steps-start_copy-loop-b-preserved by rules: args loop-b-test ranges requires target this-call
++-- steps-still_loops-end_round-returns: peel_still_loops-peeled thread_or_flatten-changed update
++-- steps-tidying-clear_blanks-returns: end-s ranges requires this-call
++-- steps-tidying-merge_stores-returns-clause-spent: end-s this-call
++-- steps-tidying-part_entries-loop-counter-preserved: loop-counter loop-counter-test part_once
++-- steps-tidying-part_entries-part_once-requires: if-stopped loop-counter
++-- steps-tidying-part_once-returns: keep_if_reshaped tidy_graph
++-- steps-tidying-sweep_last-returns by rules: sweep_dead this-call
++-- steps-tidying-tidy_and_drop-returns: drop_overwritten insert_exits join_late part_returns tidy_graph
++-- steps-tidying-tidy_if_stopped-drop_blanks-requires: args ranges requires this-call
++-- steps-tidying-tidy_if_stopped-returns: args requires this-call
++-- steps-tidying-tidy_round-returns: this-call tidy_graph
++-- steps-vectors-pack_doubles-returns: join_blocks pack_lines
++-- unroll-add_limits-loop-k-preserved by rules: loop-k-test ranges requires target
++-- unroll-add_limits-returns: end-spare is_ssa_so_far loop-k requires target this-call
++-- unroll-copying-copy_block-copy_term-term-requires by rules: copy_insts element-f-blocks requires
++-- unroll-copying-copy_body-copy_block-requires by rules: element-t-members loop-n loop-n-test requires
++-- unroll-copying-copy_rest-copy_term-term-requires by rules: copy_insts element-f-blocks requires
++-- unroll-copying-copy_up_to_phis-overflow_add-result by rules: element-f-blocks loop-len requires
++-- unroll-copying-copy_up_to_phis-returns by rules: copy_insts element-f-blocks loop-len requires start
++-- unroll-count-count_of-counted_at-found-requires by rules: element-t-members k loop-k loop-k-test requires
++-- unroll-count-step_of-input_from-requires by rules: element-t-members loop-k-test requires
++-- unroll-counted-are_blocks-loop-k-preserved by rules: element-t-members if-id-nblocks loop-k loop-k-test target this-call
++-- unroll-counted-by_tests-in_bounds-f-blocks by rules: element-t-members loop-k-test requires
++-- unroll-counted-part_of-npreds-requires by rules: element-t-members loop-k-test requires
++-- unroll-counted-plan_by_count-by_tests-requires by rules: are_blocks element-a-dom-idom if-not-are_blocks ranges requires
++-- unroll-counted-search-in_bounds-a-loops-is_head by rules: element-a-graph-order if-i-norder requires
++-- unroll-firsts-has_counter-in_bounds-turns-f-insts by rules: element-turns-f-blocks loop-row-test min requires
++-- unroll-firsts-has_counter-overflow_add-first by rules: element-turns-f-blocks min requires
++-- unroll-latches-is_tested-in_bounds-turns-f-blocks by rules: requires
++-- unroll-limits-write-turn_all-npreds-requires by rules: requires
++-- unroll-peel-impl-Loop-costs_at_most-overflow_add-cost by rules: code_in element-self-analyses-graph-order element-self-f-blocks loop-i loop-i-test requires
++-- unroll-peel-impl-Loop-may_run_long-in_bounds-self-f-blocks by rules: requires
++-- unroll-peel-peel-in_bounds-twins-short by rules: if-not-in_order in_order requires
++-- unroll-sides-impl-Turn-count-counted_at-requires by rules: element-t-members requires
++-- unroll-states-machines-is_entered-pred-requires by rules: loop-k-test npreds requires
++-- unroll-states-spent-kept_past-input_from-input-requires by rules: in-Some next requires this-call
++-- unroll-triangles-bounds_inner-is_in-requires by rules: element-t-members loop-k-test requires
++-- unroll-triangles-bounds_inner-starts-found-requires by rules: element-t-members loop-k-test requires
++-- unroll-triangles-bounds_inner-tests-found-requires by rules: element-t-members loop-k-test requires
++-- unroll-unroll-add_gates-requires: args ranges requires target this-call
++-- unroll-unroll-copy_loops-requires: args ranges-returned-s requires start_copy target this-call
++-- unroll-unswitch-unswitch-split-requires by rules: element-analyses-graph-order if-not-is_entered_by_jump is_entered_by_jump loop-i loop-i-test requires
++-- unroll-waiting-follows_twin-accesses-requires by rules: element-t-members loop-n-test requires
++-- unroll-waiting-waits-repeats_clear-requires by rules: element-t-members requires this-call
++-- unroll-waiting-waits-stores_beside-requires by rules: element-t-members requires this-call
++-- unroll-waiting-waits-stores_bytes_around-requires by rules: element-t-members requires this-call
++-- unroll-waiting-waits-stores_items-requires by rules: element-t-members requires this-call
++-- values-floats-singles-not_nan_add-result: from_bits if-not-is_finite if-not-is_finite-2 is_finite is_finite-2
++-- walk-arith-add_number-bin-k-requires by rules: exactly known_of requires this-call
++-- walk-arith-by_rules-added-sum-requires by rules: find_nearby in-Sum requires this-call want_sum-want
++-- walk-arith-by_rules-bin-k-requires by rules: known_of known_of-in-Sum requires this-call
++-- walk-arith-by_rules-joined-once-requires by rules: in-Imm requires shifted-read
++-- walk-arith-by_rules-returns-in-Imm: in-Imm joined-once shifted-read with_constant
++-- walk-arith-clamps-refined-returns by rules: low-low refine requires unsigned_if_positive-plain
++-- walk-arith-limbs-alike-returns by rules: resolved resolved-2 same
++-- walk-arith-limbs-below-returns by rules: def requires this-call
++-- walk-arith-limbs-made_by-returns by rules: def requires this-call
++-- walk-arith-limbs-rests-division-returns by rules: def-dst if-rest-eq0 in-Divide in-Three reg reg-2 requires same same-2 this-call
++-- walk-arith-limbs-rests-rule-division-of-requires by rules: def-lhs in-Bin requires
++-- walk-arith-limbs-rests-rule-division-requires by rules: def-lhs in-Bin requires
++-- walk-arith-limbs-step_of-returns by rules: def requires this-call
++-- walk-arith-limbs-with_register-returns: any_rule this-call
++-- walk-arith-low_half-low-told-requires by rules: known_of requires this-call unextended-inner
++-- walk-arith-masked-low-requires by rules: known_of requires this-call
++-- walk-arith-on_registers-flipped-requires by rules: in-Imm requires
++-- walk-arith-on_registers-only_flips-requires by rules: in-Imm requires
++-- walk-arith-on_registers-returns-then-eq: shifted target this-call
++-- walk-arith-on_registers-sum-requires: eq-2 eq-5 if-eq-5 requires target this-call
++-- walk-arith-ordered-returns: this-call
++-- walk-arith-plain-bin-k-requires by rules: known_of known_of-2 requires this-call
++-- walk-arith-product-plain-2-requires: imm-3 plain-scaled plain-sum requires
++-- walk-arith-product-plain-sum-requires: plain-scaled requires
++-- walk-arith-product-plain-then-twos-eq0-requires: plain-scaled requires
++-- walk-arith-selects-write-define-value-requires: held_arm-a held_arm-b join-k requires test_held-asked
++-- walk-arith-selects-write-join-k-requires by rules: known_of known_of-2 requires this-call
++-- walk-arith-shifted-returns: shifted_held this-call
++-- walk-arith-shifted-shifted_held-requires: requires this-call
++-- walk-arith-shifted_held-is_not_negative-requires by rules: eq if-eq known_of requires target this-call
++-- walk-arith-shifted_held-zext-requires: if-count-eq0 requires target this-call
++-- walk-arith-sum-returns-in-Of: in-Of in_order product this-call
++-- walk-arith-sum-returns-in-Of-2: high_product in-Of-high_product in_order-in-Of this-call
++-- walk-arith-zext-returns: low this-call
++-- walk-arith-zext_held-low-k-requires by rules: in_reg-src known_of-3 reg this-call
++-- walk-bytes-before-are_apart-requires by rules: def in-Bin requires
++-- walk-bytes-before-side-requires by rules: def in-Bin requires
++-- walk-bytes-has_reversed_neighbor-in_bounds-w-f-insts by rules: element-w-f-blocks loop-k-test requires
++-- walk-bytes-has_reversed_neighbor-overflow_add-first by rules: element-w-f-blocks loop-k-test requires
++-- walk-bytes-impl-Join-in_word-loop-k-init: in-Some source-first this-call
++-- walk-bytes-impl-Join-in_word-returns: bytes in-Some loop-k loop-k-test source-first this-call
++-- walk-bytes-impl-Join-value-arranged-requires: in-Some in_word requires this-call
++-- walk-bytes-masks-flag_place-known_of-requires by rules: def-lhs in-Bin requires this-call
++-- walk-bytes-masks-gather-impl-Side-loaded-moved-requires by rules: in-Some loaded requires this-call
++-- walk-bytes-masks-gather-outcomes-plain-all-requires: in_ok-more loop-first plain-raised sixteen-more this-call
++-- walk-bytes-masks-gather-sixteen-fresh-high-requires: fresh-low in_ok-left in_ok-right this-call words-left words-right
++-- walk-bytes-masks-gather-sixteen-tops-2-requires: fresh-high fresh-low
++-- walk-bytes-masks-links-same_flag-returns: eq if-flipped-flipped if-not-eq if-not-same_byte same_byte same_byte-2
++-- walk-bytes-masks-places-loaded_from-returns by rules: def-width in-Load is_held requires
++-- walk-bytes-masks-places-same_byte-returns-then-same_source: if-same_source same_source
++-- walk-bytes-masks-places-same_source-returns: in-None number share_place source-x this-call unmoved
++-- walk-bytes-masks-places-same_source-returns-in-Some: in-Some number number-in-Some source-x source-y this-call
++-- walk-bytes-masks-places-same_source-returns-then-nth-nth: if-nth-nth if-same same source-x source-y
++-- walk-bytes-masks-places-step_of-source-requires by rules: def in-Lanes requires
++-- walk-bytes-masks-pushed_count-known_of-2-requires by rules: def-lhs in-Bin requires
++-- walk-bytes-masks-traced-of_test-returns-then-eq: eq if-eq in-Int ordered requires
++-- walk-bytes-shuffled-impl-Plan-in_tables-either-requires: in_table-high in_table-low
++-- walk-bytes-shuffled-looked_up-crossed-back-requires: crossed-straight numbers-at requires
++-- walk-bytes-shuffled-looked_up-either-requires: crossed-back crossed-straight
++-- walk-bytes-shuffled-traced-both_miss-misses-2-requires by rules: def-lhs in-Lanes requires
++-- walk-bytes-shuffled-traced-both_miss-misses-requires by rules: def-lhs in-Lanes requires
++-- walk-bytes-shuffled-traced-misses-named-place-requires by rules: def-high in-Lanes requires
++-- walk-bytes-shuffled-traced-through_or-is_blank-2-requires by rules: def-lhs in-Lanes requires
++-- walk-bytes-shuffled-traced-through_or-is_blank-requires by rules: def-lhs in-Lanes requires
++-- walk-bytes-shuffled-traced-through_table-named-place-requires by rules: def-high in-Lanes requires
++-- walk-bytes-stores_in_reverse-origin-other-requires by rules: in-Store renamed_operand-word requires this-call
++-- walk-chains-arrivals-impl-Arrivals-time_line-writes-requires by rules: element-f-insts in-Call requires
++-- walk-chains-bin-returns: this-call
++-- walk-chains-placed-loop-late-preserved by rules: in-Some-pop loop-late number_last-x pop target this-call
++-- walk-chains-placed-returns by rules: in-None-pop loop-late number_last pop this-call
++-- walk-deciding-cheaper-by_sum-bin-sum-requires by rules: requires this-call
++-- walk-deciding-cheaper-by_sum-by_wide_sum-requires by rules: requires this-call
++-- walk-deciding-cheaper-cheaper-of_remainder-divided-requires: by_order-ordered
++-- walk-deciding-cheaper-propose-def-own-requires by rules: down in_ok-j join_of-j requires this-call
++-- walk-deciding-cheaper-propose-is_local-else-depth-eq0-requires by rules: down in_ok-j join_of-j requires this-call
++-- walk-deciding-cheaper-says-is_set_by-requires by rules: in-Some join_of-j loop-counter requires this-call
++-- walk-deciding-cheaper-says-resolved-requires by rules: def-other in-Int in-Select loop-counter requires
++-- walk-deciding-cheaper-under_quotient-resolved-bits-requires by rules: requires
++-- walk-deciding-cheaper-under_quotient-returns: this-call
++-- walk-deciding-conditions-decide-returns: by_outcomes-truth canonical-c eq-2 if-not-eq-2 of_known_floats-by_numbers this-call
++-- walk-deciding-conditions-narrow_sides-low-requires by rules: in-Int known_of-b requires this-call
++-- walk-deciding-conditions-narrow_sides-low-then-fits-requires by rules: in-Int known_of-a requires this-call
++-- walk-deciding-conditions-narrow_sides-refine-requires by rules: in-Int known_of-a low requires this-call
++-- walk-deciding-conditions-narrow_sides-refine-then-fits-requires by rules: in-Int known_of-b low-then-fits requires this-call
++-- walk-deciding-conditions-narrow_signed-narrow-then-fits-requires: if-fits-2 requires this-call
++-- walk-deciding-conditions-narrow_signed-refine_signed-requires by rules: known_of-a known_of-b requires this-call
++-- walk-deciding-conditions-narrow_signed-refine_signed-then-fits-requires by rules: known_of-a known_of-b requires this-call
++-- walk-deciding-conditions-narrow_term-bin-requires by rules: exactly-back known_of-whole requires this-call
++-- walk-deciding-flags-of_flags-plain-in-Some-requires by rules: def either-both in-Bin in-None-of_both of_both requires this-call
++-- walk-deciding-flags-of_flags-returns-in-Some: flag in-Some joined this-call
++-- walk-deciding-flags-of_flags-returns-in-Some-3: eq flag-in-Some if-not-eq in-Some-of_both of_both this-call
++-- walk-deciding-flags-of_flags-twin_spans-then-eq-requires by rules: def in-Bin requires
++-- walk-deciding-gaps-by_difference-known_of-least-requires by rules: find-value in-Some requires this-call
++-- walk-deciding-gaps-by_minuend-below-requires by rules: def in-Bin in-Reg in-Reg-rhs reg requires
++-- walk-deciding-gaps-impl-Nested-Order-for-Question-a-b-c-start-by_difference-requires: if-depth-eq0 if-not-neither_wraps neither_wraps requires wanted
++-- walk-deciding-gaps-is_part_below-returns-then-is_within: if-is_within in-Some is_within this-call wholes_of-one
++-- walk-deciding-gaps-rests-compared-returns-then-id-id by rules: eq if-eq recorded_int-found reg-2 requires sum_of-high this-call
++-- walk-deciding-gaps-rests-compared-returns-then-id-id-2 by rules: eq if-eq recorded_int-found reg requires sum_of-low this-call
++-- walk-deciding-lookup-agrees-follows-decide-in-Set-requires by rules: def in-Set requires sides
++-- walk-deciding-lookup-agrees-follows-decide-requires by rules: def in-Select requires sides
++-- walk-deciding-lookup-agrees-impl-Nested-Wanted-for-Worth-a-resume-returns by rules: end-self requires this-call
++-- walk-deciding-lookup-agrees-stands-returns by rules: if-not-is_kept if-not-is_live if-not-is_live-2 if-not-is_live-3 is_kept is_kept-2 is_live is_live-2 is_live-3 reg reg-2
++-- walk-deciding-lookup-chain-arm_for-loop-counter-preserved by rules: element-f-blocks goes_on-next in-To loop-counter loop-counter-test requires target
++-- walk-deciding-lookup-chain-arm_for-tests_again-requires by rules: element-f-blocks goes_on-next in-To loop-counter requires
++-- walk-deciding-lookup-chain-below-merge_after-merge-requires by rules: element-look-arms fill_arms-filled if-len-eq0 requires
++-- walk-deciding-lookup-chain-is_likely-tests_again-then-tests_again-requires by rules: element-g-order if-tests_again loop-i-test pred requires tests_again
++-- walk-deciding-lookup-chain-tests_again-in_bounds-f-blocks-2 by rules: if-npreds-eq1 npreds pred requires
++-- walk-deciding-lookup-orders-passed_on-moved_to-requires by rules: if-not-in_order if-npreds-ne1 in-Reg in_order npreds pred requires
++-- walk-deciding-lookup-orders-pick_by_key-in_bounds-rows by rules: element-w-f-blocks first if-len-ne3 in-Switch requires
++-- walk-deciding-lookup-orders-pick_by_key-in_bounds-rows-2 by rules: element-w-f-blocks first if-len-ne3 in-Switch requires
++-- walk-deciding-lookup-orders-pick_by_key-in_bounds-rows-3 by rules: element-w-f-blocks first if-len-ne3 in-Switch requires
++-- walk-deciding-lookup-orders-stands-returns by rules: has_writer if-id-nregs if-not-is_above in-Reg is_above
++-- walk-deciding-lookup-orders-stands-returns-then-is_logged by rules: if-id-nregs if-is_logged in-Reg is_logged requires
++-- walk-deciding-lookup-orders-takes_answer-moved_to-requires by rules: if-not-in_order in_order loop-k loop-k-test pred requires
++-- walk-deciding-lookup-orders-tests_answer-meets_answer-requires by rules: if-id-nregs name_of-named requires
++-- walk-deciding-lookup-propose_all-overflow_add-first by rules: element-w-f-blocks requires
++-- walk-deciding-lookup-propose_row-propose_for-requires by rules: element-w-f-insts in-Move in-Reg requires
++-- walk-deciding-lookup-region-add_arms-returns-then-npreds-ne1 by rules: edges-2 edges-else-edges-lt2 end-pending if-edges loop-k loop-k-test
++-- walk-deciding-lookup-region-first_meeting-edges-requires by rules: element-f-blocks loop-counter requires this-call
++-- walk-deciding-lookup-table-apply-wide-shifted-requires by rules: element-w-t-values-names in-Shift reg requires
++-- walk-deciding-lookup-table-if_below-join-k-requires by rules: imm-2 known_of known_of-2 requires this-call
++-- walk-deciding-lookup-uses-after-edge-else-goes_on_in-requires by rules: edges edges-else-goes_on_in element-f-blocks if-edges-eq0 in_default loop-seen requires this-call
++-- walk-deciding-matches-beside-paired-both-requires by rules: def-op in-Bin in-None paired requires this-call
++-- walk-deciding-matches-beside-paired-requires by rules: def-op in-Bin requires
++-- walk-deciding-matches-chained-paired-2-requires: in-Some-regrouped loop-joins regrouped requires this-call
++-- walk-deciding-matches-chained-returns-then-joins-eq0: end-w if-joins-eq0 in-None-regrouped loop-joins regrouped this-call
++-- walk-deciding-matches-flags_of-is_flag-requires by rules: def-own in-Bin requires this-call
++-- walk-deciding-matches-flags_of-is_flag-then-is_flag-requires by rules: def-own in-Bin requires this-call
++-- walk-deciding-matches-of_differences-set-requires: difference-first difference-second either imm requires
++-- walk-deciding-matches-of_tests-returns by rules: chained chained_on in-None-chained in-None-chained_on in-None-of_zeros in-None-or_of of_differences of_zeros or_of this-call
++-- walk-deciding-members-cover_of-loop-flags-preserved-2 by rules: def enter_both in-Bin in-None-part_of in-Some loop-flags next part_of requires this-call
++-- walk-deciding-multiples-of_remainder-known_of-requires by rules: def-s find-found if-not-same in-Div in-Imm in-Int in-Reg-lhs in-Some reg-a requires same this-call
++-- walk-deciding-picked-apart-in_order-is_low-2-requires by rules: def-op in-Bin requires
++-- walk-deciding-picked-apart-in_order-is_low-requires by rules: def-op in-Bin requires
++-- walk-deciding-picked-apart-in_order-known_of-from-requires by rules: def-op in-Bin requires this-call
++-- walk-deciding-picked-apart-known_of-join-requires by rules: known_of known_of-2 requires this-call
++-- walk-deciding-picked-bases-rebased-lea-requires by rules: def-other if-not-same_addr-2 in-Lea-def in_reg-base item-2 item-moved pick-picked requires same_addr-2
++-- walk-deciding-picked-bases-rebased-pick-picked-requires by rules: def-one def-other in-Lea in-Lea-def in-Reg in-Reg-base reg reg-2 requires this-call
++-- walk-deciding-picked-blends-are_words-returns by rules: known_of known_of-2 this-call
++-- walk-deciding-picked-blends-both-numbered-rest-requires: as_float-a as_float-b numbered-kept on_words-2 requires
++-- walk-deciding-picked-blends-both-value-requires: as_float-a as_float-b numbered-kept numbered-rest on_words-3 requires
++-- walk-deciding-picked-blends-by_both-both-requires: numbered-first numbered-second numbered-set requires
++-- walk-deciding-picked-blends-joined_by-set_by-first-requires by rules: def-op in-Bin in-Int requires
++-- walk-deciding-picked-blends-joined_by-set_by-second-requires by rules: def-op if-not-same imm in-Bin in-Int requires same
++-- walk-deciding-picked-blends-set_by-line_of-requires by rules: def in-Set requires
++-- walk-deciding-picked-blends-set_by-returns by rules: def requires this-call
++-- walk-deciding-picked-choose-define-value-requires: held-n held-y join-k target-dst test_held-tested
++-- walk-deciding-picked-choose-join-k-requires by rules: known_of known_of-2 requires this-call
++-- walk-deciding-picked-chosen_apart-join-both-requires by rules: known_of known_of-k requires this-call
++-- walk-deciding-picked-has_answers-loop-values-preserved-2 by rules: def enter_both in-Select in-Some loop-values next requires this-call
++-- walk-deciding-picked-is_flag_for-returns: asked_by requires this-call
++-- walk-deciding-picked-keyed-flag-pick-requires: pick-no pick-yes requires
++-- walk-deciding-picked-keyed-of_sides-are_alike-2-requires by rules: def-first def-second in-Select in-Select-def requires
++-- walk-deciding-picked-keyed-of_sides-are_alike-outcome-requires by rules: def-first def-second in-Select in-Select-def requires
++-- walk-deciding-picked-keyed-of_sides-are_alike-requires by rules: def-first def-second in-Select in-Select-def requires
++-- walk-deciding-picked-keyed-of_sides-known_of-requires by rules: def-first in-Select requires this-call
++-- walk-deciding-picked-keyed-of_sides-known_of-then-hi-le1-requires by rules: def-first in-Select requires this-call
++-- walk-deciding-picked-keyed-over_order-are_alike-2-requires by rules: def-inner in-Select requires
++-- walk-deciding-picked-keyed-over_order-are_alike-requires by rules: def-inner in-Select requires
++-- walk-deciding-picked-keyed-over_order-by_keys-requires by rules: def-inner in-Select requires
++-- walk-deciding-picked-keyed-over_order-by_keys-then-are_alike-requires by rules: def-inner in-Select requires
++-- walk-deciding-picked-keyed-split-passes-apart-requires by rules: def-on if-not-is_equality in-Imm in-Int in-Select is_equality requires
++-- walk-deciding-picked-keyed-split-passes-tie-requires by rules: def-on if-not-is_equality in-Imm in-Int in-Select is_equality requires
++-- walk-deciding-picked-keyed-tied-known_of-else-asks_equal-requires by rules: def-second in-Select requires this-call
++-- walk-deciding-picked-keyed-tied-known_of-then-is_exact-requires by rules: def-second in-Select requires
++-- walk-deciding-picked-keyed-tied-picks_between-requires by rules: def-second if-is_exact-else-asks_equal in-Select is_exact-else-asks_equal known_of-else-asks_equal requires this-call
++-- walk-deciding-picked-keys-below-set-requires: bin-rhs requires zext-high zext-lhs
++-- walk-deciding-picked-keys-ordered_by-low-most-requires by rules: in-Int in_ok-keys keys_of-keys known_of-2 requires this-call
++-- walk-deciding-picked-nested-under-are_alike-2-requires by rules: def-second in-Select requires
++-- walk-deciding-picked-nested-under-are_alike-requires by rules: def-second in-Select requires
++-- walk-deciding-picked-numbers-shorter-are_alike-requires by rules: def-second in-Select requires
++-- walk-deciding-picked-numbers-shorter-in_any_order-2-requires by rules: def-second in-Select requires this-call
++-- walk-deciding-picked-numbers-sizes-by_sign-unsigned_if_positive-requires by rules: in-Int known_of known_of-2 requires this-call
++-- walk-deciding-picked-of_masks-returns: asked this-call
++-- walk-deciding-picked-set-returns: tested this-call
++-- walk-deciding-picked-split-decide-returns-in-Holds: either_of in-Holds in-Some outcome this-call
++-- walk-deciding-picked-split-decide-returns-in-Holds-2: either_of in-Holds-outcome in-Some outcome-in-Some this-call
++-- walk-deciding-picked-split-either_of-test_of-first-requires by rules: def-op in-Bin in-Int requires
++-- walk-deciding-picked-split-either_of-test_of-second-requires by rules: def-op in-Bin in-Int requires
++-- walk-deciding-picked-split-left_of-returns-in-Fails: either_of-tests in-Fails in-Some outcome this-call
++-- walk-deciding-picked-sums-sum-join-k-requires by rules: known_of known_of-2 requires this-call
++-- walk-deciding-reach-by_shift-returns-else-def by rules: whole
++-- walk-deciding-reach-by_shift-returns-else-rhs by rules: whole-else-rhs
++-- walk-deciding-reach-by_shift-returns-then-not-eq by rules: whole-then-not-eq
++-- walk-deciding-reach-shrunk-by_rest-returns-else-division by rules: whole
++-- walk-deciding-reach-shrunk-by_rest-returns-then-by-most by rules: whole-then-by-most
++-- walk-deciding-reach-tests-are_alike-returns-then-is_sign_of_product: eq-2 if-eq-2 if-is_sign_of_product is_sign_of_product
++-- walk-deciding-successors-lowered-known_of-requires by rules: def-x if-not-is_loaded in-Bin in-Int matches!def requires
++-- walk-deciding-successors-lowered-matches!def-requires by rules: def-x in-Bin in-Int requires
++-- walk-deciding-sums-less_by_move-is_moved_below-requires by rules: def-sum in-Bin in-Reg reg requires
++-- walk-deciding-tags-plain_side-returns: in_ok-asked sided-asked this-call unmoved
++-- walk-deciding-tags-sided-returns by rules: in-Imm in-Int in_ok-span-2 low-n tested-span-2 this-call
++-- walk-deciding-tags-unextended-returns: if-hi-mask low_part-low mask reg requires
++-- walk-deciding-taken-decide-returns: decide of_sides-taken requires
++-- walk-deciding-taken-zext-returns: side-taken zext
++-- walk-divide-by_reciprocal-in_reg-by-requires: zext-whole
++-- walk-divide-by_reciprocal-known_of-requires: this-call zext-a
++-- walk-divide-by_reciprocal-wide-next-requires: imm in_reg-by un-m zext-a zext-whole
++-- walk-divide-by_reciprocal-wide-q-2-requires: in_reg-by un-m zext-a zext-whole
++-- walk-divide-by_reciprocal-wide-q-requires: un-m wide-next
++-- walk-divide-by_reciprocal-wide-requires: in_reg-by requires un-m wide-next zext-a zext-whole
++-- walk-divide-by_reciprocal-wide-rest-requires: in_reg-by un-m wide-most-2 wide-q-2 zext-a zext-whole
++-- walk-divide-by_rules-is_steady-requires by rules: ranges read_at-b requires
++-- walk-divide-by_rules-low-ka-requires by rules: known_of read_at-a requires this-call
++-- walk-divide-by_rules-low-kb-requires by rules: known_of-2 read_at-b requires this-call
++-- walk-divide-div-itself-requires: if-is_below is_below requires
++-- walk-divide-div-low-ka-requires by rules: known_of read_at-a requires this-call
++-- walk-divide-div-low-kb-requires by rules: known_of-2 read_at-b requires this-call
++-- walk-divide-near-is_below-returns: decide this-call width_of
++-- walk-divide-near-quotient-is_below_twice-requires: requires
++-- walk-divide-near-quotient-set-requires: imm requires
++-- walk-divide-picked-define-requires: held-n held-y join-k target-dst test_held-tested
++-- walk-divide-picked-join-k-requires by rules: known_of known_of-2 requires this-call
++-- walk-divide-quotient-wide-a-requires: imm-2 odd
++-- walk-divide-quotient-wide-half-requires: imm-4 wide-gap
++-- walk-divide-quotient-wide-high-2-requires: imm-3 odd
++-- walk-divide-quotient-wide-high-requires: imm-then-quotient-ne18446744073709551615 odd
++-- walk-divide-quotient-wide-then-rest-log-requires: imm-then-rest-log-3 odd requires wide-above wide-next
++-- walk-divide-remainder-is_below_twice-requires: requires
++-- walk-divide-remainders-divisor-returns by rules: def-size eq find-quotient if-bits-eq0 if-not-eq imm in-Bin in-Imm in-Mul in_ok-quotient requires same this-call
++-- walk-divide-rest-low-ka-requires by rules: known_of requires this-call
++-- walk-divide-rest-low-kb-requires by rules: known_of-2 requires this-call
++-- walk-divide-rows-numbered-bin-whole-requires by rules: find-in-Some in-Some-find requires this-call
++-- walk-divide-shift_count-resolved-requires by rules: def in-Bin requires this-call
++-- walk-divide-signed_by_constant-bin-2-requires: bin-sign bin-taken bin-whole requires target this-call
++-- walk-divide-signed_by_power-bin-2-requires: bin-bias bin-low bin-sign bin-sum requires
++-- walk-divide-signed_by_power-bin-requires: bin-bias bin-sign bin-sum imm-then-eq requires
++-- walk-divide-signed_by_reciprocal-bin-flipped_d-requires: bin-flipped_a bin-sign_a bin-sign_d bin-size_a requires
++-- walk-divide-signed_by_reciprocal-bin-sign_d-requires: bin-flipped_a bin-sign_a bin-size_a imm-2 requires
++-- walk-divide-signed_by_reciprocal-bin-size_d-requires: bin-flipped_d bin-sign_d
++-- walk-divide-signed_by_reciprocal-by_reciprocal-part-2-requires: bin-flipped_d bin-sign_d bin-size_a bin-size_d
++-- walk-divide-signed_by_reciprocal-by_reciprocal-part-requires: bin-flipped_d bin-sign_d bin-size_a bin-size_d
++-- walk-lanes-byte_mask-overflow_mul-result: requires
++-- walk-lanes-choosing-masks-ordered-returns-then-is_exact by rules: commutes if-commutes if-is_exact requires this-call
++-- walk-lanes-choosing-tops-flipped_behind-returns: requires tested_for_sign this-call
++-- walk-lanes-choosing-tops-is_mask-loop-parts-init: new-parts requires
++-- walk-lanes-choosing-tops-is_mask-loop-parts-preserved: if-is_known_mask in-Some is_known_mask loop-parts next this-call
++-- walk-lanes-divided-byte_quotients-high_products-odd-requires: if-d-eq1 m requires shift-odd
++-- walk-lanes-divided-byte_quotients-shift-odd-requires: high_products-even number-mask requires step-even
++-- walk-lanes-divided-byte_quotients-step-requires: high_products-even high_products-odd shift-odd shift-odd-2
++-- walk-lanes-divided-high_products-shift-above-requires: eq if-eq number-by requires shift-even step-even
++-- walk-lanes-divided-high_products-step-2-requires: number-mask shift-above shift-even step-odd step-odd-2
++-- walk-lanes-divided-high_products-step-odd-2-requires: number-mask step-odd
++-- walk-lanes-divided-quotients-loop-l-preserved: loop-l-test this-call
++-- walk-lanes-divided-quotients-overflow_mul-m-3: odd requires
++-- walk-lanes-divided-quotients-shift-2-requires: step-sum
++-- walk-lanes-divided-quotients-shift-a-requires: odd
++-- walk-lanes-divided-quotients-shift-half-requires: step-gap
++-- walk-lanes-divided-quotients-shift-then-mul_high-l-requires: high_products-high
++-- walk-lanes-floats-bits-flipped_by-general_of-of-requires by rules: def-f in-FloatNeg in-Reg requires
++-- walk-lanes-floats-bits-joined_by-are_of_floats-requires by rules: def-op in-Bin requires this-call
++-- walk-lanes-floats-bits-joined_by-is_whole-2-requires by rules: def-op in-Bin requires
++-- walk-lanes-floats-bits-joined_by-is_whole-requires by rules: def-op in-Bin requires
++-- walk-lanes-floats-bits-masked_by-before_move-of-requires by rules: def-op in-Bin in-Reg requires
++-- walk-lanes-floats-bits-masked_by-resolved-number-requires by rules: def-op in-Bin requires this-call
++-- walk-lanes-floats-relaned-cleared-word_of-returns: defined-line in_ok-line same this-call
++-- walk-lanes-floats-relaned-high_of-kept_high-requires by rules: before_move-bits def-lhs in-Bin reg requires
++-- walk-lanes-floats-relaned-kept_high-known_of-mask-requires by rules: def in-Bin requires this-call
++-- walk-lanes-floats-relaned-low_of-from_lanes-requires by rules: before_move-bits def-src in-Zext reg reg-2 requires
++-- walk-lanes-floats-relaned-of_half-from_lanes-requires by rules: def in-Zext reg requires
++-- walk-lanes-floats-relaned-of_half-kept_high-requires by rules: def in-Bin requires
++-- walk-lanes-floats-relaned-packed-holder-returns: in_ok-word reg requires same this-call word_with-word
++-- walk-lanes-floats-relaned-packed-impl-Nested-Pair-for-Savings-resume-returns: end-self requires this-call
++-- walk-lanes-floats-relaned-packed-place_of-returns by rules: def-addr in-Load in_ok-loaded loaded reg reg-2 requires same
++-- walk-lanes-improved-returns-in-Some-7: chosen clamped in-Some-chosen
++-- walk-lanes-joined_halves-returns-in-Some: in-Some numbered of_half this-call
++-- walk-lanes-moved-define-requires by rules: in-None known_of-k moved_back requires resolved-word target target_float-dst this-call
++-- walk-lanes-moved-target_float-dst-requires: in-None moved_back requires target this-call
++-- walk-lanes-picks-after_lower-defined-lhs-requires by rules: find-read in_ok-read requires this-call
++-- walk-lanes-picks-after_lower-numbered-requires by rules: defined-lhs find-lower in_ok-lhs in_ok-lower requires this-call
++-- walk-lanes-picks-from_register-before_move-from-requires by rules: def reg requires this-call
++-- walk-lanes-picks-from_word-returns-in-Some-3 by rules: before_move-lane from_register if-high-eq0 if-low-eq0 in-Pick in-Reg in-Some-from_register
++-- walk-lanes-shifting-counted-in_general-returns: before_move-from in-Reg requires this-call
++-- walk-lanes-shifting-counted-mask_of-plain-requires: held-units plain-byte
++-- walk-lanes-shifting-counted-of_bytes-moved-2-requires: mask_of-bytes moved plain-cut
++-- walk-lanes-shifting-counted-whole_in_lanes-known_of-k-requires by rules: def-lhs in-Bin in_general in_ok-in_general requires this-call
++-- walk-lanes-shifting-counted-whole_in_lanes-known_of-requires by rules: def-lhs in-Bin in_general in_ok-in_general requires this-call
++-- walk-lanes-shifting-fields-moved_once-number-mask-requires: moved-placed ranges-returned-w requires
++-- walk-lanes-shifting-fields-moved_once-step-requires: moved-placed number-mask
++-- walk-lanes-shifting-rotates-looked_up-either-mate-requires: either-own look-b look-c look-d
++-- walk-lanes-shifting-rotates-looked_up-either-own-requires: look-a look-b look-c look-d
++-- walk-lanes-shifting-rotates-looked_up-look-d-requires: look-a look-b look-c requires
++-- walk-lanes-shifting-scaled-scaled-shift-up-requires: requires with_mate-a
++-- walk-lanes-shifting-scaled-scaled-step-requires: requires shift-up with_mate-a
++-- walk-lanes-shifting-shifts-unshifted-returns: defined-line in_ok-line requires same this-call
++-- walk-lanes-sides-with_mate-returns-then-holds by rules: holds if-holds requires
++-- walk-lanes-units-side_of-returns: this-call
++-- walk-lanes-widths-dots-is_even_bytes-returns: same this-call
++-- walk-lanes-widths-dots-written-step-pairs-requires: number number-2 requires
++-- walk-lanes-widths-dots-written-step-requires: number-ones step-pairs
++-- walk-lanes-widths-long-extended-returns by rules: low sign_extend this-call twice
++-- walk-lanes-widths-long-moved_from-returns: defined_by-line imm in_ok-line same this-call
++-- walk-lanes-widths-long-of_widened_parts-returns: in_ok-whole of_parts-whole of_widened
++-- walk-lanes-widths-packs-of_clamped_bytes-numbered-requires: in_ok-own repacked-own repacked_mate requires this-call
++-- walk-lanes-widths-packs-packed_from-returns by rules: defined-pack eq if-not-eq if-not-same in_ok-pack requires same this-call unclamped unclamped-2
++-- walk-lanes-widths-packs-spread-returns: defined-zip in_ok-zip requires same this-call
++-- walk-lanes-widths-packs-unclamped-returns: past past-raised
++-- walk-lanes-widths-packs-unclamped-returns-then-least-eq0: if-least-eq0 past-raised past_zero
++-- walk-lanes-widths-products-factors-returns-in-Some by rules: in-Some in-Some-y zips
++-- walk-lanes-widths-products-of_extended-factors-by-requires: number-zero this-call zip_for-x zip_for-y zips-halves
++-- walk-lanes-widths-signed-is_half-loop-words-init: new-words requires
++-- walk-lanes-widths-signed-takes-returns-then-is_small: if-is_small is_small
++-- walk-lanes-widths-tallies-summed-find-returns-in-Some by rules: adds_words if-not-adds_words in-Some in_ok-last requires summing summing-last
++-- walk-lanes-widths-tallies-summed-most-loop-terms-init: new-terms requires
++-- walk-lanes-widths-totals-of_bytes-define-word-requires by rules: known_of-k summed-total target-dst this-call
++-- walk-lanes-widths-totals-of_bytes-zext-requires: define-word requires summed-total target-dst
++-- walk-memory-address-fold_once-fold_base-next-requires by rules: requires
++-- walk-memory-address-fold_once-regroup_difference-next-requires: in-Done-next-2 requires this-call
++-- walk-memory-address-regroup-base_is_invariant-requires by rules: requires
++-- walk-memory-address-regroup-is_invariant-a_is_fixed-requires by rules: in-Pair requires sum_of-a this-call
++-- walk-memory-address-regroup-is_invariant-b_is_fixed-requires by rules: in-Pair requires sum_of-a this-call
++-- walk-memory-address-regroup_base-base_is_invariant-requires by rules: in-Address requires sum_of-inner
++-- walk-memory-address-regroup_base-is_invariant-else-not-is_invariant-requires by rules: in-Address in-Scaled-index requires sum_of-inner this-call
++-- walk-memory-address-regroup_base-is_invariant-requires by rules: in-Scaled requires this-call
++-- walk-memory-address-regroup_difference-base_is_invariant-requires by rules: requires
++-- walk-memory-address-regroup_difference-is_invariant-else-is_invariant-requires by rules: def-a in-Bin in-Reg-rhs in-Scaled reg requires this-call
++-- walk-memory-address-regroup_difference-is_invariant-requires by rules: def-a in-Bin in-Reg in-Scaled reg requires
++-- walk-memory-address-regroup_difference-value-less-requires by rules: def-a imm in-Bin in-Reg-rhs in-Scaled reg reg-2 requires this-call
++-- walk-memory-address-rescaled-is_invariant-requires by rules: in-Scaled requires this-call
++-- walk-memory-address-was_loaded-is_invariant-requires by rules: in-Reg requires this-call
++-- walk-memory-blocked-last_in-loop-s-preserved by rules: if-ways-eq0 if-ways-gt1-2 pred-from requires rows_of-rows ways_into-ways
++-- walk-memory-blocked-takes_alike-pred-from-requires by rules: loop-nth-test requires this-call ways_into
++-- walk-memory-carrying-carry_row-remember-requires by rules: in-From key_of load_at requires this-call
++-- walk-memory-carrying-carry_row-stay_apart-requires by rules: in-From load_at requires this-call
++-- walk-memory-carrying-fills_early-overflow_mul-rows by rules: len-rows requires target
++-- walk-memory-chosen-load-join-k-requires by rules: find-no find-yes in_ok-dst in_ok-no in_ok-yes known_of known_of-2 target_for-dst this-call
++-- walk-memory-chosen-load-known_of-2-requires by rules: find find-no if-is_some in_ok-dst in_ok-no is_some target_for-dst this-call
++-- walk-memory-chosen-load-known_of-requires by rules: find find-yes if-is_some in_ok-dst in_ok-yes is_some target_for-dst this-call
++-- walk-memory-copied-is_parted-is_pair-requires by rules: in-Some lower_row row_of-own
++-- walk-memory-copied-was_loaded_alone-def-addr-requires by rules: find-found in-Reg in-Some reg requires this-call
++-- walk-memory-holds_float-matches!def-requires by rules: find-held in-Reg in-Some requires this-call
++-- walk-memory-holds_load-is_load_from-requires by rules: find in-Some requires this-call
++-- walk-memory-impl-Nested-Part-for-Numbers-start-known_of-k-requires by rules: find in-Some requires this-call
++-- walk-memory-inside-around_at-is_from_above-requires by rules: find-word in_ok-word requires this-call
++-- walk-memory-inside-is_packed-matches!def-requires by rules: find-around in-Some requires this-call
++-- walk-memory-inside-keep_high_half-bin-high-requires by rules: find-2 imm in-Some requires this-call
++-- walk-memory-inside-take-bin-moved-requires by rules: imm-count requires
++-- walk-memory-is_updated_by_loop-def-requires by rules: find-found in-Reg in-Some reg requires this-call
++-- walk-memory-is_updated_by_loop-is_from_deeper-requires by rules: find-found in-Reg in-Some requires this-call
++-- walk-memory-is_updated_by_loop-is_load_from-else-is_load_from-requires by rules: def find-found in-Bin in-Reg in-Some reg requires this-call
++-- walk-memory-is_updated_by_loop-is_load_from-requires by rules: def find-found in-Bin in-Reg in-Some reg requires this-call
++-- walk-memory-lane-first_word-def-requires by rules: find find-held in-None in_ok-held requires this-call
++-- walk-memory-lane-first_word-moved-requires by rules: find-held in_ok-held requires this-call
++-- walk-memory-load_single-moved-requires by rules: find in-Some requires this-call
++-- walk-memory-load_word_of_lanes-moved-requires by rules: find in-Some requires this-call
++-- walk-memory-parts-low-of-requires by rules: def if-bits-eq0 if-bits-lt64 in-Bin requires
++-- walk-memory-parts-of-load_at-requires by rules: def-wide in-Load in-To offset_addr-at requires this-call
++-- walk-memory-patched-assembled-numbered-requires by rules: in_lanes-lhs in_lanes-rhs in_ok-lhs in_ok-rhs requires this-call
++-- walk-memory-patched-note-returns: in-Some key_of remember this-call
++-- walk-memory-patched-prepared-numbered-all-requires: numbered-cleared placed-new
++-- walk-memory-patched-prepared-numbered-cleared-requires by rules: in_lanes-old in_ok-old moved placed-new reg-kept this-call
++-- walk-memory-patched-two_words-numbered-mate-requires: numbered-high numbered-low numbered-own requires
++-- walk-memory-patched-waits_for_mate-is_load_from-requires by rules: in-Some-in_lanes in_lanes requires this-call
++-- walk-memory-stores-extended_word-low-k-requires by rules: in_reg-src known_of-2 reg this-call
++-- walk-memory-stores-is_of_other_vector-in_bounds-v-writer by rules: find-found in-Reg in-Some requires this-call
++-- walk-memory-stores-is_of_other_vector-overflow_add-own by rules: in-Some-row_of row_of
++-- walk-memory-stores-is_of_other_vector-run_length-requires by rules: in-Some-row_of row_of words_below-below
++-- walk-memory-stores-store-carry_loads-requires: folded-at forget
++-- walk-memory-stores-store-prepared-patch-requires: as_loaded-word held_to_store-held
++-- walk-memory-stores-store-push-requires: held_to_store-held prepared-patch ranges-returned-w-5 this-call
++-- walk-memory-stores-store-to_store-whole-requires: as_loaded-word stored_part-part
++-- walk-memory-target_of-returns: this-call
++-- walk-memory-twins-masked-masked-2-requires: as_word-high as_word-low halves-two plain-word requires
++-- walk-memory-twins-place-returns-then-is_current by rules: def-addr if-is_current in-Load is_current requires
++-- walk-resolve_all-returns: end-w loop-k loop-k-test ranges
++-- walk-rewrite-bin-result-requires by rules: in-Bin renamed_operand-a renamed_operand-b requires
++-- walk-rewrite-bind-in-Bin-requires by rules: bin-result in-Bin requires this-call
++-- walk-rewrite-bind-requires by rules: in-Load load-result requires this-call
++-- walk-rewrite-load-result-requires by rules: in-Load renamed_addr-at requires
++-- walk-rewrite-renamed_addr-at-in-Store-requires by rules: in-Store ranges requires
++-- walk-rewrite-renamed_addr-at-requires by rules: in-Load ranges requires
++-- walk-rewrite-renamed_operand-a-requires by rules: in-Bin ranges requires
++-- walk-rewrite-renamed_operand-b-requires by rules: in-Bin ranges requires
++-- walk-rewrite-renamed_operand-value-in-Store-requires by rules: in-Store ranges requires
++-- walk-rewrite-renamed_operand-value-requires by rules: in-Move ranges requires
++-- walk-rewrite-rewrite_move-requires by rules: in-Move renamed_operand-value requires
++-- walk-rewrite-store-requires by rules: in-Store renamed_addr-at-in-Store renamed_operand-value-in-Store requires
++-- walk-rewrite_move-read-value-requires by rules: element-w-roles-of in-Phi in-Reg requires this-call
++-- walk-rewrite_other-assume_is-requires by rules: in-AssumeIs requires with_reads_renamed-read
++-- walk-rewrite_other-bind-requires by rules: computed-result in-Bin in-One requires with_reads_renamed-read written_by
++-- walk-rewrite_other-copy-requires by rules: in-Copy requires with_reads_renamed-read
++-- walk-rewrite_other-copy_short-requires by rules: in-Bulk requires with_reads_renamed-read
++-- walk-rewrite_other-fit-requires by rules: in-AssumeFits requires with_reads_renamed-read
++-- walk-rewrite_other-returns-then-full: end-w if-full ranges requires with_reads_renamed-read
++-- walk-rewrite_other-rewrite_move-requires by rules: in-Move requires with_reads_renamed-read
++-- walk-rewrite_other-store-requires by rules: in-Store requires with_reads_renamed-read
++-- walk-rewrite_switch-returns: end-out switch this-call
++-- walk-rewrite_term-returns-then-full: end-w if-full ranges renamed_term-term requires
++-- walk-state-impl-Walk-keep-returns: end-self keep ranges requires
++-- walk-state-impl-Walk-narrow-returns: end-self narrow ranges requires
++-- walk-state-impl-Walk-remember_by-returns: add_by end-self ranges requires
++-- walk-state-impl-Walk-reset-loop-r-preserved: loop-r loop-r-test requires target unknown
++-- walk-state-impl-Walk-reset-returns: clear end-self loop-r loop-r-test ranges requires
++-- walk-state-impl-Walk-undo_to-returns: end-self ranges requires undo_to
++-- walk-state-register_for-define-requires: inst_of remember_by requires target-dst with_constants_held-emitted
++-- walk-state-register_for-narrow-requires by rules: find_by in-Reg in-Some reg requires this-call
++-- walk-state-register_for_number-narrow-requires by rules: find_by in-Reg in-Some reg requires this-call
++-- walk-tables-edges-enter-forget-requires by rules: ranges requires
++-- walk-tables-edges-leave-edge-requires by rules: edges loop-k-test requires
++-- walk-tables-edges-leave-in_bounds-w-t-edges-entered by rules: edge edges loop-k-test requires
++-- walk-tables-edges-leave-returns: edges end-w loop-k loop-k-test
++-- walk-tables-edges-narrow_to_cases-loop-k-preserved by rules: element-w-out-cases loop-k loop-k-test this-call
++-- walk-tables-edges-pass-edge-requires by rules: edges loop-k loop-k-test requires
++-- walk-tables-edges-pass-in_bounds-w-t-edges-entered by rules: edge edges loop-k loop-k-test requires
++-- walk-tables-edges-pass-returns: edges end-w loop-k loop-k-test this-call
++-- walk-tables-phis-hold_to_claim-returns: claim end-w ranges requires within
++-- walk-tables-phis-read-returns-then-is_above by rules: end-w if-is_above in-Same is_above requires
++-- walk-tables-phis-write-in_bounds-w-t-edges-walked by rules: goes_to if-not-goes_to narrow_towards requires undo_to
++-- walk-tables-phis-write-input_for-given-requires by rules: renamed_operand-named requires
++-- walk-tables-phis-write-returns-else-of by rules: element-w-roles-of end-w in-Value requires
++-- walk-tables-phis-write-returns-then-not-goes_to by rules: element-w-roles-of end-w goes_to if-not-goes_to in-Phi requires
++-- walk-tables-phis-write_all-keep_memory-requires by rules: if-not-full requires write_inputs
++-- walk-tables-phis-write_inputs-first_input-k-requires by rules: element-w-f-blocks requires
++-- walk-tables-phis-write_inputs-in_bounds-w-f-insts by rules: element-w-f-blocks if-k-len loop-k requires
++-- walk-tables-phis-write_inputs-overflow_add-first by rules: element-w-f-blocks if-k-len loop-k requires
++-- walk-tables-value_table-impl-Expr-same_expr-returns-in-Bin: eq in-Bin in-Bin-b this-call
++-- walk-tables-value_table-impl-Table-find_from-returns-then-dominates by rules: dominates element-self-entries if-dominates if-same_key loop-link loop-link-test same_key this-call
++-- walk-threading-decides-evaluate-requires by rules: element-w-f-blocks requires this-call
++-- walk-threading-evaluating-evaluate-aims_fill-requires by rules: element-w-f-blocks evaluate_line-fate if-k-len loop-k requires
++-- walk-threading-evaluating-evaluate-is_told-requires by rules: element-w-f-blocks evaluate_line-fate if-k-len loop-k requires
++-- walk-threading-evaluating-evaluate_inst-fate_of_bin-fate-requires by rules: in-Bin requires
++-- walk-threading-evaluating-evaluate_inst-fate_of_bulk-requires by rules: in-Bulk requires
++-- walk-threading-evaluating-evaluate_inst-known_now-in-Bin-requires by rules: in-Bin requires this-call
++-- walk-threading-evaluating-evaluate_inst-known_now-requires by rules: in-Bin requires
++-- walk-threading-evaluating-evaluate_inst-low-k-requires by rules: known_of low_side-side requires this-call
++-- walk-threading-evaluating-evaluate_inst-low_side-side-requires by rules: in-Zext reg-in-Zext renamed_operand-named requires this-call
++-- walk-threading-evaluating-evaluate_inst-simplest-plain-requires by rules: in-Set renamed_test-renamed requires this-call
++-- walk-threading-evaluating-evaluate_line-evaluate_inst-requires: requires this-call
++-- walk-threading-evaluating-evaluate_line-returns: evaluate_inst this-call
++-- walk-threading-evaluating-held_value-returns-in-Some by rules: find-found in-Some requires this-call
++-- walk-threading-evaluating-may_rename-returns by rules: requires
++-- walk-threading-evaluating-past_zero-decide-requires by rules: renamed_test-renamed requires this-call
++-- walk-threading-try_edges-npreds-requires by rules: edge-to edges loop-k loop-k-test requires
++-- walk-threading-try_edges-restore-requires: ranges-returned-w-3 undo_to worth_copying-blocks
++-- walk-threading-try_edges-worth_copying-blocks-requires by rules: edge-to edges loop-k loop-k-test narrow_towards ranges-returned-w requires
++-- walk-walk-reset-requires by rules: begin forget_last name_blocks ranges requires
++-- walk-walk_block-end-requires by rules: enter loop-k propose requires rewrite_term-term target this-call write_all
++-- walk-walk_block-enter-requires: requires target this-call
++-- walk-walk_block-in_bounds-f-insts by rules: element-w-f-blocks enter if-k-len loop-k requires target this-call
++-- walk-walk_block-in_bounds-w-t-values-log_at_depth-2 by rules: depth element-w-analyses-dom-depth requires
++-- walk-walk_block-index-below-requires by rules: element-w-f-blocks end enter if-k-len loop-k requires target this-call
++-- walk-walk_block-overflow_add-first by rules: element-w-f-blocks enter if-k-len loop-k requires target this-call
++-- walk-walk_block-rewrite_term-term-requires by rules: enter loop-k propose
++-- walk-walk_block-undo_to-requires by rules: depth element-w-analyses-dom-depth element-w-t-values-log_at_depth if-depth-gt0 requires
++-- walk-words-above-shifted-kept-in-S64-requires by rules: def if-count-ge64 in-Bin requires
++-- walk-words-above-shifted-kept-requires by rules: def if-count-ge64 in-Bin requires
++-- walk-words-carries-below-returns by rules: def requires this-call
++-- walk-words-carries-follows-returns: adds_on requires this-call
++-- walk-words-carries-made_by-returns by rules: def requires this-call
++-- walk-words-common-of_flips-flipped-requires: low-mask plain-both plain-raised requires width_of-width
++-- walk-words-common-with_number-resolved-bits-requires by rules: def-own in-Bin requires this-call
++-- walk-words-counters-against-returns: this-call
++-- walk-words-counters-against_signed-returns-then-not-clamps: end-w if-not-clamps narrow-then-not-clamps not_negative-word requires
++-- walk-words-counts-raised-under_mask-once-requires by rules: bits def-lhs in-Bin read requires width_of
++-- walk-words-drained-bin-returns: this-call
++-- walk-words-exact-checked-has_no_carry-is_made-requires by rules: find-sum in-Some requires this-call
++-- walk-words-exact-checked-has_no_carry-is_no_less-2-requires by rules: find-sum in-Some reg-4 requires this-call
++-- walk-words-exact-checked-has_no_carry-is_no_less-requires by rules: find-sum in-Some reg-3 requires this-call
++-- walk-words-exact-checked-rule-returns: emit in-S64 in_ok-n narrow-n
++-- walk-words-exact-factors-overflowing-widens-2-requires by rules: def-first def-lhs extends-low in-Bin in-Bin-def in-Some requires this-call
++-- walk-words-exact-factors-overflowing-widens-then-widens-2-requires by rules: def-first def-lhs extends-low in-Bin in-Bin-def in-Some requires this-call
++-- walk-words-exact-of_overflow-returns: in-Int in-W64 this-call
++-- walk-words-exact-of_terms-is_result-requires: emit-low set-order set-sign
++-- walk-words-exact-short-gives-pair_up-2-requires by rules: def-op in-Bin requires
++-- walk-words-exact-short-gives-pair_up-requires by rules: def-op in-Bin requires
++-- walk-words-exact-short-raised-is_flag-requires: set-below set-minus
++-- walk-words-exact-short-raised-is_result-requires: emit-low set-below set-minus
++-- walk-words-exact-short-raised-raises-requires: emit-low plain-lhs plain-rhs set-below set-minus
++-- walk-words-exact-short-raised-set-below-requires: emit-low int plain-lhs plain-rhs sides_of-sides
++-- walk-words-extended-low_bits-unextended-x-requires by rules: def-op in-Bin requires
++-- walk-words-extended-low_bits-unextended-y-requires by rules: def-op in-Bin requires
++-- walk-words-extended-sext-emit-then-bits-bits-requires by rules: def in-Sext requires unextended-bare
++-- walk-words-flips-emit-un-k-requires by rules: in_reg-src known_of reg this-call
++-- walk-words-flips-flipped_at-flip_of-in-Zext-requires by rules: def in-Zext reg requires
++-- walk-words-flips-flipped_at-returns-in-Some: imm in-Some masked_flip plain ranges this-call
++-- walk-words-joined-before_powers-is_word-requires by rules: def-lhs in-FloatBin reg reg-2 requires
++-- walk-words-negated-of_sum-product-part-requires by rules: def in-Bin requires
++-- walk-words-pairs-stays_above-returns: in-Some same summed-s this-call
++-- walk-words-signed-difference-returns-in-Of: factors in-Of plain this-call
++-- walk-words-signed-of_halves-are_halves-requires: plain-high plain-low plain-sign
++-- walk-words-signed-sum-returns-in-Of: added_factors in-Of plain this-call
+diff --git a/rattle/compiler/proving/proof-terms/src/lib.rt b/rattle/compiler/proving/proof-terms/src/lib.rt
+index 60bec5ee21759dde4d874305e7ef589029011eb7..3a97bd539e0ff5e82f050fc90f41870a2b0ee2e3 100644
+--- a/rattle/compiler/proving/proof-terms/src/lib.rt
++++ b/rattle/compiler/proving/proof-terms/src/lib.rt
+@@ -43,7 +43,7 @@ use handles::Subject;
+ pub use inferred::{Contract, Contracts, Unread};
+ use items::Mentioned;
+ pub use places::{misplaced, values_of};
+-use std::collections::BTreeSet;
++use std::collections::{BTreeMap, BTreeSet};
+ use terms::expr::Exprs;
+ pub use terms::lines::LineMark;
+ use terms::refusals::Flaw;
+@@ -70,6 +70,8 @@ pub struct Written<'a> {
+     pub has_given: bool,
+     /// What is `pub` in `Invariants.antt`, or in a file below it. `f.x` is a field that `f` gives.
+     pub declared: &'a [String],
++    /// What a search used last time for each goal, by `f-GOAL`.
++    pub found: &'a BTreeMap<String, Found>,
+     /// The contracts that have been read off closures' bodies.
+     pub closures: &'a Contracts,
+     /// Those that should be among them, but aren't yet.
+@@ -176,11 +178,22 @@ pub struct Goal {
+     pub direct_return: bool,
+     /// An answer to use in place of a tactic's.
+     pub by_default: Option<Term>,
++    /// What [`Written::found`] has for the goal, without the entries that the record doesn't have.
++    pub found: Option<Found>,
+     /// How that record differs from the one before, as text.
+     pub known_text: String,
+     pub text: String,
+ }
+ 
++/// What the last proof of a goal rests on. It tells a tactic where to look first, and nothing trusts it.
++#[derive(Clone, PartialEq, Eq, Hash, Drop)]
++pub struct Found {
++    /// Whether that proof needed a ruleset too.
++    pub by_rules: bool,
++    /// The names of entries in the goal's record.
++    pub entries: Vec<String>,
++}
++
+ /// A goal that other functions have too, so that one answer serves them all.
+ #[derive(Drop)]
+ pub struct SharedGoal {
+@@ -236,6 +249,7 @@ impl Goal {
+             has_record,
+             direct_return,
+             by_default,
++            found,
+             known_text,
+             text,
+         } = self;
+@@ -249,6 +263,7 @@ impl Goal {
+             has_record: *has_record,
+             direct_return: *direct_return,
+             by_default,
++            found: found.clone(),
+             known_text: known_text.clone(),
+             text: text.clone(),
+         })
+diff --git a/rattle/compiler/proving/proof-terms/src/terms/text.rt b/rattle/compiler/proving/proof-terms/src/terms/text.rt
+index 2c40704bf6bb659020a7914b2f98fbc1d81041bb..f3571b62b3c011d78552c2f995bec4ec927ab5d9 100644
+--- a/rattle/compiler/proving/proof-terms/src/terms/text.rt
++++ b/rattle/compiler/proving/proof-terms/src/terms/text.rt
+@@ -10,6 +10,7 @@ pub(crate) mod known;
+ mod locks;
+ 
+ use crate::builder::Builder;
++use crate::certificate::known::Record;
+ use crate::handles::{Point, Statement};
+ use crate::items::Callable;
+ use crate::terms::expr::{Braces, Expr, Field, Node, Word};
+@@ -18,7 +19,8 @@ use crate::terms::text::Piece::{Atom, Fixed, Term, Words};
+ use crate::terms::text::futures::is_opaque_method;
+ use crate::terms::text::known::Printed;
+ use crate::walks::Pending;
+-use crate::{Goal, Unsupported};
++use crate::{Found, Goal, Unsupported};
++use std::sync::Arc;
+ 
+ const REORDERED_LOCK: &str = "  -- a join found no common order for this guard and another
+   -- assign the guards in the same order on each branch, and put a branch that takes both first
+@@ -166,6 +168,7 @@ impl<'a> Builder<'a> {
+                 None => None,
+             };
+             goals.push(Goal {
++                found: self.last_found(&x.text(name.name), &goal.known),
+                 name: x.text(name.name),
+                 claim: exported,
+                 has_record: claim != whole,
+@@ -178,6 +181,28 @@ impl<'a> Builder<'a> {
+         Ok(goals)
+     }
+ 
++    /// What the goal's last search used, as far as its record still has it.
++    fn last_found(&self, goal: &str, known: &Option<Arc<Record<'a>>>) -> Option<Found> {
++        let (Some(written), Some(record)) = (&self.written, known) else {
++            return None;
++        };
++        let last = written.found.get(&format!("{}-{goal}", self.name))?;
++        let mut entries = Vec::new();
++        for entry in record.entries_after(None) {
++            let name = self.exprs.text(entry.binder.name);
++            if last.entries.contains(&name) {
++                entries.push(name);
++            }
++        }
++        if entries.is_empty() {
++            return None;
++        }
++        Some(Found {
++            by_rules: last.by_rules,
++            entries,
++        })
++    }
++
+     fn passed_guard_text(&self, goal: &str) -> Result<String, Unsupported> {
+         let mut text = String::new();
+         if let Some(call) = self.call_given_guard(goal) {
+diff --git a/rattle/compiler/proving/prover/src/generated.rt b/rattle/compiler/proving/prover/src/generated.rt
+index 685e45a4c33847e92beeacf5a3802fc0a975e1b3..8e1d3ca861825d912fa0440a38d231fed0f78efc 100644
+--- a/rattle/compiler/proving/prover/src/generated.rt
++++ b/rattle/compiler/proving/prover/src/generated.rt
+@@ -18,6 +18,7 @@ ghost { from RattleLemmas.Quantifiers use All };
+ 
+ mod attempts;
+ mod confined;
++pub mod found;
+ mod heaviest;
+ mod libraries;
+ mod lines;
+@@ -35,6 +36,7 @@ use crate::Crate;
+ use crate::closures::inferring::BodyLevels;
+ use crate::error::{Error, from_borrowck};
+ use crate::generated::answers::Answers;
++use crate::generated::found::LastUsed;
+ use crate::headers::Headers;
+ use crate::hiding::Hiding;
+ use crate::select::Selected;
+@@ -214,6 +216,7 @@ pub fn generate<'a>(
+     headers: &Headers,
+     declared: &'a [String],
+     mentioned: &'a [String],
++    found: &'a LastUsed,
+     open: &'a Open<'a>,
+     closures: &'a Contracts,
+     invariants: &[File],
+@@ -241,6 +244,7 @@ pub fn generate<'a>(
+         wanted,
+         declared,
+         mentioned,
++        found,
+         open,
+     };
+     let items = with_levels(solved, leveled);
+@@ -823,6 +827,7 @@ fn written<'a>(
+     location: Option<&Location>,
+     has_given: bool,
+     declared: &'a [String],
++    found: &'a LastUsed,
+     closures: &'a Contracts,
+     unread: Option<Unread<'a>>,
+ ) -> Option<Written<'a>> {
+@@ -839,6 +844,7 @@ fn written<'a>(
+         claims: solved.item.clauses(),
+         has_given,
+         declared,
++        found,
+         closures,
+         unread,
+         mir: open.mir(id),
+diff --git a/rattle/compiler/proving/prover/src/generated/answers.rt b/rattle/compiler/proving/prover/src/generated/answers.rt
+index c113162a4a07f00117592429c9859401d574767f..0a244e267377bd7478c2dd0d48e109edfbfa29a4 100644
+--- a/rattle/compiler/proving/prover/src/generated/answers.rt
++++ b/rattle/compiler/proving/prover/src/generated/answers.rt
+@@ -11,7 +11,7 @@ ghost { from Rattle.antt.specs.Panics use AnttMayPanic };
+ use crate::generated::marks::WrittenMarks;
+ use crate::generated::refused::Refused;
+ use crate::generated::skeletons::Skeleton;
+-use crate::generated::tactics::default_tactic;
++use crate::generated::tactics::{default_tactic, tactic_with_hint};
+ use crate::hiding::Hiding;
+ use crate::{Crate, Error};
+ use antt::{Fields, File, Location, Module, Signature, Term};
+@@ -135,6 +135,7 @@ impl Answers {
+                 has_record,
+                 direct_return,
+                 by_default,
++                found,
+                 known_text,
+                 text,
+             } = it;
+@@ -169,7 +170,13 @@ impl Answers {
+ 
+                 let mut call = match take_shared(&mut proof.shared_goals, &goal) {
+                     Some(shared) => self.answer_once(plan, location, shared),
+-                    None => default_tactic(plan, name, self.rules_first_on_returns && direct_return),
++                    None => {
++                        let rules_first = self.rules_first_on_returns && direct_return;
++                        match &found {
++                            Some(hint) => tactic_with_hint(plan, name, rules_first, hint),
++                            None => default_tactic(plan, name, rules_first),
++                        }
++                    }
+                 };
+                 self.calls.set_signature(plan.signature_of(id));
+                 if has_record {
+diff --git a/rattle/compiler/proving/prover/src/generated/attempts.rt b/rattle/compiler/proving/prover/src/generated/attempts.rt
+index b19707023777c1556432c82b98fcaad62ce27a79..4bfa7202c3788f127193c347dc3cc25fba2c851a 100644
+--- a/rattle/compiler/proving/prover/src/generated/attempts.rt
++++ b/rattle/compiler/proving/prover/src/generated/attempts.rt
+@@ -11,6 +11,7 @@ use super::{Gate, Open, SolvedItem, Wanted, goals_of, statement_at, written};
+ use crate::Crate;
+ use crate::closures::inferring::BodyLevels;
+ use crate::generated::by_hand::Attempt;
++use crate::generated::found::LastUsed;
+ use crate::generated::order::missing_uses;
+ use antt::Location;
+ use base::ItemId;
+@@ -31,6 +32,7 @@ pub struct Generator<'a, 's> {
+     /// What `Invariants.antt` exports, and what is `pub` in or below it.
+     pub declared: &'a [String],
+     pub mentioned: &'a [String],
++    pub found: &'a LastUsed,
+     pub open: &'a Open<'a>,
+ }
+ 
+@@ -256,6 +258,7 @@ impl<'a> Generator<'a, '_> {
+                         goal.location.as_ref(),
+                         goal.is_among(self.mentioned),
+                         self.mentioned,
++                        self.found,
+                         closures.contracts,
+                         closures.unread,
+                     ),
+diff --git a/rattle/compiler/proving/prover/src/generated/found.rt b/rattle/compiler/proving/prover/src/generated/found.rt
+new file mode 100644
+index 0000000000000000000000000000000000000000..254af5cdd26639474655702b3c0427c6f717ee12
+--- /dev/null
++++ b/rattle/compiler/proving/prover/src/generated/found.rt
+@@ -0,0 +1,52 @@
++// By the Rattled project.
++// SPDX-License-Identifier: Apache-2.0
++
++//! Reads `proofs/Hints.antt`, which says for some goals what their last proof rests on.
++//!
++//! It has only comments. `-- f-returns: requires loop-i` has a goal and then names of entries in the goal's record.
++//! `-- f-returns by rules: requires` says that the proof needed the default ruleset too. A tactic looks at those entries
++//! before all others. So a line can save time or waste it, and never decides what is asked or whether an answer is
++//! accepted: antt checks each answer as it checks any other. antt doesn't get this file.
++//! If it has anything but comments, it is a module of `proofs/` as any other.
++
++use antt::File;
++use proof_terms::Found;
++use std::collections::BTreeMap;
++
++const FOUND: &str = "Hints.antt";
++
++/// By the goal's name.
++pub type LastUsed = BTreeMap<String, Found>;
++
++/// If two lines name one goal, the last counts.
++#[never_panics]
++pub fn found_in(file: &File) -> Option<LastUsed> {
++    if file.path() != FOUND {
++        return None;
++    }
++    let mut found = BTreeMap::new();
++    for line in file.text().split('\n') {
++        let Some(words) = line.strip_prefix("--") else {
++            if line.is_empty() {
++                continue;
++            }
++            return None;
++        };
++        let Some((subject, names)) = words.trim().split_once(": ") else {
++            continue;
++        };
++        let (goal, by_rules) = match subject.strip_suffix(" by rules") {
++            Some(goal) => (goal, true),
++            None => (subject, false),
++        };
++        if goal.contains(' ') {
++            continue;
++        }
++        let mut entries = Vec::new();
++        for name in names.split(' ') {
++            entries.push(String::from(name));
++        }
++        found.insert(String::from(goal), Found { by_rules, entries });
++    }
++    Some(found)
++}
+diff --git a/rattle/compiler/proving/prover/src/generated/inferred.rt b/rattle/compiler/proving/prover/src/generated/inferred.rt
+index 551d54533adae3f67e48c2cc7ede1147b008ec7f..4318d42da4da0aca856fdc60efef958e9ca63c7f 100644
+--- a/rattle/compiler/proving/prover/src/generated/inferred.rt
++++ b/rattle/compiler/proving/prover/src/generated/inferred.rt
+@@ -11,6 +11,7 @@ use super::{AllWanted, Gate, Open, SolvedItem, generators_part, round_size, writ
+ use crate::closures::inferring::BodyLevels;
+ use crate::generated::attempts::{Attempted, Closures, Gates, Generator};
+ use crate::generated::by_hand::Attempt;
++use crate::generated::found::LastUsed;
+ use crate::generated::records::Records;
+ use crate::headers::Headers;
+ use crate::select::Selected;
+@@ -64,6 +65,7 @@ struct Reader<'a, 's> {
+     headers: &'a Headers,
+     declared: &'a [String],
+     mentioned: &'a [String],
++    found: &'a LastUsed,
+     wanted: &'a AllWanted<'a>,
+     open: &'a Open<'a>,
+ }
+@@ -102,6 +104,7 @@ pub fn read_all<'a>(
+     headers: &'a Headers,
+     declared: &'a [String],
+     mentioned: &'a [String],
++    found: &'a LastUsed,
+     open: &'a Open<'a>,
+     records: &Records,
+     closures: &mut Module,
+@@ -116,6 +119,7 @@ pub fn read_all<'a>(
+         headers: &*headers,
+         declared: &*declared,
+         mentioned: &*mentioned,
++        found: &*found,
+         wanted: &*wanted,
+         open: &*open,
+     };
+@@ -254,6 +258,7 @@ impl<'a> Reader<'a, '_> {
+             wanted: self.wanted,
+             declared: self.declared,
+             mentioned: self.mentioned,
++            found: self.found,
+             open: self.open,
+         };
+         let closures = Closures {
+@@ -354,7 +359,8 @@ fn read<'a, 't: 'a>(
+         own: &levels.own.items,
+         levels: levels.of(id),
+         written: written(
+-            owner.solved, reader.open, source, id, location, has_given, mentioned, contracts, unread,
++            owner.solved, reader.open, source, id, location, has_given, mentioned, reader.found,
++            contracts, unread,
+         ),
+         declared: reader.declared,
+     };
+diff --git a/rattle/compiler/proving/prover/src/generated/records.rt b/rattle/compiler/proving/prover/src/generated/records.rt
+index 7a4e9162852a5dfa3f4a56d1e00b5a09864aacb6..963877a749525812f41f2fb9344fb2ee1c07f131 100644
+--- a/rattle/compiler/proving/prover/src/generated/records.rt
++++ b/rattle/compiler/proving/prover/src/generated/records.rt
+@@ -16,6 +16,7 @@ ghost { from Rattle.antt.specs.Panics use AnttMayPanic };
+ pub(super) mod keys;
+ 
+ use super::attempts::{Attempted, Outcome};
++use super::found::LastUsed;
+ use super::{AllWanted, SolvedItem, generators_part, invariants_part};
+ use crate::{Crate, Error};
+ use antt::{Definition, File, Kept, Location, Subterms, Term};
+@@ -1023,7 +1024,7 @@ impl Records {
+         self.rewriting = rewriting;
+     }
+ 
+-    /// Finds the keys. `declared` and `mentioned` are as in [`Common::new`].
++    /// Finds the keys. The last three are as in [`Common::new`].
+     #[never_panics]
+     pub(crate) fn find_keys(
+         &mut self,
+@@ -1034,6 +1035,7 @@ impl Records {
+         solved: &[SolvedItem<'_>],
+         declared: &[String],
+         mentioned: &[String],
++        found: &LastUsed,
+         pool: &Pool,
+     ) {
+         if self.are_kept {
+@@ -1041,7 +1043,7 @@ impl Records {
+             for it in solved.iter().enumerate() {
+                 numbered.push(it);
+             }
+-            let common = Common::new(source, plan, whole, &statics, declared, mentioned);
++            let common = Common::new(source, plan, whole, &statics, declared, mentioned, found);
+             let missed = &self.missed;
+             self.keys = pool.map(&numbered, |(position, it)| {
+                 let name = name_of(wanted, it)?;
+diff --git a/rattle/compiler/proving/prover/src/generated/records/keys.rt b/rattle/compiler/proving/prover/src/generated/records/keys.rt
+index 2eee686d7a585b232196d9399e765e49460a8374..a3b2fabf2541f7e523f36218cf8e24039e9bb0a1 100644
+--- a/rattle/compiler/proving/prover/src/generated/records/keys.rt
++++ b/rattle/compiler/proving/prover/src/generated/records/keys.rt
+@@ -8,6 +8,7 @@
+ //! proof refused that would be right if it were made anew, or leave an old meaning in what a theorem shows.
+ 
+ use crate::Crate;
++use crate::generated::found::LastUsed;
+ use crate::generated::{AllWanted, SolvedItem, goals_of};
+ use base::ItemId;
+ use body::Positions;
+@@ -125,7 +126,8 @@ impl<'a> Statics<'a> {
+ }
+ 
+ impl Common {
+-    /// `declared` and `mentioned` are what `Invariants.antt` exports, and what is `pub` in or below it.
++    /// `declared` and `mentioned` are what `Invariants.antt` exports, and what is `pub` in or below it. `found`
++    /// decides where an answer's search looks first.
+     #[never_panics]
+     pub fn new(
+         source: &Crate<'_>,
+@@ -134,6 +136,7 @@ impl Common {
+         statics: &Statics<'_>,
+         declared: &[String],
+         mentioned: &[String],
++        found: &LastUsed,
+     ) -> Self {
+         let mut hasher = DefaultHasher::new();
+         plan.add_common_to(&statics.all, &mut hasher);
+@@ -149,6 +152,7 @@ impl Common {
+         hasher.write_usize(count);
+         declared.hash(&mut hasher);
+         mentioned.hash(&mut hasher);
++        found.hash(&mut hasher);
+         Common(hasher.finish())
+     }
+ }
+diff --git a/rattle/compiler/proving/prover/src/generated/tactics.rt b/rattle/compiler/proving/prover/src/generated/tactics.rt
+index 57f004106d2be1bba5dfc30b7223bec608755207..07ac0b786c33e4ed48c78f3e9bd57c3d2e58baba 100644
+--- a/rattle/compiler/proving/prover/src/generated/tactics.rt
++++ b/rattle/compiler/proving/prover/src/generated/tactics.rt
+@@ -8,6 +8,7 @@
+ use antt::{Fields, Term};
+ use base::Name;
+ use goals::{Library, Plan, linking};
++use proof_terms::Found;
+ use types::LangItem;
+ 
+ /// On request try the ruleset first on a direct return. Its lemmas can discharge a postcondition
+@@ -25,6 +26,21 @@ pub fn default_tactic(plan: &Plan<'_>, function: &str, rules_first: bool) -> Ter
+     }
+ }
+ 
++/// The same, after a search with no hypotheses but the entries that the goal's last proof rests on.
++#[never_panics]
++pub fn tactic_with_hint(plan: &Plan<'_>, function: &str, rules_first: bool, hint: &Found) -> Term {
++    let mut facts = Vec::new();
++    if hint.by_rules {
++        facts.push(nearest_ruleset(plan, function));
++    }
++    for name in &hint.entries {
++        facts.push(Term::project(Term::Variable(Name::new("known")), name));
++    }
++    let tactic = if hint.by_rules { "grind only" } else { "grind_qf only" };
++    let otherwise = default_tactic(plan, function, rules_first);
++    call("first_of", vec![call(tactic, facts), otherwise])
++}
++
+ /// A crate that doesn't depend on `core` can't import its lemmas.
+ #[never_panics]
+ fn has_core(plan: &Plan<'_>) -> bool {
+diff --git a/rattle/compiler/proving/prover/src/theorem.rt b/rattle/compiler/proving/prover/src/theorem.rt
+index ce984efff201ccf510a1c048b1d17e0fe214bbdf..c19558676935e02ab9ebca6a8f8d17a96d0023a3 100644
+--- a/rattle/compiler/proving/prover/src/theorem.rt
++++ b/rattle/compiler/proving/prover/src/theorem.rt
+@@ -287,7 +287,7 @@ impl Prover {
+         } = stated;
+ 
+         let mut src = Module::new();
+-        let mentioned = authored.mentioned();
++        let (mentioned, found) = (authored.mentioned(), authored.found.clone());
+         let items = headers::closed_items(&headers.definitions, &headers.earlier)?;
+         let plan = plan_crate(
+             &headers, items, type_depth, source, whole, bodies, &inferred, contracts, &mentioned,
+@@ -337,7 +337,8 @@ impl Prover {
+         let (exported, by_hand) = (authored.declared(), authored.public_functions());
+         let wanted = not_by_hand(&plan, attempted, &by_hand, &headers);
+         records.find_keys(
+-            source, &plan, whole, &wanted, solved, &exported, &mentioned, pool,
++            source, &plan, whole, &wanted, solved, &exported, &mentioned, &found,
++            pool,
+         );
+         // Such a proof takes longer to make, and pays off only if a later check finds it again. A trial's answer is
+         // for its author to read, and nobody keeps its proofs.
+@@ -356,6 +357,7 @@ impl Prover {
+             &headers,
+             &exported,
+             &mentioned,
++            &found,
+             &open,
+             &*records,
+             &mut closures,
+@@ -417,6 +419,7 @@ impl Prover {
+             &headers,
+             &exported,
+             &mentioned,
++            &found,
+             &open,
+             &of_closures,
+             &authored.invariants,
+diff --git a/rattle/compiler/proving/prover/src/theorem/authored.rt b/rattle/compiler/proving/prover/src/theorem/authored.rt
+index 0d643873c98a28cdc4a92cae40bf65e983f2cbb2..0a4fddebf51cff8f83b0f6cd3b48193a51623eed 100644
+--- a/rattle/compiler/proving/prover/src/theorem/authored.rt
++++ b/rattle/compiler/proving/prover/src/theorem/authored.rt
+@@ -12,6 +12,7 @@ use super::words::Words;
+ use crate::Error;
+ use crate::contracts::owed::{check_proof_paths, path_in_impls};
+ use crate::generated::answers::Answers;
++use crate::generated::found::{LastUsed, found_in};
+ use crate::headers::Headers;
+ use crate::prover::FOR_TESTS;
+ use crate::select::{Selection, words_to_state};
+@@ -26,6 +27,8 @@ pub(super) struct Authored {
+     imported: Imported,
+     /// All the others, imported or not.
+     proofs: Vec<File>,
++    /// What searches used last time. See `generated/found.rt`.
++    pub(super) found: LastUsed,
+ }
+ 
+ impl Authored {
+@@ -34,9 +37,12 @@ impl Authored {
+     {
+         check_proof_paths(&files)?;
+         let (mut invariants, mut proofs) = (Vec::new(), Vec::new());
++        let mut found = LastUsed::new();
+         for file in files {
+             let path = String::from(file.path());
+-            if path.as_str() == "Invariants.antt" {
++            if let Some(it) = found_in(&file) {
++                found = it;
++            } else if path.as_str() == "Invariants.antt" {
+                 invariants.push(file.at("Lib.antt"));
+             } else if let Some(below) = path.strip_prefix("Invariants/") {
+                 invariants.push(file.at(below));
+@@ -50,6 +56,7 @@ impl Authored {
+             invariants,
+             imported,
+             proofs,
++            found,
+         })
+     }
+ 
+@@ -148,6 +155,7 @@ impl Authored {
+             invariants,
+             imported,
+             mut proofs,
++            found: _,
+         } = self;
+         imported.move_to(project, krate, &mut proofs);
+ 

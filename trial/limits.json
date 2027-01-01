@@ -1,0 +1,20 @@
+{
+  "written": "before the run",
+  "kind": "a pilot. It decides what is built, and claims no gain",
+  "question": "How much less work is the theorem of simplify if 918 dear goals first try a search with nothing but the entries that their last proof rests on?",
+  "arms": {
+    "A": "the base, mend-main-3 d68faee1ab",
+    "C": "the base with hints.patch. Before the two searches of today comes one that sees only the entries that proofs/Hints.antt names for the goal. 529 of its lines say that the ruleset is needed too",
+    "R": "C with those 529 lines alone. One run, for its steps"
+  },
+  "expected": "From 45 goals on a Mac, in steps and against today's order of the two searches, scaled to these 918 goals: 92 million steps less, 74 of them through the 529 lines. By the rule of trial 445, 0.5 worker seconds per million steps, that is 46 worker seconds, and 12 s of the command at 3.7 busy processors.",
+  "measure": "Worker seconds of the family `answers` in a run, divided by those of all families but `answers` and `proofs` in the same run, times the mean of the latter over A1, C1, C2 and A2. In trial 445 two equal runs differed by 13.2 and by 5.6 in it, so the means of two runs each by about 7.",
+  "what_follows": [
+    "It succeeds if both C runs are below both A runs in that measure, their means are at least 30 worker seconds apart, `answers` takes at least 65 million steps less in C, and every goal is proved.",
+    "If not, the file isn't built in this form, whatever the command's own time says.",
+    "The command's own time stands beside it and decides nothing: equal runs of simplify differ by 8 to 14 s.",
+    "No statement, axiom or limit may differ between A and C, and no other family may take more steps.",
+    "If R1 has at least four fifths of the steps that C saves, only the lines with the ruleset are kept.",
+    "The words about a false goal are compared, and not judged here. What an author reads has to stay as it is before anything is merged."
+  ]
+}
