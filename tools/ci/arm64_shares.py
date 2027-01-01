@@ -52,7 +52,8 @@ TARGETS, LOADS = ("aarch64-linux", "aarch64-macos"), ("plain", "ordered")
 OTHER = dict(zip(LOADS, reversed(LOADS)))
 JOBS = {f"{target}-{loads}": f"{target}-{OTHER[loads]}" for target in TARGETS for loads in LOADS}  # each with its other one
 KINDS = ("typing", "theorem")  # each job makes all contracts, since everything else waits for them
-# The four jobs begin together, and a half takes about as long to make as this. Then tests.yml ends `take`, whatever it is doing.
+# The four jobs begin together, and a half takes about as long to make as this. tests.yml ends `take` by then, whatever it is
+# doing: it gets a signal a minute before.
 MOST_WAIT = 15 * 60
 HANDING = "Hand it to the job with the other loads"  # the step of tests.yml after which a job has nothing more to give
 
