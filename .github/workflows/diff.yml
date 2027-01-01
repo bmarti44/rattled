@@ -1,52 +1,314 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# Disposable. Makes the early bundle as the compiler job does, then proves the same crate four times from a clean Bazel, one
+# after the other on this one machine: as parts 4 and 2 from scratch, and as parts 1 and 3 with the bundle.
 name: Diff
-
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
 
 permissions:
   contents: read
+  actions: read
 
 defaults:
   run:
-    shell: bash
+    shell: bash # with pipefail
 
 jobs:
-  diff:
+  layers:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
-      - name: Get the commit
+      - name: Get the commit and the history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
 
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: ./dev setup
+
+      - name: Run each test file of the tools that the branch touches, and then all tests
+        run: |
+          python3 --version
+          cd tools/dev
+          for name in $(git diff --name-only 51d203163d8ddfee8e1acf7bab4550d4b9fff04a HEAD -- . | sed -n 's|.*/\(test_.*\)\.py|\1|p'); do
+            python3 -B -m unittest "$name" 2>&1 | tee "$RUNNER_TEMP/said" | tail -n 3
+            grep -Eq '^Ran [1-9][0-9]* test' "$RUNNER_TEMP/said"
+          done
+          ./run_tests.py > "$RUNNER_TEMP/said" 2>&1 || { tail -n 200 "$RUNNER_TEMP/said"; exit 1; }
+          tail -n 1 "$RUNNER_TEMP/said"
+
+      # One uneven reading, so that a retry has something to keep. Only the values are made up.
+      - name: Save a division
+        run: |
+          cd tools/ci
+          python3 -B -c "import pace; pace.store($GITHUB_RUN_ID, '100 119 81 100 127+1200 92 92 92 127 100 127 92 127 125 127+1800 81 0+900')"
+          mv speeds.json ../..
+
+      - name: Publish it
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          persist-credentials: false
-          ref: main
-          path: main
+          name: test-division
+          path: speeds.json
+          retention-days: 1
+          if-no-files-found: error
 
-      - name: Get their compilers
+      - name: Read it from GitHub, as a part and as a retry do
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
+          timeout 31m python3 tools/ci/pace.py 17 use
+          first=$(tail -n 1 "$GITHUB_ENV")
+          GITHUB_RUN_ATTEMPT=2 timeout 15s python3 tools/ci/pace.py 17 publish
+          test "$first" = "$(tail -n 1 "$GITHUB_ENV")"
+          test "$first" = "PART_TIMES=100 119 81 100 127+1200 92 92 92 127 100 127 92 127 125 127+1800 81 0+900"
+          # And what the real list of jobs gives in the job that saves it. This run has no 17 parts, so that is the first division.
+          mkdir "$RUNNER_TEMP/real"
+          script=$PWD/tools/ci/pace.py
+          (cd "$RUNNER_TEMP/real" && GITHUB_ENV="env" python3 "$script" 17 publish && cat speeds.json)
 
-      - name: Compare
+      - name: Get one compiler
+        id: build
         env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tools/ci/get-compiler . trial
+          chmod +x rattle/build/rattle
+          echo "sha256=$(sha256sum < rattle/build/rattle | cut -d ' ' -f 1)" | tee -a "$GITHUB_OUTPUT"
 
-      - name: Keep the difference
+      # From here to the upload of the costs, the steps are those of tests.yml.
+      - name: Start the base logic and the contracts through std
+        id: start
+        run: |
+          cd "$GITHUB_WORKSPACE"
+          date +%s > "$RUNNER_TEMP/began"
+          export GITHUB_OUTPUT="$RUNNER_TEMP/layers.outputs"
+          unset GITHUB_STEP_SUMMARY
+          nohup bash -c '
+            status=0
+            tools/ci/measure.py layers timeout -k 30s 12m python3 tools/ci/layers.py make || status=$?
+            echo "$status" > "$RUNNER_TEMP/layers.status"
+          ' </dev/null >"$RUNNER_TEMP/layers.log" 2>&1 &
+
+      - name: Require the base logic and contracts to have finished
+        id: layers
+        if: ${{ steps.start.outcome == 'success' }}
+        run: |
+          until [[ -s "$RUNNER_TEMP/layers.status" || $SECONDS -ge 780 ]]; do sleep 1; done
+          cat "$RUNNER_TEMP/layers.log"
+          test "$(< "$RUNNER_TEMP/layers.status")" = 0
+          cat "$RUNNER_TEMP/layers.outputs" >> "$GITHUB_OUTPUT"
+
+      - name: Hand the early steps to the test parts
+        id: published
+        if: ${{ steps.layers.outputs.name }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: difference
-          path: difference
+          name: ${{ steps.layers.outputs.name }}
+          path: rattle/build/early-steps
+          compression-level: 0
+          retention-days: 2
+          if-no-files-found: error
+
+      - name: Keep what the early steps cost
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: costs-compiler
+          path: |
+            layers.json
+            profile-layers.gz
+            costs-layers.json.gz
+          overwrite: true
+          if-no-files-found: error
+
+      - name: Say what the bundle took, and pack this build's AnTT for the four
+        id: antt
+        run: |
+          echo "TRIAL the bundle and its upload took $(( $(date +%s) - $(< "$RUNNER_TEMP/began") )) s"
+          echo "TRIAL $(du -sh rattle/build/early-steps)"
+          echo "TRIAL $(python3 -c "import json; print({k: v for k, v in json.load(open('layers.json')).items() if isinstance(v, (str, int, float))})")"
+          tools/ci/kept_antt.py make > "$RUNNER_TEMP/antt.log" || { cat "$RUNNER_TEMP/antt.log"; exit 1; }
+          mv rattle/build/{kept-antt,early-steps} "$RUNNER_TEMP/"
+          tools/ci/make-room 16
+          while pgrep -f '^sudo rm -rf /usr/local/lib/android' > /dev/null; do sleep 2; done # so that it slows none of the four
+
+      - name: Prove the compiler's base as four parts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ steps.published.outputs.artifact-id }}
+          SHA256: ${{ steps.build.outputs.sha256 }}
+          FILES: ${{ steps.antt.outputs.files }}
+        run: |
+          token=$GH_TOKEN
+          unset GH_TOKEN
+          mkdir found
+          # An archive of this run that isn't the bundle. So part 2 can't take it.
+          other=$(GH_TOKEN=$token gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=test-division" --jq '.artifacts[0].id')
+          cat > "$RUNNER_TEMP/part.py" <<'PY'
+          import sys
+          sys.path.insert(0, "tools/ci")
+          import receipts, shares, tests
+          did, part = sys.argv[1], int(sys.argv[2])
+          if did == "prove":  # as shares.py prove, with one crate for the share
+              shares.build(part, ["//compiler/base:base"], tests.shared(), shares.unfiled(part, 17))
+          else:
+              steps, errors = shares.looked_at(part)
+              receipts.report(f"found/steps-{part}.json", part, "success", steps, errors, shared=True)
+              assert not errors, errors
+              took = {it.step for it in steps if it.what == "taken"}
+              made = {it.step for it in steps if it.what == "made" and it.early}
+              print(f"TRIAL part {part} took {len(took)} steps and made {len(made)}, {len(made & shares.LAYERS)} of them in the bundle")
+              assert took == (shares.LAYERS if part in (1, 3) else set())
+              assert (part in (1, 3)) != (shares.LAYERS <= made)
+          PY
+          for part in 4 1 3 2; do
+            (cd rattle && bazelisk clean --expunge)
+            rm -rf rattle/build/{begun-steps,run-steps}
+            echo "$SHA256  rattle/build/rattle" | sha256sum --check --quiet
+            cp -R "$RUNNER_TEMP/kept-antt" rattle/build/
+            tools/ci/kept_antt.py take | tail -n 1
+            source=$SOURCE
+            [ "$part" != 2 ] || source=$other
+            began=$(date +%s%3N)
+            GH_TOKEN=$token timeout -k 10s 90s python3 tools/ci/layers.py take "$part" "$source"
+            took=$(date +%s%3N)
+            tools/ci/measure.py "prove-$part" python3 -B "$RUNNER_TEMP/part.py" prove "$part"
+            ended=$(date +%s%3N)
+            echo "TRIAL part $part fetched in $(( took - began )) ms and proved in $(( ended - took )) ms"
+            echo "TRIAL part $part $(python3 -c "import json; print({k: v for k, v in json.load(open('prove-$part.json')).items() if isinstance(v, (str, int, float))})")"
+            python3 -B "$RUNNER_TEMP/part.py" report "$part"
+          done
+
+      - name: Judge the four reports, and then damaged evidence
+        env:
+          LIST: ${{ steps.layers.outputs.fresh }}
+        run: |
+          python3 -B - <<'PY'
+          import json, os, shutil, sys, tempfile, zipfile
+          from pathlib import Path
+          sys.path.insert(0, "tools/ci")
+          import receipts, shares
+          fresh, here = json.loads(os.environ["LIST"]), Path.cwd()
+          assert fresh.keys() == shares.LAYERS, fresh.keys()
+          (here / "found/results-1-of-4.json").write_text("{}")
+          DIGEST, EARLY = (receipts.Step._fields.index(name) for name in ("archive", "early"))
+          STEP, WHAT = (receipts.Step._fields.index(name) for name in ("step", "what"))
+
+          def case(name, wanted, listed=fresh, made="yes", change=None):
+              with tempfile.TemporaryDirectory() as folder:
+                  shutil.copytree(here / "found", Path(folder, "found"))
+                  os.chdir(folder)
+                  os.environ.update(MADE_LAYERS=made, FRESH_LAYERS=listed if isinstance(listed, str) else json.dumps(listed) if listed else "")
+                  if change:
+                      change(Path("found"))
+                  try:
+                      shares.compare("found")
+                      said = "green"
+                  except ValueError as why:
+                      said = str(why)
+                  notice = Path(f"{receipts.STOP}.txt").exists()
+                  os.chdir(here)
+              print(f"TRIAL {name}: {said[:230]}{', with a notice' if notice else ''}", flush=True)
+              assert wanted in said, said
+
+          def row(part, step, field, value):
+              def change(folder):
+                  file = folder / f"steps-{part}.json"
+                  data = json.loads(file.read_text())
+                  [it] = [it for it in data["steps"] if it[STEP] == step and it[WHAT] in ("made", "taken")]
+                  assert it[field] != value
+                  it[field] = value
+                  file.write_text(json.dumps(data))
+              return change
+
+          std = "library/std/std.contracts"
+          less = {step: it for step, it in fresh.items() if step != std}
+          other = fresh | {std: [fresh[std][0], "0" * 64, fresh[std][2]]}
+          case("complete evidence", "green")
+          case("a run whose compiler job made none", "green", listed=None, made="")
+          case("the whole list lost", "list of early steps", listed=None)
+          case("one of the list lost", "complete set", listed=less)
+          first = json.dumps({std: [fresh[std][0], "0" * 64, fresh[std][2]]})[:-1]
+          case("one step twice in the list", "list of early steps", listed=f"{first}, {json.dumps(fresh)[1:]}")
+          case("the second maker lost", "two parts must also make", change=lambda folder: (folder / "steps-2.json").unlink())
+          case("one step made only after the tests began", "two parts must also make", change=row(4, std, EARLY, False))
+          case("other bytes from the compiler job", "with the same key", listed=other)
+          case("other bytes from a maker", "with the same key", change=row(2, std, DIGEST, "0" * 64))
+          case("other bytes at a part that took it", "with the same key", change=row(3, std, DIGEST, "0" * 64))
+
+          # One changed byte in the archive itself. The part leaves that step out and makes it.
+          with tempfile.TemporaryDirectory(dir="rattle/build") as folder:
+              source, path = Path(os.environ["RUNNER_TEMP"], "early-steps"), Path(folder, "early.zip")
+              with zipfile.ZipFile(path, "w") as archive:
+                  for file in sorted(it for it in source.rglob("*") if it.is_file()):
+                      data = bytearray(file.read_bytes())
+                      if file.parent == source / std:
+                          data[len(data) // 2] ^= 1
+                      archive.writestr(str(file.relative_to(source)), bytes(data))
+              placed = shares.unpack(path, shares.LAYERS, set(), Path(folder, "steps"))
+              assert placed == len(fresh) - 1 and not list(Path(folder, "steps", std).glob("*.tar"))
+              print("TRIAL one changed byte in the archive leaves", placed, "of", len(fresh), "steps to take")
+          PY
+
+      - name: Divide all targets with late machines, and count them
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          python3 -B - <<'PY'
+          import contextlib, io, json, os, sys, tempfile, time
+          from collections import Counter
+          from itertools import chain
+          from pathlib import Path
+          sys.path.insert(0, "tools/ci")
+          import balance, shares, tests
+
+          began = time.monotonic()
+          rules = tests.all_targets([])
+          needed = tests.users(rules.keys())
+          print("TRIAL", len(rules), "targets, asked for in", round(time.monotonic() - began), "s", flush=True)
+          began = time.monotonic()
+          through = list(tests.through())
+          print("TRIAL", len(through), "rules to follow, asked for in", round(time.monotonic() - began), "s", flush=True)
+          tests.through = lambda: iter(through)
+          late = os.environ.pop("PART_TIMES")
+          original = tests.groups(rules, needed, 17, True)
+          proof = {label for label, rule in rules.items() if balance.proves(label, rule, shares.costs().keys())}
+          for read in (late, "100 119 81 100 127+1 92 92 92 127 100 127 92 127 125 127 81 81", "81 " * 11 + "127+3600 " + "81 " * 5):
+              os.environ.pop("RESTORED_DIVISION", None)
+              os.environ["PART_TIMES"] = read.strip()
+              before = Path.cwd()
+              with tempfile.TemporaryDirectory() as temp:
+                  os.chdir(temp)
+                  tests.planned(17, tests.SHARING)
+                  independent = json.loads(Path("targets-of-17.json").read_text())
+                  result = tests.groups(rules, needed, 17, True)
+                  assert independent == {"targets": sorted(rules), "parts": result} and result != original
+                  assert Counter(chain(*result)) == Counter(rules.keys()) + Counter({tests.VARIANTS: 3}) and all(result)
+                  for part, (labels, first) in enumerate(zip(result, original), 1):
+                      assert labels == first or part not in tests.VARIANTS_PARTS
+                      assert proof.intersection(labels) or not proof.intersection(first), f"part {part} would prove nothing"
+                  place = {label: part for part, labels in enumerate(result, 1) for label in labels}
+                  for family in balance.families(rules, through):
+                      assert len({place[label] for label in family if label != tests.VARIANTS}) <= 1, family
+                  assert place["//tests/ffi/large_values:large_values_test"] == place["//tests/ffi/large_values:large_values.baseline_test"] > 3
+                  # A retry, even one that no longer shares, has the same targets.
+                  os.environ["RESTORED_DIVISION"] = read.strip()
+                  os.environ["PART_TIMES"] = " ".join(["81"] * 17)
+                  assert tests.groups(dict(reversed(rules.items())), needed, 17, False) == result
+                  Path("found").mkdir()
+                  for part, labels in enumerate(result, 1):
+                      rows = {label: {"status": "PASSED"} for label in labels}
+                      if tests.VARIANTS in rows:
+                          rows[tests.VARIANTS]["variants"] = tests.variants_of(part)
+                      file = Path(f"found/results-{part}-of-17.json")
+                      file.write_text(json.dumps(rows))
+                  said = io.StringIO()
+                  with contextlib.redirect_stdout(said):
+                      good = tests.counted("found", "targets-of-17.json")
+                      rows.pop(next(iter(rows)))
+                      file.write_text(json.dumps(rows))
+                      bad = tests.counted("found", "targets-of-17.json")
+                  assert good == 0 and bad, said.getvalue()
+                  os.chdir(before)
+              moved = sum(len(set(a) - set(b)) for a, b in zip(result, original))
+              print("TRIAL", read.strip(), "moves", moved, "targets. Least in a part:", min(map(len, result)), flush=True)
+          PY
