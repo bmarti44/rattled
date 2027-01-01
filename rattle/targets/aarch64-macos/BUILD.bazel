@@ -46,6 +46,15 @@ test_suite(
     ],
 )
 
+# A test looks for their hash in the compiler.
+exports_files(
+    [
+        "src/Lib.antt",
+        "src/Target.antt",
+    ],
+    visibility = ["//compiler/proving/logic-hashes/tests:__pkg__"],
+)
+
 antt_library(
     name = "target",
     # Every target's library is laid out here, so what mounts it needn't know which one was chosen.

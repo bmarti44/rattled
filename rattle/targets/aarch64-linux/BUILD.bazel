@@ -65,13 +65,16 @@ test_suite(
     ],
 )
 
-# A test takes them for another target's (../../tests/prover/refusals.sh).
+# One test takes them for another target's (../../tests/prover/refusals.sh), and one looks for their hash in the compiler.
 exports_files(
     [
         "src/Lib.antt",
         "src/Target.antt",
     ],
-    visibility = ["//tests/prover:__pkg__"],
+    visibility = [
+        "//compiler/proving/logic-hashes/tests:__pkg__",
+        "//tests/prover:__pkg__",
+    ],
 )
 
 antt_library(
