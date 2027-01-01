@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: what the test reserves, since it runs the levels side by side.
 
 load(":sources.bzl", "with_sources_test")
 
@@ -9,6 +10,8 @@ with_sources_test(
     program = "//compiler/cli/verified",
     script = "compiles_itself.sh",
     tags = [
+        "cpu:4",
         "manual",
+        "resources:memory:5000",
     ],
 )
