@@ -1,0 +1,117 @@
+"""The first job list can change after the choice. The division and the independent count cannot."""
+
+import contextlib
+import hashlib
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools/ci"))
+import pace  # noqa: E402
+import tests  # noqa: E402
+
+
+class Saved(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.addCleanup(os.chdir, Path.cwd())
+        os.chdir(tmp.name)
+        self.enterContext(contextlib.redirect_stdout(io.StringIO()))
+        self.enterContext(
+            mock.patch.dict(os.environ, GITHUB_RUN_ID="39", GITHUB_RUN_ATTEMPT="1", GITHUB_ENV="env", GITHUB_SHA="a" * 40)
+        )
+        jobs = []
+        for p, rate in enumerate((0, 81, 127), 1):
+            name = f"{pace.MARK}{rate}"
+            step = {"name": name, "completed_at": "2027-01-01T10:00:09Z", "conclusion": "success"}
+            jobs.append({"name": f"test ({p})", "started_at": "2027-01-01T10:00:00Z", "steps": [step] if rate else []})
+        self.jobs = jobs
+        self.api = self.enterContext(mock.patch.object(pace.earlier, "listing", return_value=jobs))
+        pace.main("3", "publish")
+        self.assertEqual(Path("env").read_text(), "PART_TIMES=0 81 127\n")
+        self.api.assert_called_once_with("runs/39/attempts/1/jobs?per_page=100", "jobs")
+        data = io.BytesIO()
+        with zipfile.ZipFile(data, "w") as archive:
+            archive.write(pace.FILE)
+        self.zip = self.enterContext(mock.patch.object(pace.earlier, "get", return_value=data.getvalue()))
+        self.item = {
+            "name": pace.PLAN,
+            "id": 42,
+            "workflow_run": {"id": 39},
+            "expired": False,
+            "size_in_bytes": len(data.getvalue()),
+            "digest": "sha256:" + hashlib.sha256(data.getvalue()).hexdigest(),
+        }
+        self.api.return_value = [self.item]
+        Path(pace.FILE).unlink()
+        self.api.reset_mock()
+
+    def test_late_answers_and_different_views_cannot_reassign_a_part_or_the_list(self):
+        self.jobs[0]["steps"] = self.jobs[1]["steps"]
+        self.jobs[1]["steps"] = self.jobs[2]["steps"]
+        self.assertNotEqual(pace.roster(self.jobs, 3), {2: 81, 3: 127})
+        for attempt, role in (("1", "use"), ("2", "use"), ("3", "publish")):
+            with mock.patch.dict(os.environ, GITHUB_RUN_ATTEMPT=attempt):
+                Path("env").unlink()
+                pace.main("3", role)
+                self.api.assert_called_once_with("runs/39/artifacts?name=test-division&per_page=100", "artifacts")
+                self.api.reset_mock()
+                self.assertEqual(Path("env").read_text(), "PART_TIMES=0 81 127\n")
+                self.assertFalse(Path(pace.FILE).exists())
+
+    def test_no_substitute_if_the_artifact_is_late_gone_ambiguous_or_damaged(self):
+        os.environ["GITHUB_RUN_ATTEMPT"] = "2"
+        for items in ([], [self.item] * 2, [self.item | {"expired": True}], [self.item | {"workflow_run": {"id": 1}}]):
+            self.api.return_value = items
+            with self.assertRaises(ValueError):
+                pace.main("3", "use")
+        self.api.return_value = [self.item]
+        with mock.patch.dict(os.environ, GITHUB_SHA="b" * 40), self.assertRaisesRegex(ValueError, "another run"):
+            pace.main("3", "use")
+        self.zip.return_value = b"changed"
+        with self.assertRaisesRegex(ValueError, "digest"):
+            pace.main("3", "use")
+        with mock.patch.dict(os.environ, REQUIRE_DIVISION="yes", PART_TIMES=""), self.assertRaises(ValueError):
+            pace.times(3)
+
+    def test_only_attempt_one_can_publish(self):
+        text = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        self.assertEqual(text.count("name: test-division\n"), 1)
+        publishing = text.split("- name: Keep the division for all parts and retries")[1].split("      - name:")[0]
+        self.assertIn("github.run_attempt == 1", publishing)
+        self.assertNotIn("overwrite", publishing)
+        self.assertIn('pace.py "$PARTS" use', text.split("\n  test:\n")[1].split("\n  antt:\n")[0])
+        self.assertIn('pace.py "$PARTS" publish', text.split("\n  macos-std:\n")[1])
+        self.assertIn("REQUIRE_DIVISION: ${{ needs.compiler.outputs.sharing }}", text)
+
+
+class Count(unittest.TestCase):
+    def test_coverage_against_an_independent_query(self):
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            plan = Path(tmp, "list")
+            parts = [["//a:a"], ["//b:b"]]
+            labels = ["//a:a", "//b:b"]
+            files = [Path(tmp, f"results-{p}-of-2.json") for p in (1, 2)]
+            for file, label in zip(files, labels, strict=True):
+                file.write_text(json.dumps({label: {"status": "BUILT"}}))
+            for groups, targets, good in (
+                (parts, labels, True),
+                (parts, [*labels, "//c:c"], False),
+                (parts, [*labels, "//a:a"], False),
+                ([labels, parts[1]], labels, False),
+                (parts[::-1], labels, False),
+                (parts, labels, True),
+            ):
+                plan.write_text(json.dumps({"parts": groups, "targets": targets}))
+                self.assertEqual(tests.counted(tmp, plan) == 0, good)
+            files[0].write_text('{"//a:a": {"status":"BUILT"}, "//a:a": {"status":"BUILT"}}')
+            with self.assertRaisesRegex(ValueError, "repeated name"):
+                tests.counted(tmp, plan)

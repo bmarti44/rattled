@@ -1,13 +1,16 @@
 """One division of the tests for the whole run, even if a part runs again on a different machine.
 
-Each part puts its processor's relative time in the name of an early step. After proving their shares the parts
-can see those steps in the same list of jobs as shares.py uses. The job that independently lists the targets
-reads it too. Never take a list of targets or a result from a machine on the strength of these numbers.
+Only the independent job that lists the targets reads the job list, once in attempt one. It publishes the
+relative times, including zeros for late machines. A retry reads that same artifact or fails. A later view of
+the job list can never change the division. No label or test result comes from the artifact.
 """
 
+import json
 import os
 import sys
+import tempfile
 from datetime import datetime
+from pathlib import Path
 
 import earlier
 import measure
@@ -15,6 +18,8 @@ import measure
 # Time for the same work, relative to an EPYC 9V74. Estimated from the steps of full runs in December 2026.
 MODELS = {"9V45": 81, "6975P": 92, "6973P": 92, "9V74": 100, "8573C": 119, "8370C": 125, "7763": 127}
 MARK = "Prepare the disk, processor time "
+PLAN = "test-division"
+FILE = "speeds.json"
 
 
 def relative(processor):
@@ -53,22 +58,56 @@ def roster(jobs, parts):
     return early if len(early) >= 2 else {}
 
 
-def times(parts):
-    values = os.environ.get("PART_TIMES", "").split()
+def decode(text, parts):
+    values = text.split()
     if len(values) != parts or not set(values) <= {"0", *map(str, MODELS.values())}:
-        return {}
+        raise ValueError("invalid test division")
     return {p: int(value) for p, value in enumerate(values, 1) if value != "0"}
 
 
-def main(arg):
+def times(parts):
+    try:
+        return decode(os.environ.get("PART_TIMES", ""), parts)
+    except ValueError:
+        # The workflow still runs Test after a failed step. Never silently change its assignment.
+        if os.environ.get("REQUIRE_DIVISION"):
+            raise
+        return {}
+
+
+def saved(run, parts):
+    items = earlier.listing(f"runs/{run}/artifacts?name={PLAN}&per_page=100", "artifacts")
+    if len(items) != 1:
+        raise ValueError("need exactly one division from attempt one. If lost, rerun all jobs")
+    item = items[0]
+    if item["name"] != PLAN or item["expired"] or item["workflow_run"]["id"] != run or not 0 < item["size_in_bytes"] <= 8192:
+        raise ValueError("unexpected test division artifact")
+    with tempfile.TemporaryDirectory() as folder:
+        earlier.fetch(item, folder, FILE)  # checks GitHub's SHA-256 before reading the zip
+        decision = json.loads(Path(folder, FILE).read_text(encoding="utf-8"))
+    if decision["run"] != run or decision["attempt"] != 1 or decision["commit"] != os.environ["GITHUB_SHA"]:
+        raise ValueError("test division belongs to another run, attempt or commit")
+    return decode(decision["times"], parts)
+
+
+def main(arg, role="inspect"):
     if arg == "host":
         print(f"time={relative(measure.processor())}")
         return
     run = int(os.environ["GITHUB_RUN_ID"])
-    jobs = earlier.listing(f"runs/{run}/attempts/1/jobs?per_page=100", "jobs")
     parts = int(arg)
-    readings = roster(jobs, parts)
+    publish = role == "publish" and os.environ["GITHUB_RUN_ATTEMPT"] == "1"
+    if publish or role == "inspect":
+        readings = roster(earlier.listing(f"runs/{run}/attempts/1/jobs?per_page=100", "jobs"), parts)
+    elif role in ("publish", "use"):
+        readings = saved(run, parts)
+    else:
+        raise ValueError(f"unknown role {role}")
     values = " ".join(str(readings.get(p, 0)) for p in range(1, parts + 1))
+    if publish:
+        decision = {"run": run, "commit": os.environ["GITHUB_SHA"], "attempt": 1, "times": values}
+        with open(FILE, "x", encoding="utf-8") as file:
+            json.dump(decision, file)
     print("First attempt, time per part relative to 100 (0 keeps its folders):", values)
     with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as file:
         print(f"PART_TIMES={values}", file=file)
