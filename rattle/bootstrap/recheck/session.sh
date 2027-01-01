@@ -2,17 +2,22 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: these steps came out of recheck.sh, and every recheck takes them. Each cache has to have
-# a file of a checked module. One that says it has none is refused with the reason.
+# a file of a checked module where antt-core reads it. One that says it has none is refused with the reason.
 
 # The steps of a session of AnTT. A recheck sources this. It has set $here, $root, $program, $output, $verdict, the
 # array caches, and $tree, which is $root or, for another target, what for-target.sh laid out.
 
 # Checks what was given, and builds antt-core if ANTT_CORE names none.
 prepare() {
-  [ -z "$(find "${caches[@]}" ! -type f ! -type d -print -quit)" ] || { echo "error: a cache has a link or a special file" >&2; exit 1; }
+  local cache found
+  found=$(find "${caches[@]}" ! -type f ! -type d -print -quit) || { echo "error: a cache can't be read" >&2; exit 1; }
+  [ -z "$found" ] || { echo "error: a cache has a link or a special file" >&2; exit 1; }
   for cache in "${caches[@]}"; do
     [ ! -e "$cache/no-module-files" ] || { echo "error: the step that made $cache left no module files there, so there is nothing to check" >&2; exit 1; }
-    [ -n "$(find "$cache" -name '*.oantt' -print -quit)" ] || { echo "error: $cache has no checked modules" >&2; exit 1; }
+    # antt-core reads only the files right in it and in its `long`.
+    found=$(cd "$cache" && find . -maxdepth 2 -type f -name '*.oantt' \( -path './long/*' -o ! -path './*/*' \) -print -quit) ||
+      { echo "error: $cache can't be read" >&2; exit 1; }
+    [ -n "$found" ] || { echo "error: $cache has no checked modules" >&2; exit 1; }
   done
   [ -z "${MIR:-}" ] || : "${LISTING:?}" "${RUN_UNDER?names what runs LISTING, and may be empty only for a faithful build}"
   export LC_ALL=C ANTT=${ANTT:-$root/build/cargo/release/antt} JOBS=${JOBS:-8}
