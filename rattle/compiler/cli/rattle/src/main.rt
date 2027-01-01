@@ -35,7 +35,7 @@ mod testing;
 
 use cli::apart;
 use cli::arguments::{Arguments, Level, Step, USAGE, words_of_each};
-use cli::disk;
+use cli::{disk, outputs};
 use memory::Memory;
 use pool::{Pool, Started};
 use std::io::Write;
@@ -112,7 +112,7 @@ fn run() -> Result<(), String>
         for twin in &twins {
             old.append(&mut twin.old_outputs()?);
         }
-        disk::take_away(&old)?;
+        outputs::take_away(&old)?;
     }
     // The theorem step has to ask again for each edit, including one that adds the first test.
     if !matches!(arguments.step, Step::Theorem)

@@ -1,0 +1,228 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! How a step takes its old outputs away and puts the new ones there, so that neither costs somebody a file.
+//!
+//! An old output has to be gone before the step reads anything. Otherwise it would pass for the new one after a crash. But only
+//! the sources name the files that they include, and any of those can lie at an output, or come to lie there while the step
+//! runs. So no file goes by its name alone. Only an [`Own`] removes, moves or names one. There is one for what this process
+//! has written, and for what [`find_old`] recognizes. It leaves a file alone that has changed since. Only what somebody saves
+//! between that look and the system call right after it can still be lost.
+
+use crate::apart::FileStamp;
+use crate::disk::{cannot, ends_in};
+use crate::header;
+use std::fs::{self, File, Metadata, OpenOptions};
+use std::io::{self, ErrorKind, Read};
+use std::os::unix::fs::MetadataExt;
+
+/// Enough to tell each file that begins in its own way.
+const START_BYTES: usize = 1024;
+
+/// How often to look again if other builds race for one name. Each of them can come first only once.
+const TRIES: usize = 100;
+
+/// How to tell an old output from a file of somebody's own.
+#[derive(Clone, Copy)]
+pub enum Form {
+    /// For a program or the system to read, whichever step wrote it and for whatever target.
+    Machine,
+    /// For a reader. Any text can be one.
+    Text,
+    /// The list of `rattle/src/axioms.rt`.
+    Axioms,
+    /// The list of `prover::list_left_out`.
+    LeftOut,
+}
+
+/// How a line of that list can begin, and the first one only in the first two ways.
+const LINES_OF_AXIOMS: [&str; 6] = [
+    "this verdict is conditional: ",
+    "these proofs are conditional: ",
+    "axiom ",
+    "    ",
+    "Each also says that ",
+    "No theorem covers the executable. ",
+];
+const SORTS_LEFT_OUT: [&str; 5] = ["function", "impl", "static", "thread_local", "type"];
+
+/// A file that the compiler may remove, move or name, as long as it is as it was.
+#[derive(Clone, Drop)]
+pub struct Own {
+    path: String,
+    stamp: FileStamp,
+}
+
+impl Own {
+    pub fn new(path: &str, stamp: FileStamp) -> Self {
+        Own { path: String::from(path), stamp }
+    }
+
+    pub fn stamp(&self) -> FileStamp {
+        self.stamp
+    }
+
+    #[unconfined]
+    pub fn is_there(&self) -> bool {
+        // No step removes a device that it wrote to.
+        fs::symlink_metadata(&self.path)
+            .is_ok_and(|it| (it.is_file() || it.is_symlink()) && self.stamp == FileStamp::of(&it))
+    }
+
+    #[unconfined]
+    pub fn take_away(&self) -> Result<(), String> {
+        if !self.is_there() {
+            return Ok(());
+        }
+        match fs::remove_file(&self.path) {
+            // Another step may have removed it.
+            Err(error) if error.kind() != ErrorKind::NotFound => Err(cannot("remove", &self.path, &error)),
+            _ => Ok(()),
+        }
+    }
+
+    /// Moves it to a name where nothing lies.
+    #[unconfined]
+    pub fn move_to(&self, to: &str) -> io::Result<Own> {
+        match fs::hard_link(&self.path, to) {
+            Ok(()) => {
+                let _ = fs::remove_file(&self.path);
+            }
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => return Err(error),
+            // Some file systems have no links.
+            Err(_) if fs::symlink_metadata(to).is_ok() => return Err(io::Error::from(ErrorKind::AlreadyExists)),
+            Err(_) => fs::rename(&self.path, to)?,
+        }
+        Ok(Own::new(to, self.stamp))
+    }
+
+    /// Gives a finished file its last name. It takes the place of an old output in one step, and of nothing else.
+    #[unconfined]
+    pub fn publish(&self, to: &str) -> Result<Own, String> {
+        for _ in 0..TRIES {
+            if !self.is_there() {
+                return Err(format!("error: can't write {to}: {} has changed", self.path));
+            }
+            let outcome = match find_old(to, Form::Machine)? {
+                Some(_) => fs::rename(&self.path, to).map(|()| Own::new(to, self.stamp)),
+                None => self.move_to(to),
+            };
+            match outcome {
+                // Another build was faster.
+                Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+                outcome => return outcome.map_err(|error| cannot("write", to, &error)),
+            }
+        }
+        Err(format!("error: can't write {to}: something else lies there, or others keep writing it"))
+    }
+}
+
+/// What an earlier run left there. Gives `None` if nothing lies there, or what no step removes, such as a folder or a device.
+/// Fails if it is somebody's own.
+#[unconfined]
+pub fn find_old(path: &str, form: Form) -> Result<Option<Own>, String> {
+    let Ok(lies) = fs::symlink_metadata(path) else {
+        return Ok(None);
+    };
+    if fs::metadata(path).is_ok_and(|it| !it.is_file()) {
+        return Ok(None);
+    }
+    // A link goes, and what it leads to stays. Nothing is lost with an empty file. But a module can be either.
+    let is_nothing = !is_module(path) && (lies.is_symlink() || lies.size() == 0);
+    let is_old = is_nothing || match is_ours(path, form) {
+        // Another step may have removed it.
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        outcome => outcome.map_err(|error| cannot("read", path, &error))?,
+    };
+    if !is_old {
+        return Err(format!(
+            "error: writing {path} would overwrite a file that isn't an earlier output of this step. Move it, or give another output"
+        ));
+    }
+    Ok(Some(Own::new(path, FileStamp::of(&lies))))
+}
+
+fn is_module(path: &str) -> bool {
+    ends_in(path, "rs") || ends_in(path, "rt") || ends_in(path, "antt")
+}
+
+#[unconfined]
+fn is_ours(path: &str, form: Form) -> io::Result<bool> {
+    if matches!(form, Form::Machine | Form::Text) {
+        let mut start = vec![0; START_BYTES];
+        let len = File::open(path)?.read(start.as_mut_slice())?;
+        start.truncate(len);
+        if begins_as_ours(&start) {
+            return Ok(true);
+        }
+    }
+
+    let file = fs::read(path)?;
+    if matches!(form, Form::Machine) {
+        // A program's MIR has no first line. It gets its name only once it is whole.
+        return Ok(encoding::strip_checksum(&file).is_ok());
+    }
+    let Ok(text) = std::str::from_utf8(&file) else {
+        return Ok(false);
+    };
+    Ok(match form {
+        Form::Axioms => {
+            (text.starts_with(LINES_OF_AXIOMS[0]) || text.starts_with(LINES_OF_AXIOMS[1]))
+                && text
+                    .lines()
+                    .all(|line| line.is_empty() || LINES_OF_AXIOMS.iter().any(|it| line.starts_with(*it)))
+        }
+        Form::LeftOut => text.lines().all(|line| {
+            matches!(line.split_once(' '), Some((sort, name))
+                if SORTS_LEFT_OUT.contains(&sort) && name.contains("::") && !name.contains(' '))
+        }),
+        _ => !is_module(path) && !text.contains('\0'),
+    })
+}
+
+/// Also if the rest was cut off, or if it is for another target, as in a folder that two systems use.
+fn begins_as_ours(start: &[u8]) -> bool {
+    start.starts_with(b"\x7fELF")
+        || start.starts_with(b"\xcf\xfa\xed\xfe")
+        // What `imports` says to a Mac's linker, and a typing step of a verdict's slice.
+        || start.starts_with(b"-Xlinker -exported_symbol ")
+        || start == b"passed\n"
+        || header::is_start(start)
+        || foreign::are_shims(start)
+}
+
+/// Tries each, even on failure. An executable and its lists belong to one build.
+#[unconfined]
+pub fn take_away(all: &[Own]) -> Result<(), String> {
+    let mut outcome = Ok(());
+    for it in all {
+        outcome = outcome.and(it.take_away());
+    }
+    outcome
+}
+
+/// Creates an output where nothing may lie. A device or a pipe takes it as it is.
+#[unconfined]
+pub fn create(path: &str) -> Result<File, String> {
+    let is_special = fs::metadata(path).is_ok_and(|it| !it.is_file());
+    OpenOptions::new()
+        .write(true)
+        .create_new(!is_special)
+        .open(path)
+        .map_err(|error| cannot("write", path, &error))
+}
+
+/// What came of writing it. `file` has to be asked for after the last write. A file that can't be finished goes.
+#[unconfined]
+pub fn finish(path: &str, file: io::Result<Metadata>, outcome: io::Result<()>) -> Result<Own, String> {
+    let written = file.map(|it| Own::new(path, FileStamp::of(&it)));
+    match (outcome, written) {
+        (Ok(()), written) => written.map_err(|error| cannot("write", path, &error)),
+        (Err(error), written) => {
+            if let Ok(it) = written {
+                let _ = it.take_away();
+            }
+            Err(cannot("write", path, &error))
+        }
+    }
+}

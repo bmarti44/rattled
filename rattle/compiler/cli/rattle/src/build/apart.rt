@@ -16,10 +16,10 @@ use super::turns::Turns;
 use super::waiting::{Reply, milliseconds, report, rest, wait_for_line};
 use super::watched::{Found, Watch};
 use crate::memory::Memory;
-use cli::apart::{self, Said, Wish};
+use cli::apart::{self, FileStamp, Said, Wish};
 use cli::arguments::Arguments;
-use cli::disk::{self, Form};
-use outputs::FileStamp;
+use cli::disk;
+use cli::outputs::Own;
 use std::fs;
 use std::process::{self, Output, Stdio};
 
@@ -175,6 +175,7 @@ impl Session {
             return Ok(());
         }
         let mut earlier = std::mem::replace(self, Self::new());
+        self.published = earlier.published;
         self.reasons = std::mem::replace(&mut earlier.reasons, Vec::new());
         // If the process can't start, or ends early, keep waiting on all the earlier inputs.
         let mut found = Found::new();
@@ -238,8 +239,9 @@ impl Session {
     fn build_once(&mut self, arguments: &Arguments<'_>, starter: &Starter, wish: Wish) -> Result<End, String> {
         let mut found = Found::new();
         self.retried = None;
-        self.published = None;
-        if let Err(error) = disk::clear(arguments.output, Form::Binary) {
+        // Somebody can have made it unreadable, so don't ask what it is.
+        let known = self.published.take().map_or(Ok(()), |it| Own::new(arguments.output, it).take_away());
+        if let Err(error) = known.and(arguments.clear_outputs()) {
             self.fail(&error);
             return Ok(End::Built);
         }
@@ -300,20 +302,19 @@ impl Session {
     fn finish_file(&mut self, path: &str, staged: (u32, FileStamp), publish: bool) {
         let (number, file) = staged;
         let partial = disk::numbered_path(path, number);
+        let program = Own::new(&partial, file);
         if publish {
-            if !fs::symlink_metadata(&partial).is_ok_and(|it| file.matches(&it)) {
+            if !program.is_there() {
                 self.fail(&format!("error: the program at {partial} changed before it could be named"));
                 return;
             }
-            // Anything written to the output while this process ran stays.
-            match outputs::publish(&partial, path, None) {
-                Ok(()) => self.published = Some(file),
-                Err(error) => self.fail(&error),
+            // Not over anything written to the output while this process ran, even by another build.
+            match program.move_to(path) {
+                Ok(_) => self.published = Some(file),
+                Err(error) => self.fail(&disk::cannot("write", path, &error)),
             }
         }
-        if fs::symlink_metadata(&partial).is_ok_and(|it| file.matches(&it)) {
-            let _ = fs::remove_file(&partial);
-        }
+        let _ = program.take_away();
     }
 
     #[never_panics]

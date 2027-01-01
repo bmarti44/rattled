@@ -195,11 +195,11 @@ for name in "${others[@]}"; do
     refuses "writing $name would overwrite" theorem --interface core.interface --output "$name" includes.rs
 done
 tee other.partial other.rtc < notes.txt > other.rtg
-refuses 'writing other.partial would overwrite' build --unproved --incremental --output other "core=$core" app=includes.rs,core
+refuses 'this session needs other.partial for' build --unproved --incremental --output other "core=$core" app=includes.rs,core
 refuses 'writing other.rtc would overwrite' interface --interface core.interface --codegen-output other.rtc includes.rs
 refuses 'writing other.rtg would overwrite' bodies --interface core.interface --export-output other.rtg includes.rs
 for name in notes.txt other.{partial,rtc,rtg}; do
-    [[ $(< $name) == kept ]] || { echo "$name isn't as it was"; exit 1; }
+    printf 'kept\n' | cmp -s - $name || { echo "$name isn't as it was"; exit 1; }
 done
 cmp part.inc part.before
 : > empty
@@ -209,7 +209,7 @@ step build includes --unproved "core=$core" includes=includes.rs,core
 step interface core "$core"
 
 # On a Mac, each of these can be a source. Elsewhere only the spelling tells.
-for name in part.RT part.Rs ./Lib.ANTT; do
+for name in part.RT part.Rs $'part.r\305\277' ./Lib.ANTT; do
     refuses 'would overwrite' build --unproved --output "$name" "core=$core" app=app.rt,core
     refuses 'would overwrite' verdict --output "$name" app.rt
 done

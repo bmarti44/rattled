@@ -45,7 +45,6 @@ refused out.rtc interface --output out --codegen-output out.rtc app.rt
 refused out.rtg bodies --output out --export-output out.rtg app.rt
 refused out "${build[@]}" --output out
 refused out "${build[@]}" --output out --incremental
-refused out.partial "${build[@]}" --output out --incremental
 for beside in axioms left_out; do refused out.$beside verdict --output out app.rt; done
 for beside in below layouts records; do refused out.$beside contracts --output out app.rt; done
 refused out typing --sliced --output out app.rt
@@ -62,21 +61,43 @@ for name in second{,.axioms,.left_out} third; do
 done
 
 # A text can begin like a file of a compiler.
-for text in 'rattle --library-crates core' 'rattle 0123456789abcdef notes' 'rattle 0123456789abcdeg mir' 'rattle' passed; do
+for text in 'rattle --library-crates core' 'rattle 0123456789abcdef notes' 'rattle 0123456789abcdeg mir' 'rattle' $'passed\nby all'; do
     refused out interface --output out app.rt
     refused out "${build[@]}" --output out
 done
 text='passed by everyone' refused out typing --sliced --output out app.rt
-text='functional tests' refused out.left_out verdict --output out app.rt
+# Notes can begin like a list.
+for text in 'functional tests' 'function keys to learn' 'type the following' 'constant reminder' 'impl app::It for app::Other' $'type app::It\nand more'; do
+    refused out.left_out verdict --output out app.rt
+done
+heading='this verdict is conditional: the checked types rest on these axioms'
+for text in 'axiom of choice' '    indented' "$heading"$'\naxiom app.ok\nwhich I doubt' $'\n'"$heading"; do
+    refused out.axioms verdict --output out app.rt
+done
+# A text for a reader replaces any other, but nothing else, and no source by another name that a Mac has for it.
+for step in interpret expand explain refused test-list; do
+    text=$'caf\351' refused out $step --output out app.rt
+    printf 'a\0b\n' > out
+    cp out before
+    ! step $step --crate-name app --output out app.rt 2> errors || fail "$step began over bytes"
+    cmp out before || fail "$step: the bytes have changed"
+    echo '// kept' > lib.rs
+    ! step $step --crate-name app --output $'lib.r\305\277' app.rt 2> errors || fail "$step began over lib.rs"
+    [[ $(< lib.rs) == '// kept' ]] || fail "$step: lib.rs has changed"
+done
+rm -f out lib.rs
 
 # takes FILE STEP ARGUMENT...: what lies there may go.
 takes() { step "$2" --crate-name app "${@:3}" 2> errors || fail "$2 refuses what lies at $1"; }
 # What the step before wrote, of this compiler or another, an empty file, and a link, though not what that leads to.
 options=(--interface core.rti --codegen-interface core.rtc)
-for before in none own another empty link dangling; do
+for before in none own another cut system imports empty link dangling; do
     for it in out out.rtc; do
         case $before in
             another) LC_ALL=C sed '1s/^rattle ................ /rattle 0123456789abcdef /' "$it" > new && mv new "$it" ;;
+            cut) head -c 100 "$it" > new && mv new "$it" ;;
+            system) printf '\317\372\355\376' > $it ;;
+            imports) echo '-Xlinker -exported_symbol -Xlinker _main' > $it ;;
             empty) : > $it ;;
             link) put text.$it; ln -sf text.$it $it ;;
             dangling) ln -sf absent $it ;;
@@ -87,11 +108,14 @@ for before in none own another empty link dangling; do
     if [[ $before == link ]]; then stays text.out && stays text.out.rtc; fi
     [[ ! -e absent ]] || fail "it wrote where a link leads"
 done
+put out
+takes out expand "${options[@]}" --output out app.rt
+takes out expand "${options[@]}" --output out app.rt
 rm out out.rtc
 # The lists of an earlier verdict go, also beside another step's output. There a file of somebody's own is in nobody's way.
 for step in interface build; do
-    : > out.axioms
     printf 'type app::It\nfunction app::main\n' > out.left_out
+    printf '%s:\naxiom app.ok\n    see the notes\n' "$heading" > out.axioms
     if [[ $step == build ]]; then words=("${build[@]}"); else words=(interface "${options[@]}" app.rt); fi
     takes lists "${words[@]}" --output out
     if [[ -e out.axioms || -e out.left_out ]]; then fail "$step: a list of another program is still there"; fi
@@ -115,7 +139,7 @@ late() {
     kill "$writer" 2> /dev/null || true
     wait "$writer" 2> /dev/null || true
     [[ $status != 0 ]] || fail "$2 says nothing of what came to $1"
-    grep -qF "can't write $1: " errors || fail "$2 has no word for what came to $1"
+    grep -q -e "can't write $1: " -e "writing $1 would overwrite" errors || fail "$2 has no word for what came to $1"
     stays "$1"
     if compgen -G "$1.*.partial"; then fail "$2 left its own file"; fi
 }
@@ -157,6 +181,13 @@ for options in "" "--session-memory 1 --disk-cache=off"; do
     echo 'fn main() -> u8 { 8 }' > app.rt
     requests ok
     ends_with 8
+
+    # The lists of a verdict that wrote here in between are about its own program.
+    echo 'function app::main' > app.left_out
+    put app.axioms
+    requests ok
+    [[ ! -e app.left_out ]] || fail "a list of another program is still there"
+    stays app.axioms
 
     # The session moves its old program to this name, and no process uses it.
     put app.partial

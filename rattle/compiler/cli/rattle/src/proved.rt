@@ -19,6 +19,7 @@ use crate::ids::Ids;
 use crate::{bodies, config, notes, plain};
 use backend::{Built, Config, Program, Retry};
 use cli::arguments::{Arguments, Level};
+use cli::outputs::Own;
 use cli::{disk, messages, mir_file};
 use codegen::BuildError;
 use object::Rope;
@@ -29,7 +30,7 @@ use std::fs::File;
 use std::io;
 
 /// Builds the program as each of `all` asks, and writes nothing before all are built. So the ids of every build are
-/// checked together.
+/// checked together. `made` gets what it has written, even if the next one fails.
 #[never_panics]
 #[unconfined]
 pub fn write_executables<level l>(
@@ -38,6 +39,7 @@ pub fn write_executables<level l>(
     ids: Ids,
     config: RuntimeConfig,
     pool: &Pool,
+    made: &mut Vec<Own>,
 ) -> Result<(), String>
 where
     l >= 1,
@@ -57,7 +59,8 @@ where
             arguments.output,
             &error,
         ));
-        return disk::end_executable(arguments.output, file, &partial, outcome);
+        disk::end_executable(arguments.output, file, &partial, outcome)?;
+        return Ok(());
     }
 
     let mut built = Vec::new();
@@ -68,7 +71,7 @@ where
     }
     ids.with_own()?;
     'files: for (arguments, bytes) in &built {
-        write_one(arguments, bytes, verdict, config)?;
+        made.push(write_one(arguments, bytes, verdict, config)?);
     }
     Ok(())
 }
@@ -101,7 +104,7 @@ fn write_one<level l>(
     bytes: &Rope,
     verdict: &Verdict,
     sizes: RuntimeConfig,
-) -> Result<(), String>
+) -> Result<Own, String>
 where
     l >= 1,
     logic l
@@ -174,7 +177,7 @@ pub fn write_mir(arguments: &Arguments<'_>, verdict: Verdict, ids: Ids) -> Resul
     let hints = bodies::read_all(&arguments.bodies, limits)?;
     let file = mir_file::to_bytes(verdict.into_crates(), &hints, main, limits);
     ids.with_own()?;
-    disk::write(arguments.output, &file)
+    disk::write_joined(arguments.output, &Rope::from_vec(file))
 }
 
 /// The second clause is for a verdict with an `asm fn`.
