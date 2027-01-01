@@ -12,10 +12,10 @@
 set -euo pipefail
 part=$1
 shift
-out=$PWD/crash
+top=$PWD out=$PWD/crash
 python=$(command -v python3)
 clean=(env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin)
-limited() { "$python" -I "$PWD/trial/limited.py" "$@"; }
+limited() { "$python" -I "$top/trial/limited.py" "$@"; }
 mkdir -p "$out"
 
 case $part in
