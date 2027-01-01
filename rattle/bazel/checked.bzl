@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: `keep` for trials, `share` for test jobs that compare with fresh proofs, and `run` for
 # jobs that hand each other the steps they made in the same run. In jobs that compare, each proof step leaves a receipt.
+# One of two jobs that make the same theorem can leave out the files of its modules.
 
 """Takes the logic's and the library's proof results from a release, in place of checking them.
 
@@ -18,6 +19,8 @@ With `run` the contracts, typing and theorem steps of every crate take what anot
 (../../tools/ci/shares.py). Each step has a folder of its own in build/run-steps, and only the files in it are inputs. So
 steps that this job made itself stay as they are when those of other jobs arrive. With `--define shared=//A:B,//C:D` too,
 only the steps of these crates do. All others run as with `off`, which saves reading every input once more for the key.
+With `--define unfiled=//A:B,//C:D` besides, the theorem steps of these leave no files of the modules that antt checked. Another
+job of the run has to make them with these files, so the key doesn't tell, but the receipt does (checked.sh).
 With `--define begun=FOLDER`, an absolute path, each proof step leaves a receipt there when it begins, ends or takes its
 outputs, also one without a key (../../tools/ci/receipts.py). `note` is `off` for a job that wants only those.
 Otherwise this does nothing.
@@ -72,6 +75,10 @@ def _has_key(ctx, mode, extension):
     # A release has only the theorem of NAME.tests, and not the steps that running its tests adds.
     return extension == "theorem" or not ctx.label.name.endswith(".tests")
 
+def _leaves_no_files(ctx, mode, extension):
+    """Whether it is one of the theorem steps that --define unfiled names. Only a step with a key of `run` can be one."""
+    return mode == "run" and extension == "theorem" and "//%s:%s" % (ctx.label.package, ctx.label.name) in ctx.var.get("unfiled", "").split(",")
+
 def actions_for(ctx, extension = None):
     """Gives `ctx.actions`, or a stand-in whose `run` and `run_shell` go through checked.sh.
 
@@ -111,6 +118,7 @@ def actions_for(ctx, extension = None):
         environment = json.encode(kwargs.get("env", {}))
         words = ["--compress"] if compiler or mode in ["targets", "run"] else []
         words += receipt
+        words += ["--unfiled"] if _leaves_no_files(ctx, mode, extension) else []
         words += [ctx.bin_dir.path, ctx.label.repo_name, tools[0].path, _as_file(ctx, inputs), results, environment, command]
         own = "build/run-steps/%s" % outputs[0].short_path
         folder = "/" + own if mode == "run" else "/build/compiler-theorems" if compiler else "/build/checked"

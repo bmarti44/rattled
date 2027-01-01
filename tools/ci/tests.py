@@ -576,10 +576,12 @@ def main(part, parts, *words):
         if memory:
             command += memory.options
     elif mode == SHARING and not named:
-        command.append(shared())  # as in shares.py
+        from shares import unfiled  # which imports this file
+
+        command += [shared(), unfiled(part, parts)]  # as in shares.py
     if mode in [f"--define=checked={kind}" for kind in kept_proofs.COMPARED]:
         command += kept_proofs.marking(RATTLE)
-    options += kept_proofs.of_steps()
+    options += kept_proofs.timed()
     command += options
     if os.environ.get("CHECKED_BY"):
         # A Bazel config can select another compiler or take proofs without saying which it took.

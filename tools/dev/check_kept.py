@@ -6,6 +6,7 @@ On Linux it also runs made-up steps through the same rule, to see what is left o
 
 import base64
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -27,8 +28,7 @@ import receipts  # noqa: E402
 LARGE = "//compiler/resolve:resolve"
 CORE = "//library/core:core"
 LOGIC = ("//bazel:checked_logic", "//bazel:checked_linux_logic")
-# The theorem steps that leave no module files if fewer are asked for, of those that `theorems` looks at.
-LEAVE_NONE = {LARGE, LARGE + ".tests", LARGE + "_verdict", "//compiler/base/memo:memo"}
+BIN = "bazel-out/k8-fastbuild/bin"
 TARGETS = f"{LARGE} {LARGE}.tests {LARGE}_verdict //compiler/base/memo {CORE} {CORE}.tests //tests/library/whole {' '.join(LOGIC)}"
 
 
@@ -121,41 +121,88 @@ def check_logic():
     print(f"each checked logic is in a folder that receipts.py knows, and leaves a receipt: {expected}")
 
 
-def theorems(*options):
-    """Of the theorem steps of some crates, those that are told to leave no files of the modules that AnTT checked."""
-    always = ["//compiler/base:base", "//compiler/encoding:encoding", "//tests/library/whole:whole"]
-    crates = [*LEAVE_NONE, *always, CORE, CORE + ".tests"]
-    command = [pinned.path("bazelisk"), "aquery", "--noshow_progress", "--output=jsonproto", "--include_param_files", *options]
-    graph = json.loads(subprocess.check_output([*command, f'mnemonic("RattleTheorem", set({" ".join(crates)}))'], cwd=RATTLE))
-    labels = {target["id"]: target["label"] for target in graph["targets"]}
-    found = {}
-    for action in graph["actions"]:
-        words = [*action["arguments"], *(word for file in action.get("paramFiles", []) for word in file.get("arguments", []))]
-        found[labels[action["targetId"]]] = "--no-module-files" in words
-    if sorted(found) != sorted(crates):
-        sys.exit(f"error: expected a theorem step of each of {crates}, got those of {sorted(found)}")
-    return {label for label, leaves_none in found.items() if leaves_none}
-
-
 def check_module_files():
-    """Only a full run on a branch asks for fewer files (MODULE_FILES in tests.yml). Then the compiler's own theorem steps leave
-    none of the modules that AnTT checked, but for a few crates. In every other build, and wherever somebody reads them, all are
-    there."""
-    fewer = kept_proofs.FEWER_FILES
-    for mode in kept_proofs.COMPARED:
-        expected = set() if mode == "record" else LEAVE_NONE
-        if (found := theorems(f"--define=checked={mode}", fewer)) != expected:
-            sys.exit(f"error: in a branch's run with checked={mode} {found} leave no module files, not {expected}")
-    for options in ([], [fewer], ["--define=checked=off", fewer], ["--define=checked=record"], ["--define=checked=run"]):
-        if found := theorems(*options):
-            sys.exit(f"error: with {options or 'no option'} {found} leave no module files, which verdict.sh reads")
-    asked = [pinned.path("bazelisk"), "aquery", "--noshow_progress", "--output=text", "--include_file_write_contents", fewer]
-    script = subprocess.check_output([*asked, "--define=checked=run", f'mnemonic("FileWrite", {LARGE}.dev)'], cwd=RATTLE, text=True)
+    """Of two parts of a run that prove the same crate, one leaves out the files of the modules that AnTT checked (`unfiled` in
+    shares.py). Only a theorem step that the parts hand each other can do so. In every other build each step leaves all files."""
+    always = [LARGE + ".tests", LARGE + "_verdict", CORE, CORE + ".tests", "//tests/library/whole:whole"]
+    asked, shared = f"--define=unfiled={LARGE}", f"--define=shared={CORE},{LARGE}"
+    command = [pinned.path("bazelisk"), "aquery", "--noshow_progress", "--output=jsonproto", "--include_param_files"]
+    steps = f'mnemonic("Rattle(Contracts|Typing|Theorem)", set({" ".join([LARGE, *always])}))'
+    for options in (
+        ["--define=checked=run", shared, asked],
+        ["--define=checked=run", f"--define=shared={CORE}", asked],
+        *([f"--define=checked={mode}", shared, asked] for mode in ("off", *kept_proofs.COMPARED) if mode != "run"),
+        [asked],
+    ):
+        graph = json.loads(subprocess.check_output([*command, *options, steps], cwd=RATTLE))
+        labels = {target["id"]: target["label"] for target in graph["targets"]}
+        found = []
+        for action in graph["actions"]:
+            words = [*action["arguments"], *(word for it in action.get("paramFiles", []) for word in it.get("arguments", []))]
+            if any("no-module-files" in word for word in words):
+                sys.exit(f"error: with {options} {labels[action['targetId']]} leaves no module files, and no receipt says so")
+            if "--unfiled" in words:
+                found.append((labels[action["targetId"]], action["mnemonic"]))
+        expected = [(LARGE, "RattleTheorem")] if options[:2] == ["--define=checked=run", shared] else []
+        if len(graph["actions"]) < 10 or found != expected:
+            sys.exit(f"error: with {options} {found} of {len(graph['actions'])} steps leave no module files, not {expected}")
+    script = subprocess.check_output(
+        [*command[:3], "--output=text", "--include_file_write_contents", *options, f'mnemonic("FileWrite", {LARGE}.dev)'],
+        cwd=RATTLE,
+        text=True,
+    )
     script = "\n".join(re.findall(r"^  FileWriteContents: \[(.*)\]$", script, re.MULTILINE))
     script = base64.b64decode(script).decode() if re.fullmatch(r"[A-Za-z0-9+/=]+", script) else script
     if "--trial" not in script or "no-module-files" in script:
         sys.exit(f"error: the script {LARGE}.dev goes on from its module files, so it has to keep them: {script[:2000]}")
-    print(f"in a branch's run the theorem steps of {sorted(LEAVE_NONE)} leave no module files. In any other build all leave them")
+    print(f"only the theorem step of a shared crate that is named leaves no module files, {LARGE} here")
+
+
+def check_unfiled():
+    """What checked.sh says of the files that a step left, and that they change nothing of its key and its archive."""
+    leaves = {
+        "files": 'touch "$1.cache/A.oantt"',
+        "files with long names": 'mkdir "$1.cache/long" && touch "$1.cache/long/A.oantt"',
+        "files that nobody reads": 'mkdir "$1.cache/records" && touch "$1.cache/records/A.oantt"',
+        "nothing": ":",
+        "as it is told": 'touch "$1.cache/$(if [ "$2" = --no-module-files ]; then echo no-module-files; else echo A.oantt; fi)"',
+        "both": 'touch "$1.cache/A.oantt" "$1.cache/no-module-files"',
+    }
+    expected = {
+        ("files", False): "filed",
+        ("files with long names", False): "filed",
+        ("files that nobody reads", False): "",
+        ("nothing", False): "",
+        ("as it is told", False): "filed",
+        ("as it is told", True): "unfiled",
+    }  # all others are refused
+    found = {}
+    for (why, command), is_told in itertools.product(leaves.items(), (False, True)):
+        with tempfile.TemporaryDirectory() as folder:
+            top, step = Path(folder), "compiler/a/a.theorem"
+            output = top / BIN / step
+            (output.parent / "a.theorem.cache").mkdir(parents=True)
+            (top / kept_proofs.BEGUN).mkdir(parents=True)
+            (top / "compiler").touch()
+            (top / "inputs").write_text("compiler\n")
+            (top / "outputs").write_text(f"{BIN}/{step}\n")
+            words = ["--begun", str(top / kept_proofs.BEGUN), *(["--unfiled"] if is_told else []), BIN, "", "compiler", "inputs"]
+            words += ["outputs", "{}", f'{command} && echo proof > "$1"', "", f"{BIN}/{step}.record", f"{BIN}/{step}"]
+            ran = subprocess.run(["bash", RATTLE / "bazel/checked.sh", *words], cwd=top, text=True, capture_output=True)
+            steps, errors = receipts.read(top)
+            [it] = steps
+            if (ran.returncode != 0) != (it.what == "began") or errors:
+                sys.exit(f"error: a step that leaves {why} ended with {ran.returncode}, and says {it}. {errors} {ran.stderr}")
+            if it.what == "made":
+                found[why, is_told] = it
+            elif "module files" not in ran.stderr:
+                sys.exit(f"error: a step that leaves {why} was refused for another reason: {ran.stderr}")
+    if (said := {case: it.modules for case, it in found.items()}) != expected:
+        sys.exit(f"error: of the files that they left these steps say {said}, not {expected}")
+    with_files, without = found["as it is told", False], found["as it is told", True]
+    if (with_files.key, with_files.archive, with_files.outputs) != (without.key, without.archive, without.outputs):
+        sys.exit(f"error: a step that leaves out its module files has another key or archive: {with_files} {without}")
+    print(f"a step says whether it left module files, under the same key: {list(expected.items())}")
 
 
 RULE = """
@@ -340,4 +387,5 @@ if __name__ == "__main__":
     check_arrival()
     check_unread()
     if sys.platform == "linux":  # a Mac lacks the tools of checked.sh
+        check_unfiled()
         check_unended()

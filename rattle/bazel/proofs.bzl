@@ -3,7 +3,7 @@
 # Changed by the Rattled project: a verdict lists the folders of checked files that its proof rests
 # on and the settings of its crates, and what `unproved` may name, and antt-facade hears which files are from lemmas/, and
 # one step can make the executables of a test program's variants. Proof timings are optional. A checked logic's folder is
-# NAME.logic. A build can say that it needs no files of the modules that the compiler's own theorems checked.
+# NAME.logic.
 
 """The actions that prove a crate, which run beside those that compile it.
 
@@ -229,45 +229,12 @@ def if_io_tests(ctx, interfaces):
 def _antt_files(ctx, option, folder, files):
     return [word for file in files for word in [option, "%s=%s" % (antt_name(ctx, folder, file), file.path)]]
 
-# antt has two checks of its own that only a module's file needs: it reads each file back, and it holds what a module has read
-# against its lists. These crates have the files in every build, so that each run of all tests makes both checks for the
-# compiler's modules too. They are small or medium, and are proved twice in a run that shares. Between them and the contracts
-# steps, which always have the files, they write what a large crate's theorem step writes. Only `crate-link-claims` is never
-# divided here, since that takes 512 statics and thread locals. tools/dev/test_ci.py looks for them.
-_ALWAYS_WITH_FILES = [
-    "//compiler/antt:antt",
-    "//compiler/base:base",
-    "//compiler/encoding:encoding",
-    "//compiler/proving/derivation:derivation",
-]
-
-def _leaves_no_files(ctx):
-    """Whether a theorem step leaves no files of the modules that antt checked for it.
-
-    Only the kernels and a few tests read them (../verdict.sh, ../bootstrap/recheck, NEED_MODULES in ../../tools/ci/tests.py),
-    and no step of a build. With `--define module_files=needed` the compiler's own crates have none but those above. The
-    library and all other crates always do. The folder says that it has none, and its readers look for that.
-
-    Without `--define checked`, and where a release records its proofs, every crate has them whatever is asked for. Whoever
-    reads them builds so, and so does anyone who asks for nothing. ../../tools/dev/check_kept.py has Bazel list the steps.
-    """
-    files = ctx.var.get("module_files", "all")
-    if files not in ["all", "needed"]:
-        fail("--define module_files has to be all or needed")
-    if ctx.var.get("checked", "off") in ["off", "record"]:
-        return False
-    is_compilers = ctx.label.repo_name == Label("//bazel:rattle").repo_name and ctx.label.package.startswith("compiler/")
-    return files == "needed" and is_compilers and "//%s:%s" % (ctx.label.package, crate_name(ctx)) not in _ALWAYS_WITH_FILES
-
 def _run_crate_step(ctx, step, interfaces, codegen_interfaces, contracts, options, other_inputs, other_outputs = [], extension = None):
     arguments = ctx.actions.args()
     arguments.add_all(interfaces, before_each = "--interface")
     arguments.add_all(codegen_interfaces, before_each = "--codegen-interface")
     arguments.add_all(contracts, before_each = "--contracts")
     arguments.add_all(options)
-
-    if step == "theorem" and _leaves_no_files(ctx):
-        arguments.add("--no-module-files")
 
     # Otherwise any edit to a source would change the step's output, and so rerun its dependents.
     arguments.add("--untracked")
