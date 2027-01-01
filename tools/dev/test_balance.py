@@ -177,6 +177,16 @@ class Sound(unittest.TestCase):
         after = balance.divide(rules | {label: rule("_binary") for label in mine}, initial, late, set())
         self.assertEqual(after[2], mine[:1])
 
+    def test_the_test_that_needs_the_swap_never_moves(self):
+        """Parts 1 to 3 have half as much swap as the others."""
+        large = "//tests/ffi/large_values:large_values_test"
+        self.rules[large] = rule("_binary")
+        [first] = [part for part, labels in enumerate(self.plan(None)[1], 1) if large in labels]
+        self.assertGreater(first, 3)
+        parts = self.plan(first)[1]
+        self.assertIn(large, parts[first - 1])
+        self.assertLess(len(parts[first - 1]), 4)
+
     def test_a_late_machine_keeps_a_target(self):
         for late in (1, 11, 12, 17):
             with self.subTest(late), contextlib.redirect_stdout(io.StringIO()) as said:

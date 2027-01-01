@@ -57,6 +57,9 @@ VARIANTS_PARTS, BESIDE = (4, 7, 9, 10), "//tests/library/"
 # Building the large programs of this folder reserves more memory than GitHub's machines have, so nothing runs beside it for about
 # 28 minutes. In a run that shares, its part does that while the others prove their shares (shares.py).
 LONELY, LONELY_PART = "//tests/config", 11
+# These don't move to a machine that is ready earlier. Part 11 builds the first before all tests. With the second a machine had 26
+# to 29 GiB in memory and swap in five runs, and parts 1 to 3 have only 32 in all, since they need the disk (tests.yml).
+STAY = (f"{LONELY}:large_code", "//tests/ffi/large_values:")
 # What a folder of tests costs with all that only it needs, in processor seconds of run 53114260998 on an EPYC 9V74, or one of the
 # tests above, and a quarter of VARIANTS. A compiler has all else that its part did. What lets nothing run beside it counts for all
 # processors. A wrong number only makes a run longer. A folder that isn't in the file has cost about OTHERS.
@@ -221,7 +224,7 @@ def groups(labels, needed, parts, sharing):
         initial = finish(found, places, folders)
         ordinary = {p: value for p, value in times.items() if p not in VARIANTS_PARTS}
         if len(ordinary) >= 2 and any(balance.machine(value)[0] for value in ordinary.values()):
-            pinned = {label for label in labels if label.startswith(f"{LONELY}:large_code")}
+            pinned = {label for label in labels if label.startswith(STAY)}
             return balance.divide(labels, initial, ordinary, pinned.union(*needed.values()), through())
         return initial
     times = {p: rate for p, value in times.items() if (rate := balance.machine(value)[0])}
