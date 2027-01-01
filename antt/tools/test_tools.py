@@ -758,7 +758,7 @@ class Division(unittest.TestCase):
 
     def test_a_long_test_that_the_list_lacks_fails_the_run_wherever_it_is(self):
         """It would run in no gate. Its mark can be in any member of the workspace."""
-        mark = '#[ignore = "a minute or more: devloop.sh runs it without --landing"]\n'
+        mark = '#[ignore = "a minute or more: devloop.sh runs it without --landing"]'
         at = self.at / "antt"
         (at / "tools").unlink()  # it leads to the real ones, and this writes there
         for file in ("tools/workspace/own-workspace.sh", "tools/par-tests/landing-skip-tests.txt"):
@@ -778,7 +778,7 @@ class Division(unittest.TestCase):
             with self.subTest(member):
                 planted = at / member.replace("*", "planted") / "src/planted.rs"
                 planted.parent.mkdir(parents=True, exist_ok=True)
-                planted.write_text(mark)
+                planted.write_text(f"{mark}\n")
                 status, said = self.run_it("--part=2/3")
                 self.assertEqual(status, 1, said)
                 [(marked, listed)] = re.findall(r"(\d+) tests are ignored as .* names (\d+)\.", said)
