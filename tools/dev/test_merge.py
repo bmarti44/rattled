@@ -441,6 +441,7 @@ class MovingMain(unittest.TestCase):
             ("cancelled", 1, [bad, no_trial, (merge.ALL, "cancelled")], True),
             (None, 1, [bad, no_trial, (merge.ALL, None)], True),
             (None, 2, [test, no_trial, (merge.ALL, None)], True),
+            *((how, attempt, [], True) for how in (None, "cancelled") for attempt in (-1, 0, 2)),
             ("cancelled", 1, [test, no_trial, (merge.ALL, "cancelled")], False),
             (None, 1, [test, no_trial, (merge.ALL, None)], False),
             ("success", 1, [off, trial, none], False),
