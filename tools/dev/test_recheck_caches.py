@@ -22,17 +22,30 @@ STD = [
     for folder in made(f"library/{name}", "contracts", "theorem")
 ]
 CORE = made("library/core", "contracts", "theorem")
+# Where a module's file may lie, and whether that makes it one that a kernel reads.
+ELSEWHERE = [("A.oantt", 0), ("long/A.oantt", 0), ("run-1/A.oantt", 1), ("records/A.oantt", 1)]
+ELSEWHERE += [("long/more/A.oantt", 1), ("A.oantt/", 1)]
 
 
 class Caches(unittest.TestCase):
-    def run_with(self, program, folders, empty=()):
-        """What the script lists if a build left these, and how it ends. All but `empty` have a checked module."""
+    def run_with(self, program, folders, empty=(), fails=False):
+        """What the script lists if a build left these, and how it ends. All but `empty` have a checked module. Of the folders, one
+        that ends in .oantt or in no-module-files is a file, unless it ends in a slash."""
         with tempfile.TemporaryDirectory() as folder:
             for name in folders:
-                (Path(folder) / name / "long").mkdir(parents=True)
-                (Path(folder) / name / "long" / ("other" if name in empty else "A.oantt")).touch()
+                path = Path(folder) / name
+                if name.endswith((".oantt", "no-module-files")):
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.touch()
+                    continue
+                (path / "long").mkdir(parents=True, exist_ok=True)
+                if not name.endswith("/"):
+                    (path / "long" / ("other" if name in empty else "A.oantt")).touch()
             # It needs a newer bash than the one in a Mac's /bin.
             command = ["bash", RATTLE / "bootstrap/recheck/caches.sh", program]
+            if fails:  # after it has found a file
+                broken = 'find() { command find "$@"; return 1; }; export -f find; exec bash "$@"'
+                command = ["bash", "-c", broken, *command]
             done = subprocess.run(command, env={**os.environ, "BIN": folder}, capture_output=True, text=True)
             listed = [str(Path(line).relative_to(Path(folder).resolve())) for line in done.stdout.splitlines()]
             return listed, done
@@ -77,20 +90,53 @@ class Caches(unittest.TestCase):
                 self.assertNotIn(told, listed)
                 self.assertIn(" has no checked modules in ", done.stderr)
 
+    def test_step_whose_files_no_kernel_reads(self):
+        """antt-core reads a module's file right in the folder or in its `long`. In another one, or as a folder, it is none."""
+        folders = [*LOGIC, *CORE, *made("tests/library/bits", "theorem", "verdict")]
+        told = folders[-2]
+        for file, status in ELSEWHERE:
+            with self.subTest(file=file):
+                listed, done = self.run_with("tests/library/bits", [*folders, f"{told}/{file}"], [told])
+                self.assertEqual((done.returncode, told in listed), (status, status == 0), done.stderr)
+                self.assertEqual(" has no checked modules in " in done.stderr, status == 1)
+
+    def test_search_that_fails(self):
+        """An error of `find` is no answer. Both scripts end, and say which folder it was."""
+        folders = [*LOGIC, *CORE, *made("tests/library/bits", "theorem", "verdict")]
+        listed, done = self.run_with("tests/library/bits", folders, fails=True)
+        self.assertEqual((done.returncode, listed), (1, LOGIC))
+        self.assertRegex(done.stderr, "error: the cache of the contracts of library/core in .* can't be read")
+        for words, error in (("! -type f", "a cache can't be read"), ("-maxdepth 2", "whole can't be read")):
+            with self.subTest(words=words):
+                done = self.session({"whole/A.oantt": False, "other/A.oantt": False}, words)
+                self.assertEqual(done.returncode, 1)
+                self.assertIn(f"error: {error}", done.stderr)
+
+    def session(self, files, fails=""):
+        """How the session begins with two caches that have these, each a folder or a file. `find` with the words `fails` ends
+        with an error, after it has found a file."""
+        broken = f'find() {{ command find "$@"; [[ "$*" != *"{fails}"* ]]; }}; ' if fails else ""
+        script = (
+            f". {RATTLE}/bootstrap/recheck/session.sh; root=. caches=(whole other) ANTT_CORE=none; {broken}prepare; echo passed"
+        )
+        with tempfile.TemporaryDirectory() as folder:
+            for name, is_folder in files.items():
+                path = Path(folder) / name
+                (path if is_folder else path.parent).mkdir(parents=True, exist_ok=True)
+                if not is_folder:
+                    path.touch()
+            command = ["bash", "-euo", "pipefail", "-c", script]
+            return subprocess.run(command, cwd=folder, env=dict(os.environ), capture_output=True, text=True)
+
     def test_session_refuses_a_cache_without_modules(self):
-        script = f". {RATTLE}/bootstrap/recheck/session.sh; root=. caches=(whole other) ANTT_CORE=none; prepare; echo passed"
-        for left, status in (("other/A.oantt", 0), ("other/A.antt", 1), ("other/", 1), ("", 1)):
-            with self.subTest(left=left), tempfile.TemporaryDirectory() as folder:
-                (Path(folder) / "whole").mkdir()
-                (Path(folder) / "whole/A.oantt").touch()
-                if left:
-                    (Path(folder) / "other").mkdir()
-                if not left.endswith("/") and left:
-                    (Path(folder) / left).touch()
-                command = ["bash", "-euo", "pipefail", "-c", script]
-                done = subprocess.run(command, cwd=folder, env=dict(os.environ), capture_output=True, text=True)
+        for left, status in [("A.antt", 1), ("", 1), *ELSEWHERE]:
+            with self.subTest(left=left):
+                done = self.session({"whole/A.oantt": False, f"other/{left}": not left or left.endswith("/")})
                 self.assertEqual(done.returncode, status, done.stderr)
                 self.assertEqual("error: other has no checked modules" in done.stderr, status == 1, done.stderr)
+        done = self.session({"whole/A.oantt": False})  # the other one isn't even there
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("error: a cache can't be read", done.stderr)
 
     def test_step_that_left_no_module_files(self):
         folders = [*LOGIC, *CORE, *made("tests/library/bits", "theorem", "verdict")]
