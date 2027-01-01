@@ -130,6 +130,32 @@ refuses 'hides a link' take false step
 makes_again 'hides a link' step
 unset -f tar
 
+# And so is each of its files, by the hashes that the step packed with them. This stand-in leaves other bytes in one.
+tar() {
+  command tar "$@" && { [[ $* != *-mxf* ]] || echo c > "$6/out/a"; }
+}
+export -f tar
+cp whole "$entry"
+refuses 'other files' take false step
+[ ! -e bin/out ]
+makes_again 'other files' step
+unset -f tar
+# An entry can hold other bytes itself, or have no hashes.
+mkdir other
+tar -xf whole -C other
+[ "$(head -n 1 other/key)" = "$(basename "$entry" .tar)" ]
+echo c > other/out/a
+tar -cf "$entry" -C other out key
+refuses 'other files' take false step
+makes_again 'other files' step
+echo a > other/out/a
+tar -cf "$entry" -C other out key
+run take false step
+basename "$entry" .tar > other/key
+tar -cf "$entry" -C other out key
+refuses 'other files' take false step
+makes_again 'other files' step
+
 # A member that is no result stays in the archive.
 cp whole "$entry"
 tar -rf "$entry" new
@@ -271,9 +297,9 @@ for ends in false 'kill -9 $$' 'kill -9 $PPID'; do
   fi
   left - - began
 done
-# Nor does one that leaves no output. Then the receipt is never whole, and keeps the name that nobody reads.
+# Nor does one that leaves no output.
 if keyless :; then echo 'passed without an output'; exit 1; fi
-rm receipts/new.*
+grep -qF "isn't there" errors
 left - - began
 # Each output has the hash of its whole file, also in another module's folder.
 printf '%s\n' bin/external/other/out bin/external/other/one > outputs
