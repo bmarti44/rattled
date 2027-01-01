@@ -1,16 +1,18 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: `in_order` is an index that reads its items in order.
 
 -- An index gives the same answers as the list that it was built from.
 
 mod Indexing {𝓁} where
-from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌/◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌/◌
 from RattleContracts.Crate {𝓁} use item_in
 from RattleGuarantees.Index use Index, entry, find, find_along, insert, insert_along, no_entries
 from RattleSpecs.Crate {𝓁} use Items
 from native.Bool use eqb
+from native.Nat use div-div-eq-div-mul, div-one
 from std.Bool use Bool, false, true
-from std.List use [], ◌∷◌
+from std.List use List, [], ◌∷◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
@@ -122,3 +124,158 @@ mod _ {ℓ} {X : Type ℓ} where
                   keeps_others one.0 id e one.1 (index_of rest) one.0 id ∙ find-index_of rest id
             ])
         refl
+
+-- ---- An index that reads its items in order
+
+mod _ {ℓ} {X : Type ℓ} where
+  -- Those whose keys have a 0 at `scale`, which is a power of two.
+  abbrev pub with_0 : (scale : ℕ) → Items X → Items X
+  with_0 _ [] = []
+  with_0 scale (one ∷ rest) = elim (one.0 / scale % 2) [
+    | zero ↦ one ∷ with_0 scale rest
+    | suc _ ↦ with_0 scale rest
+  ]
+
+  abbrev pub with_1 : (scale : ℕ) → Items X → Items X
+  with_1 _ [] = []
+  with_1 scale (one ∷ rest) = elim (one.0 / scale % 2) [
+    | zero ↦ with_1 scale rest
+    | suc _ ↦ one ∷ with_1 scale rest
+  ]
+
+  -- `index_of` reads each item before it finds one. This has the first item at its root, so it reads only
+  -- those that come before the one that is wanted. It is at most as deep as `room` is long.
+  abbrev in_turn {κ} : {Y : Type κ} (room : List Y) (scale : ℕ) → Items X → Index X
+  in_turn (_ ∷ room) scale (one ∷ rest) =
+      entry one.0 one.1 (in_turn room (scale * 2) (with_0 scale rest))
+        (in_turn room (scale * 2) (with_1 scale rest))
+  in_turn _ _ _ = no_entries
+
+  abbrev HasRoom {κ} : {Y : Type κ} → List Y → Items X → Type 0
+  HasRoom _ [] = Unit
+  HasRoom [] (_ ∷ _) = ⊥
+  HasRoom (_ ∷ room) (_ ∷ rest) = HasRoom room rest
+
+  more_room {κ} : {Y : Type κ} (y : Y) (room : List Y) (items : Items X)
+      → HasRoom room items
+      → HasRoom (y ∷ room) items
+  more_room _ _ [] _ = tt
+  more_room _ [] (_ ∷ _) never = absurd never
+  more_room _ (z ∷ room) (_ ∷ rest) has = more_room z room rest has
+
+  room_for_0 {κ} : {Y : Type κ} (scale : ℕ) (room : List Y) (items : Items X)
+      → HasRoom room items
+      → HasRoom room (with_0 scale items)
+  room_for_0 _ _ [] _ = tt
+  room_for_0 _ [] (_ ∷ _) never = absurd never
+  room_for_0 scale (y ∷ room) (one ∷ rest) has =
+      let later = room_for_0 scale room rest has in
+      elim (one.0 / scale % 2)
+        as (λ bit. HasRoom (y ∷ room) (elim bit as (λ _. Items X) [
+          | zero ↦ one ∷ with_0 scale rest
+          | suc _ ↦ with_0 scale rest
+        ])) [ zero ↦ later | suc _ ↦ more_room y room (with_0 scale rest) later ]
+
+  room_for_1 {κ} : {Y : Type κ} (scale : ℕ) (room : List Y) (items : Items X)
+      → HasRoom room items
+      → HasRoom room (with_1 scale items)
+  room_for_1 _ _ [] _ = tt
+  room_for_1 _ [] (_ ∷ _) never = absurd never
+  room_for_1 scale (y ∷ room) (one ∷ rest) has =
+      let later = room_for_1 scale room rest has in
+      elim (one.0 / scale % 2)
+        as (λ bit. HasRoom (y ∷ room) (elim bit as (λ _. Items X) [
+          | zero ↦ with_1 scale rest
+          | suc _ ↦ one ∷ with_1 scale rest
+        ])) [ zero ↦ more_room y room (with_1 scale rest) later | suc _ ↦ later ]
+
+  found_in_0 : (key scale : ℕ)
+      → key / scale % 2 ≡ 0
+      → (items : Items X) → item_in (with_0 scale items) key ≡ item_in items key
+  found_in_0 _ _ _ [] = refl
+  found_in_0 key scale even (one ∷ rest) =
+      let later = found_in_0 key scale even rest in
+      (elim (one.0 / scale % 2)
+          as (λ bit.
+            one.0 / scale % 2 ≡ bit
+            → item_in
+                (elim bit as (λ _. Items X) [
+                  | zero ↦ one ∷ with_0 scale rest
+                  | suc _ ↦ with_0 scale rest
+                ])
+                key
+              ≡ unless (eqb one.0 key) one.1 (item_in rest key)) [
+                | zero ↦ λ _ i. unless (eqb one.0 key) one.1 (later i)
+                | suc n ↦ λ odd.
+                    let differs : eqb one.0 key ≡ false = grind only (even, odd) in
+                    later ∙ λ i. unless (sym differs i) one.1 (item_in rest key)
+              ])
+        refl
+
+  found_in_1 : (key scale n : ℕ)
+      → key / scale % 2 ≡ suc n
+      → (items : Items X) → item_in (with_1 scale items) key ≡ item_in items key
+  found_in_1 _ _ _ _ [] = refl
+  found_in_1 key scale n odd (one ∷ rest) =
+      let later = found_in_1 key scale n odd rest in
+      (elim (one.0 / scale % 2)
+          as (λ bit.
+            one.0 / scale % 2 ≡ bit
+            → item_in
+                (elim bit as (λ _. Items X) [
+                  | zero ↦ with_1 scale rest
+                  | suc _ ↦ one ∷ with_1 scale rest
+                ])
+                key
+              ≡ unless (eqb one.0 key) one.1 (item_in rest key)) [
+                | zero ↦ λ even.
+                    let differs : eqb one.0 key ≡ false = grind only (even, odd) in
+                    later ∙ λ i. unless (sym differs i) one.1 (item_in rest key)
+                | suc _ ↦ λ _ i. unless (eqb one.0 key) one.1 (later i)
+              ])
+        refl
+
+  find_below {κ} : {Y : Type κ} (key scale : ℕ) (room : List Y) (items : Items X)
+      → HasRoom room items
+      → find_along key (in_turn room scale items) (key / scale) ≡ item_in items key
+  find_below _ _ [] [] _ = refl
+  find_below _ _ (_ ∷ _) [] _ = refl
+  find_below _ _ [] (_ ∷ _) never = absurd never
+  find_below key scale (_ ∷ room) (one ∷ rest) has =
+      let even = in_turn room (scale * 2) (with_0 scale rest) in
+      let odd = in_turn room (scale * 2) (with_1 scale rest) in
+      let next = div-div-eq-div-mul key scale 2 in
+      let below : key / scale % 2 ≡ key / scale % 2
+          → by_bit (key / scale % 2) (find_along key even (key / scale / 2))
+              (find_along key odd (key / scale / 2))
+            ≡ item_in rest key =
+        elim (key / scale % 2)
+          as (λ bit.
+            key / scale % 2 ≡ bit
+            → by_bit bit (find_along key even (key / scale / 2))
+                (find_along key odd (key / scale / 2))
+              ≡ item_in rest key) [
+                | zero ↦ λ is_0.
+                    ap (find_along key even) next
+                    ∙ find_below key (scale * 2) room (with_0 scale rest)
+                        (room_for_0 scale room rest has)
+                    ∙ found_in_0 key scale is_0 rest
+                | suc n ↦ λ is_1.
+                    ap (find_along key odd) next
+                    ∙ find_below key (scale * 2) room (with_1 scale rest)
+                        (room_for_1 scale room rest has)
+                    ∙ found_in_1 key scale n is_1 rest
+              ] in
+      λ i. unless (eqb one.0 key) one.1 (below refl i)
+
+  has_room : (items : Items X) → HasRoom items items
+  has_room [] = tt
+  has_room (_ ∷ rest) = has_room rest
+
+  abbrev pub in_order : Items X → Index X
+  in_order items = in_turn items 1 items
+
+  pub find-in_order : (items : Items X) (key : ℕ) → find (in_order items) key ≡ item_in items key
+  find-in_order items key =
+      ap (find_along key (in_order items)) (sym (div-one key))
+      ∙ find_below key 1 items items (has_room items)
