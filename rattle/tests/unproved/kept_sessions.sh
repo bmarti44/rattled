@@ -740,6 +740,9 @@ below_limit() {
         ! has_said 'this session has reached its limit'
 }
 
+# The most that the session has held so far, in bytes.
+highest() { awk '/^VmHWM:/ { print $2 * 1024 }' "/proc/$server/status"; }
+
 # Count mapped files against the total. Even one copy of the edit in anonymous
 # memory or swap must fail the second check, both at handover and when idle.
 released_memory() {
@@ -820,10 +823,12 @@ meanwhile() {
     release_build on
     built
     # The limit comes from a session that had touched only a part of the executable (see `measure_small_build`). So the build
-    # of everything can take this one past it. Then it says so, and a process answers, which saves for itself.
+    # of everything can take this one past it. Then it says so, and a process answers, which saves for itself. But that has to
+    # be true: one that gives up while it waits for room holds a good quarter less. Linux can say up to 1.5 MiB too little.
     by_either
     if [[ $by == 'a process' ]]; then
         says_once 'this session has reached its limit'
+        [[ $(highest) -gt $((limit - (3 << 19))) ]] || fail "it gives up below its limit of $limit, with $(highest) bytes at most"
         found=none
     else
         found=save
