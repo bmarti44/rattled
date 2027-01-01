@@ -67,6 +67,7 @@ jobs:
           sudo sysctl --quiet --write kernel.perf_event_paranoid=0
           perf stat -a -e cpu-clock true
       - name: Measure on the same inputs in both orders
+        id: timing
         run: |
           cat > "$RUNNER_TEMP/work.c" <<'EOF'
           #include <stdint.h>
@@ -87,11 +88,21 @@ jobs:
           EOF
           cc -rdynamic -fno-omit-frame-pointer -O2 "$RUNNER_TEMP/work.c" -o "$RUNNER_TEMP/work"
           python3 -B tools/ci/probe.py "$RUNNER_TEMP/work"
-      - name: Restore the runner setting before keeping results
+      - name: Restore the runner setting after calibration
+        id: restore
         if: ${{ always() && steps.counter.outputs.before != '' }}
         env:
           BEFORE: ${{ steps.counter.outputs.before }}
         run: sudo sysctl --quiet --write "kernel.perf_event_paranoid=$BEFORE"
+      - name: Check the real programs after the full trial's launcher has restored the limit
+        if: ${{ !cancelled() && steps.timing.outcome != 'skipped' && steps.restore.outcome == 'success' }}
+        env:
+          SAMPLE_MACHINE: 'true'
+        run: |
+          before=$(cat /proc/sys/kernel/perf_event_paranoid)
+          tools/ci/perf-window tools/ci/samples.py start
+          test "$(cat /proc/sys/kernel/perf_event_paranoid)" = "$before"
+          python3 -B tools/ci/probe.py --real
       - name: Keep only the aggregates
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

@@ -6,7 +6,7 @@ set -euo pipefail
 
 [[ ${SAMPLE_MACHINE:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted && ${RUNNER_OS:-} == Linux ]] || exit 1
 [[ ${GITHUB_REPOSITORY:-} == bmarti44/rattled && ${GITHUB_EVENT_NAME:-} == workflow_dispatch ]] || exit 1
-[[ ${GITHUB_REF:-} == refs/heads/trial/where && $EUID != 0 ]] || exit 1
+[[ ( ${GITHUB_REF:-} == refs/heads/trial/where || ${GITHUB_REF:-} == refs/heads/trial/where-probe-2 ) && $EUID != 0 ]] || exit 1
 [[ $# == 2 && $1 == tools/ci/samples.py && $2 == start ]] || exit 1
 
 setting=/proc/sys/kernel/perf_event_paranoid

@@ -180,14 +180,14 @@ def coverage(data, pids):
 if __name__ == "__main__":
     if os.geteuid() == 0:
         sys.exit("profile as the runner user only")
-    worker = Path(sys.argv[1]).resolve()
-    ok = compare(worker)
-    with tempfile.TemporaryDirectory() as root:
-        start(root)
-        seen = defaultdict(set)
-        try:
-            workloads(worker.with_name("rattle"), Path(root), seen)
-        finally:
-            samples.main("stop")
-        if not coverage(saved("real"), seen) or not ok:
-            sys.exit("check overhead, function names and both known leaves before a full run")
+    if sys.argv[1] == "--real":
+        with tempfile.TemporaryDirectory() as root:
+            seen = defaultdict(set)
+            try:
+                workloads(Path(os.environ["RUNNER_TEMP"]) / "rattle", Path(root), seen)
+            finally:
+                samples.main("stop")
+            if not coverage(saved("real"), seen):
+                sys.exit("check the cost and named coverage of the real programs before a full run")
+    elif not compare(Path(sys.argv[1]).resolve()):
+        sys.exit("check the answers, overhead and both known leaves before a full run")
