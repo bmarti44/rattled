@@ -169,7 +169,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: tools/ci/kept_antt.py find
-      # If this fails, each job that needs AnTT compiles its own.
+      # If this fails, each job that needs AnTT compiles its own, and the one that compares has no list and is red.
       - name: Compile it
         id: made
         if: ${{ !steps.earlier.outputs.name }}
@@ -301,7 +301,7 @@ jobs:
           cmp build/whole "bazel-bin/$TESTS/rattle.whole"
       - name: Compare AnTT with the one that the tests take
         env:
-          FILES: ${{ needs.compile-antt.outputs.key && needs.compile-antt.outputs.files }}
+          FILES: ${{ needs.compile-antt.outputs.files }}
         run: tools/ci/kept_antt.py compare
       - name: See that another module can use it
         if: ${{ !cancelled() }}
@@ -369,7 +369,7 @@ jobs:
           path: rattle/build/kept-antt
       - name: Put it where Bazel finds it, or compile it here
         env:
-          FILES: ${{ needs.compile-antt.outputs.key && needs.compile-antt.outputs.files }}
+          FILES: ${{ needs.compile-antt.outputs.files }}
         run: tools/ci/kept_antt.py take
       # Ubuntu's handler reads all of a program that crashes, and with no limit the first stack is as large as the memory.
       - name: Turn off core dumps

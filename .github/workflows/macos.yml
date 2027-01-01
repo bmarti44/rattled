@@ -332,7 +332,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: tools/ci/kept_antt.py find
-      # If this fails, each job that needs AnTT compiles its own.
+      # If this fails, each job that needs AnTT compiles its own, and the one that compares has no list and is red.
       - name: Compile it
         id: made
         if: ${{ !steps.earlier.outputs.name }}
@@ -499,7 +499,7 @@ jobs:
         run: time bazelisk build --noshow_progress @antt_src//:antt
       - name: Compare it with the one that the tests take
         env:
-          FILES: ${{ needs.compile-antt.outputs.key && needs.compile-antt.outputs.files }}
+          FILES: ${{ needs.compile-antt.outputs.files }}
         run: tools/ci/kept_antt.py compare
       - name: Build and run a program, which has to be the same file as on Linux
         working-directory: rattle
@@ -624,7 +624,7 @@ jobs:
           path: rattle/build/kept-antt
       - name: Put it where Bazel finds it, or compile it here
         env:
-          FILES: ${{ needs.compile-antt.outputs.key && needs.compile-antt.outputs.files }}
+          FILES: ${{ needs.compile-antt.outputs.files }}
         run: tools/ci/kept_antt.py take
       - name: Run the tests
         env:

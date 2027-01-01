@@ -2460,7 +2460,9 @@ esac
                     self.assertTrue(step.endswith("          path: compiler"), name)
                     self.assertTrue(following.endswith("        run: tools/ci/take-compiler compiler"), name)
                     self.assertIn("SHA256: ${{ needs.compiler.outputs.sha256 }}\n", following)
-        files = "FILES: ${{ needs.compile-antt.outputs.name && needs.compile-antt.outputs.files }}\n"
+        # The list is there even if the upload failed, and then what each job compiled is still compared with it.
+        files = "FILES: ${{ needs.compile-antt.outputs.files }}\n"
+        self.assertIn("\n      files: ${{ steps.made.outputs.files || steps.earlier.outputs.files }}\n", antt)
         self.assertIn(files, independent)
         for name in ("test", "arm64", "all-tests"):
             self.assertRegex(jobs[name], r"\n    needs: \[compiler, compile-antt[],]")
@@ -2614,7 +2616,8 @@ esac
                 for job in (again, tests):
                     self.assertIn(f"    needs: [{before}, compile-antt]\n", job)
                     self.assertIn(f"    runs-on: {machine}\n", job)
-                    self.assertIn("FILES: ${{ needs.compile-antt.outputs.key && needs.compile-antt.outputs.files }}\n", job)
+                    self.assertIn("FILES: ${{ needs.compile-antt.outputs.files }}\n", job)
+                self.assertIn("\n      files: ${{ steps.earlier.outputs.files || steps.made.outputs.files }}\n", antt)
                 # A release calls both workflows, so the names that they keep it by have to differ in plain words.
                 made = re.findall(
                     r"^          name: (antt-\S+-)\$\{\{ steps.earlier.outputs.key \|\| steps.made", antt, re.MULTILINE
