@@ -327,6 +327,8 @@ class Ready(unittest.TestCase):
                 data = json.loads(record.read_text(encoding="utf-8"))
                 github.offline, github.fresh = data["offline"], data["fresh"]
                 github.log_attempts = data["log_attempts"]
+            record = Path(folder, "evidence", str(TESTS), "run.json")
+            github.last_job = json.loads(record.read_text(encoding="utf-8")).get("last_job") if record.exists() else None
         missing = {row.number: row.missing for row in rows if row.missing} | ({0: trouble} if trouble else {})
         self.assertEqual(holds, not missing)
         self.assertEqual(
@@ -375,6 +377,10 @@ class Ready(unittest.TestCase):
                     github.uploaded[ready.REST] = f"2027-01-01T{made}Z"
                 missing, text = self.judged(github)
                 self.assertEqual(not missing, good, missing)
+                # GitHub forgets these times. So what is kept has to show why the results count, or that there were none.
+                job = {"name": "all tests", "started_at": "2027-01-01T00:10:00Z", "completed_at": "2027-01-01T00:40:00Z"}
+                own = {"id": f"{TESTS}:part-rest", "created_at": f"2027-01-01T{made}Z"} if "00:10" <= made <= "00:40:00" else None
+                self.assertEqual(github.last_job, {"job": job, "upload": own})
                 self.assertEqual("1 of 4 targets have no good result, such as //tests/errors:errors_test" in text, not good)
                 if rest and good and made > "00:10":
                     for time in ("started_at", "completed_at"):  # then nobody can say whose it is

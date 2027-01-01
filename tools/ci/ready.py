@@ -187,7 +187,7 @@ class Run:
         self.wrong, self.archives, self.offline, self.fresh = [], {}, set(), set()
         self.mac_verdict, self.ordered, self.whole = set(), set(), set()
         self.arm_recheck, self.arm_files, self.log_attempts = set(), [], []
-        self.proof_checks = []
+        self.proof_checks, self.last_job = [], None
         if said["head_sha"] != commit:
             self.wrong.append(f"{self.name} is of another commit, {said['head_sha'][:10]}")
         if said["event"] not in ("workflow_dispatch", "push", "schedule") or said["head_repository"]["full_name"] != REPOSITORY:
@@ -267,8 +267,13 @@ class Run:
                 self.wrong.append(f"{self.name} has {len(last)} jobs `{merge.ALL}`, and one has to judge all others")
                 return
             # That job uploads part-rest if it repeats tests needing AVX-512. An earlier attempt's doesn't count.
-            if not own_rest(jobs, listed):
+            own = own_rest(jobs, listed)
+            if not own:
                 self.artifacts.pop(REST, None)
+            self.last_job = {
+                "job": {key: last[0].get(key) for key in ("name", "started_at", "completed_at")},
+                "upload": own and {key: own[key] for key in ("id", "created_at")},
+            }
             # A missing job and its missing lookup could agree above. Each numbered upload needs its own successful job.
             for name in self.artifacts:
                 part = re.fullmatch(r"part-([1-9][0-9]*)", name)
@@ -382,6 +387,7 @@ class Report:
             kept = {"run": run.said, "jobs": run.jobs, "compilers": sorted(run.compilers), "archives": archives}
             if run.file == "tests.yml":
                 kept["proof_checks"] = run.proof_checks
+                kept["last_job"] = run.last_job  # and the results that it added, if it had any to add
             if run.file == "release.yml":
                 kept["offline"] = sorted(run.offline)
                 kept["fresh"] = sorted(run.fresh)
