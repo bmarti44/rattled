@@ -13,7 +13,8 @@ Two different parts prove each crate in shares.json from scratch, and four prove
 their machines. What a part makes later is compared too, but is no such copy. The others may take any copy. The last job is red
 unless all copies and all that was taken have equal bytes. One of the two leaves out the files of the modules that AnTT
 checked, which no other part gets and no step reads. The last job is red unless the other one has them. shares.json has the
-crates that at least two parts need and whose theorem took 10 processor seconds or more. They are in groups that rest on much
+crates that at least two parts need and whose theorem took 10 processor seconds or more, and a few smaller ones whose
+contracts are expensive. The prices still count just the theorems. They are in groups that rest on much
 the same contracts, since a part first checks those of every crate below its share. checked.sh finds a step only under its key,
 which covers the compiler, the command, the environment and every input. A part never takes a step of its own share, and is red
 if it can't make one.
