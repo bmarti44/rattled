@@ -18,7 +18,6 @@ that no proved program or library rests on, such as those of a program's own tes
 import contextlib
 import json
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -436,6 +435,15 @@ def lines_of(output):
     return file.read_text(encoding="utf-8", errors="replace").splitlines() if file.is_file() else []
 
 
+def variant_logs(events):
+    """Each shard has its own test.log. Take only logs named by this invocation, also for an unsharded test."""
+    for event in all_events(events):
+        if event.get("id", {}).get("testResult", {}).get("label") == VARIANTS:
+            for output in event.get("testResult", {}).get("testActionOutput", []):
+                if output["name"] == "test.log":
+                    yield from lines_of(output)
+
+
 def is_good(result):
     return result["status"].startswith(("PASSED", "BUILT"))
 
@@ -724,8 +732,10 @@ def main(part, parts, *words):
     found = results(events, targets, ended)
     if variants:
         found[VARIANTS]["variants"] = variants
-        with contextlib.suppress(OSError):  # it has the time of each program, for costs.py
-            shutil.copyfile(RATTLE / "bazel-testlogs/tests/programs/variants_test/test.log", f"variants-{part}.log")
+        # Only costs.py needs the time of each program.
+        with contextlib.suppress(OSError), Path(f"variants-{part}.log").open("w", encoding="utf-8") as file:
+            for line in variant_logs(events):
+                print(line, file=file)
     Path(f"results-{part}-of-{parts}.json").write_text(json.dumps(found, indent=1), encoding="utf-8")
     lines = report(found)
     lines[0] += "".join(f", with {option}" for option in options)

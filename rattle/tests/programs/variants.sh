@@ -1379,16 +1379,25 @@ free=$(awk '/^MemAvailable:/ { print int($2 / 1000000) }' /proc/meminfo)
 at_once=$(($(nproc) / 4))
 ((at_once <= free / 8)) || at_once=$((free / 8))
 ((at_once >= 4)) || at_once=4
-# With VARIANTS=2/3 it takes the second of three parts, so that several machines can share the work, and with a name just that
-# program. The longest start first. The seconds are from x86-64 machines with 4 processors, with 4 programs at once. They only
-# divide and order, and a program without a number counts as one of 30.
-seconds="cells 1030 sending 880 operators 860 slices 840 integers 820 iterators 820 elementary 810 refusals 710
-options 640 strings 640 moves 630 guard 600 streams 600 digits_core 560 assuming 550 system 520 digits_std 490 boxes
-480 collections 470 waits 410 strs 390 raw_pointers 360 defaults 320 allowing 300 destructors 300 quadratic 200 hello
-190 counter 170 linux 150 shapes 150 noting 140 asm_identity 130 allocator 120 writers 110 keyed 100 text 90 tied 90
-vec 90 marks 80 cp 70 families 70 separate 60 set 60"
+# Each machine gets a share (VARIANTS=2/4 means the second of four), or a developer names one program.
+# Give the longest program left to the lightest machine, then divide each share the same way among Bazel's shards.
+# Approximate processor seconds from run 53146121848, less the repeated builds of arena and numbers. They affect
+# only where a program runs. A program with no entry counts for 20.
+seconds="operators 945 cells 830 integers 795 strings 630 iterators 615 streams 565 digits_std 520 collections 515
+slices 470 options 445 sending 430 strs 420 refusals 420 moves 415 waits 385 elementary 370 digits_core 340 system 315
+allowing 315 raw_pointers 310 guard 290 defaults 280 destructors 255 boxes 220 assuming 200 asm_identity 195 hello 155
+counter 150 shapes 130 quadratic 125 text 120 noting 95 writers 90 linux 90 keyed 85 allocator 80 set 70 separate 70
+tied 65 cp 60 marks 60 vec 55 local 50 cat 50 replace 50 vectors 50 dekker 45 families 40 queue 40 importing 30 steps 30
+promised 30 echo 30"
 programs=$(compgen -A function check_ | sed 's/^check_//')
 wanted=${VARIANTS:-1/1}
+shards=${TEST_TOTAL_SHARDS-} shard=${TEST_SHARD_INDEX-}
+if [[ ! -v TEST_TOTAL_SHARDS && ! -v TEST_SHARD_INDEX ]]; then shards=1 shard=0; fi
+if [[ ! $shards =~ ^[1-9][0-9]*$ || ! $shard =~ ^(0|[1-9][0-9]*)$ ]] || ! [ "$shard" -lt "$shards" ]; then
+    echo "error: no such shard $shard of $shards" >&2
+    exit 2
+fi
+[[ -z ${TEST_SHARD_STATUS_FILE:-} ]] || touch "$TEST_SHARD_STATUS_FILE"
 case $wanted in
     */*)
         if [[ ! $wanted =~ ^[1-9][0-9]*/[1-9][0-9]*$ ]] ||
@@ -1399,15 +1408,20 @@ case $wanted in
         programs=$(
             awk '
                 NR == FNR { for (i = 1; i < NF; i += 2) takes[$i] = $(i + 1); next }
-                { print ($1 in takes ? takes[$1] : 30), $1 }
-            ' <(echo $seconds) <(echo "$programs") | sort -k1,1nr -k2,2 |
-                awk -v part="${wanted%/*}" -v parts="${wanted#*/}" '
-                    { least = 1; for (i = 2; i <= parts; i++) if (sum[i] < sum[least]) least = i }
-                    { sum[least] += $1; if (least == part) print $2 }
+                { print ($1 in takes ? takes[$1] : 20), $1 }
+            ' <(echo $seconds) <(echo "$programs") | LC_ALL=C sort -k1,1nr -k2,2 |
+                awk -v part="${wanted%/*}" -v parts="${wanted#*/}" -v shard="$shard" -v shards="$shards" '
+                    function take(sum, count,   i, least) {
+                        least = 0
+                        for (i = 1; i < count; i++) if (sum[i] < sum[least]) least = i
+                        sum[least] += $1
+                        return least
+                    }
+                    take(machines, parts) + 1 == part && take(local_load, shards) == shard { print $2 }
                 '
         )
         ;;
-    *) programs=$wanted ;;
+    *) programs=$wanted; ((shard == 0)) || programs= ;;
 esac
 for program in $programs; do
     while (($(jobs -r | wc -l) >= at_once)); do wait -n || true; done

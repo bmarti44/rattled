@@ -255,6 +255,18 @@ class OnGithub(unittest.TestCase):
             (self.log.parent / f"results-{number}-of-{len(results)}.json").write_text(json.dumps(result))
         return upstream.gathered(self.log.parent)
 
+    def test_times_of_every_shard_of_variants(self):
+        def event(label, shard):
+            log = self.log.with_name(f"log {shard}")
+            log.write_text(f"program {shard}\n")
+            return {
+                "id": {"testResult": {"label": label, "shard": shard}},
+                "testResult": {"status": "PASSED", "testActionOutput": [{"name": "test.log", "uri": log.as_uri()}]},
+            }
+
+        self.found(event(upstream.VARIANTS, 2), event("//other:test", 3), event(upstream.VARIANTS, 1))
+        self.assertEqual(list(upstream.variant_logs(self.events)), ["program 2", "program 1"])
+
     def test_all_shares_of_variants_must_run_and_pass(self):
         variants, other = upstream.VARIANTS, {upstream.OTHER_MODULE: {"status": "PASSED"}}
         good = [{variants: {"status": "PASSED", "variants": f"{i}/4"}} for i in range(1, 5)]
