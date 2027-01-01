@@ -30,7 +30,8 @@ on:
         description: true, if none of its jobs was skipped. One that failed makes the gate red
         value: >-
           ${{ inputs.machine && jobs.checks.outputs.ran_all
-              || jobs.programs.outputs.ran && jobs.tests.outputs.ran && jobs.checks.outputs.ran_1 && jobs.checks.outputs.ran_2 }}
+              || jobs.programs.outputs.ran && jobs.checks.outputs.ran_1 && jobs.checks.outputs.ran_2
+              && jobs.tests.outputs.ran_1 && jobs.tests.outputs.ran_2 && jobs.tests.outputs.ran_3 }}
 
 permissions:
   contents: read
@@ -153,8 +154,8 @@ jobs:
     runs-on: ${{ inputs.machine || 'ubuntu-24.04' }}
     timeout-minutes: 350
     # GitHub puts the outputs of all parts together, and of one name keeps the last that isn't empty. So each part speaks for itself.
-    # If only one is started again, the other keeps what it said. For the tests below one name will do, since their accounts show
-    # whether a part is missing. https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idoutputs
+    # If only one is started again, the other keeps what it said. The same holds for the tests below.
+    # https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idoutputs
     # and https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs
     outputs:
       ran_all: ${{ steps.part.outputs.ran_all }}
@@ -218,7 +219,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     outputs:
-      ran: ${{ steps.part.outputs.ran }}
+      ran_1: ${{ steps.part.outputs.ran_1 }}
+      ran_2: ${{ steps.part.outputs.ran_2 }}
+      ran_3: ${{ steps.part.outputs.ran_3 }}
     strategy:
       fail-fast: false
       matrix:
@@ -248,7 +251,7 @@ jobs:
           PATH=$(echo /opt/hostedtoolcache/Python/3.13.*/x64/bin):$PATH
           (cd antt && rustup toolchain install)
           tools/ci/measure.py antt antt/devloop.sh --job="tests-$SHARE" --handed="$RUNNER_TEMP/handed"
-          echo ran=true >> "$GITHUB_OUTPUT"
+          echo ran_${{ matrix.part }}=true >> "$GITHUB_OUTPUT"
 
       - name: Keep what used the processors
         if: ${{ !cancelled() }}

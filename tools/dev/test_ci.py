@@ -2702,7 +2702,7 @@ esac
         self.assertIn('run: tools/ci/antt-gate "$MAIN" "$RAN"\n', asks)
         for name, output in (("MAIN", "main"), ("RAN", "ran")):
             self.assertIn(f"\n          {name}: ${{{{ needs.antt.outputs.{output} }}}}\n", asks)
-        for step, does in (gets, "pattern: antt-gate-*\n"), (adds_up, 'par_tests.py account "${accounts[@]}"'):
+        for step, does in (gets, "pattern: antt-gate-*\n"), (adds_up, 'par_tests.py account "$SHARES" "${accounts[@]}"\n'):
             self.assertIn("\n        if: ${{ steps.gate.outputs.needed }}\n", step)
             self.assertIn(does, step)
         # ARM64's parts are added up too, in a job of its own that has no condition.
@@ -2717,15 +2717,21 @@ esac
         self.assertNotIn(" if: ", accounts)
         script, of_arm = (textwrap.dedent(it.partition("        run: |\n")[2].partition("\n\n")[0]) for it in (adds_up, accounts))
         self.assertEqual(of_arm.strip(), script.strip())
+        # Each says how many accounts there have to be: one on a large machine, and ARM64's last part has no tests.
+        of_gate, of_arm = (len(json.loads(it)) for it in re.findall(r"\n        part: (\[1, .*\])\n", gate + parts))
+        self.assertIn(f"\n          SHARES: ${{{{ inputs.machine && 1 || {of_gate} }}}} #", adds_up)
+        self.assertIn(f"\n          SHARES: {of_arm - 1} #", accounts)
         account = {"all": {"": [1, hashlib.sha256(b'["a"]').hexdigest()]}, "here": {"": ["a"]}, "share": [1, 1]}
         with tempfile.TemporaryDirectory() as at:
             (Path(at) / "antt").symlink_to(CI.parents[1] / "antt")
-            for files, status in (
-                (None, 1),
-                ([], 1),
-                (["account.json"], 0),
-                (["1/account.json"], 0),
-                (["1/account.json", "2/account.json"], 1),
+            for files, shares, status in (
+                (None, 1, 1),
+                ([], 1, 1),
+                (["account.json"], 1, 0),
+                (["1/account.json"], 1, 0),
+                (["1/account.json"], 3, 1),
+                (["1/account.json"], "", 1),
+                (["1/account.json", "2/account.json"], 1, 1),
             ):
                 shutil.rmtree(Path(at, "gate"), ignore_errors=True)
                 if files is not None:  # GitHub makes no folder if it finds nothing
@@ -2733,8 +2739,9 @@ esac
                 for file in files or ():
                     Path(at, "gate", file).parent.mkdir(exist_ok=True)
                     Path(at, "gate", file).write_text(json.dumps(account))
-                done = subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=at, capture_output=True, text=True)
-                self.assertEqual(done.returncode, status, (files, done.stdout, done.stderr))
+                env = os.environ | {"SHARES": str(shares)}
+                done = subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=at, env=env, capture_output=True, text=True)
+                self.assertEqual(done.returncode != 0, bool(status), (files, shares, done.stdout, done.stderr))
 
     def test_the_jobs_of_antts_gate_ask_for_all_of_its_parts(self):
         text = (CI.parents[1] / ".github/workflows/antt.yml").read_text(encoding="utf-8")
@@ -2791,7 +2798,7 @@ esac
         ran = re.search(r"\n      ran:\n        description: .*\n        value: >-\n((?: {10}.*\n)+)", text)[1]
         ran = re.fullmatch(r"\$\{\{ (.*) \}\}", " ".join(ran.split()))[1].replace("&&", "and").replace("||", "or")
         ran = re.sub(r"\bjobs\.(\w+)\.outputs\.ran(\w*)", r"\1\2", ran).replace("inputs.", "")
-        names = ("programs", "tests", "checks_1", "checks_2", "checks_all")
+        names = ("programs", "checks_1", "checks_2", "tests_1", "tests_2", "tests_3", "checks_all")
         self.assertEqual({*re.findall(r"\w+", ran)}, {"machine", "and", "or", *names})
         for machine, whole in (("", names[:-1]), ("a-label", names[-1:])):
             for said in itertools.product(("", "true"), repeat=len(names)):
@@ -2800,12 +2807,11 @@ esac
                     continue  # the job `checks` has one part on a large machine, and there are no other jobs
                 expected = "true" if all(case[name] for name in whole) else ""  # as tools/ci/antt-gate reads it
                 self.assertEqual(eval(ran, {}, case), expected, case)
-        # Of outputs with one name GitHub keeps the last, so that one part would speak for another that is missing. Each of the
-        # shares of the tests keeps an account as well, which the last job of tests.yml adds up.
-        checks = text.partition("\n  checks:\n")[2].partition("\n  tests:\n")[0]
-        outputs = re.search(r"\n    outputs:\n((?: {6}.*\n)+)", checks)[1]
-        every = "".join(f"      ran_{part}: ${{{{ steps.part.outputs.ran_{part} }}}}\n" for part in ("all", 1, 2))
-        self.assertEqual(outputs, every)
+        # Of outputs with one name GitHub keeps the last, so that one part would speak for another that is missing.
+        checks, _, tests = text.partition("\n  checks:\n")[2].partition("\n  tests:\n")
+        for job, parts in (checks, ("all", 1, 2)), (tests, (1, 2, 3)):
+            outputs = re.search(r"\n    outputs:\n((?: {6}.*\n)+)", job)[1]
+            self.assertEqual(outputs, "".join(f"      ran_{k}: ${{{{ steps.part.outputs.ran_{k} }}}}\n" for k in parts))
         self.assertNotRegex(text, r"\b(exclude|include):")
         # A job says so only after its part of the gate has passed.
         needed = r"(?:        if: \$\{\{ needs\.needed\.outputs\.needed \}\}\n)?"
@@ -2813,9 +2819,10 @@ esac
             rf"        id: part\n{needed}(?:        env:\n(?: {{10}}.*\n)+)?        run: \|\n((?: {{10}}.*\n)+)", text
         )
         self.assertEqual(len(parts), 3)
-        self.assertEqual(text.count("      ran: ${{ steps.part.outputs.ran }}\n"), 2)
+        self.assertEqual(text.count("      ran: ${{ steps.part.outputs.ran }}\n"), 1)
         self.assertEqual(len(re.findall(r"echo ran.*=true", text)), 3)
-        for part, number in ((parts[0], ""), (parts[1], "1"), (parts[1], "2"), (parts[1], "all"), (parts[2], "")):
+        numbered = [(parts[1], "1"), (parts[1], "2"), (parts[1], "all"), *((parts[2], number) for number in "123")]
+        for part, number in ((parts[0], ""), *numbered):
             script = re.sub(r"\$\{\{.*?\}\}", "", textwrap.dedent(part).replace("${{ matrix.part }}", number))
             says = f"ran_{number}=true\n" if number else "ran=true\n"
             for passes in (True, False):
