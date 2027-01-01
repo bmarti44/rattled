@@ -163,6 +163,10 @@ def test(*words):
         else:  # it may have no results
             tried(*download)
         found, whole = tests.gathered(folder)
+        # The last job of a green run has run what the parts left for lack of AVX-512. If its results are gone, none is known.
+        for result in found.values() if passed else ():
+            if result["status"] == tests.NOT_RUN:
+                result["status"] = "NO RESULT"
         files = Path(folder).rglob(fixed_compiler.REPORT)
         checked_by = [line for file in files for line in file.read_text(encoding="utf-8").splitlines()]
     jobs = "" if passed else failed_jobs(number)

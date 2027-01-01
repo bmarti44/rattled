@@ -110,16 +110,14 @@ def night():
     return [[topic, dict.fromkeys(random_tests.ways_to_run(topic), count), reasons, []] for topic in topics]
 
 
-def kept_by_the_last_job(results):
-    """The files in each artifact of the last job of tests.yml, by the name that it has with results or without."""
+def kept_by_the_last_job():
+    """The files in each artifact of the last job of tests.yml."""
     text = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8").partition("\n  all-tests:\n")[2]
     found = {}
     for part in re.split(r"\n {6}- ", re.split(r"\n {2}\w", text)[0]):
         if "actions/upload-artifact@" in part:
             path = re.search(r"\n {10}path: (?:\|((?:\n {12}.*)+)|(.*))", part)
-            either = r"\$\{\{ hashFiles\('results-\*\.json'\) && '([\w-]+)' \|\| '([\w-]+)' \}\}"
-            name = re.sub(either, r"\1" if results else r"\2", re.search(r"\n {10}name: (.*)", part)[1])
-            found[name] = (path[1] or path[2]).split()
+            found[re.search(r"\n {10}name: (.*)", part)[1]] = (path[1] or path[2]).split()
     return found
 
 
@@ -143,6 +141,7 @@ class Pretended:
         jobs = ("linux-plain", "linux-ordered", "macos-plain", "macos-ordered")
         arm64 = {f"arm64-aarch64-{job}": {"results-1-of-1.json": results} for job in jobs}
         self.add(TESTS, "tests", "all tests", parts | arm64)
+        self.jobs[TESTS][0].update(started_at="2027-01-01T00:10:00Z", completed_at="2027-01-01T00:40:00Z")
         self.jobs[TESTS] += [{"name": name, "conclusion": "success", "steps": gate} for name in sorted(ready.GATES)]
         self.jobs[TESTS] += [
             {"name": "compiler", "conclusion": "success", "steps": [{"name": it, "conclusion": "success"} for it in ready.KEEPS]}
@@ -346,13 +345,48 @@ class Ready(unittest.TestCase):
 
     def test_a_last_job_that_ran_no_tests(self):
         """It has no results then, and whatever else it keeps can't count as a part without any."""
-        self.assertIn("results-*.json", kept_by_the_last_job(results=True)["part-rest"])
+        self.assertEqual(kept_by_the_last_job()[ready.REST], ["results-*.json"])
         github = copy.deepcopy(self.good)
-        for name, files in kept_by_the_last_job(results=False).items():
+        for name, files in kept_by_the_last_job().items():
             if others := {file: "" for file in files if not file.startswith("results-")}:
                 github.artifacts[TESTS][name] = others
         missing, _ = self.judged(github)
         self.assertEqual(missing, {})
+
+    def test_only_the_last_job_that_decides_adds_results(self):
+        """If it is started again and has no test to run, it keeps nothing, and what it kept the first time stays."""
+        label, left, bad = "//tests/errors:errors_test", {"status": ready.NOT_RUN}, {"status": "FAILED"}
+        for case, part, rest, made, good in (
+            ("its own result", left, PASSED, "00:30:00", True),
+            ("its own in its first second", left, PASSED, "00:10:00", True),
+            ("its own, which is red", left, bad, "00:30:00", False),
+            ("no result of it", left, None, "", False),
+            ("an earlier result", left, PASSED, "00:09:59", False),
+            ("an earlier red one", PASSED, bad, "00:09:59", True),
+            ("one from after its end", left, PASSED, "00:40:01", False),
+        ):
+            with self.subTest(case):
+                github = copy.deepcopy(self.good)
+                for number in (1, 2):  # not in place, since all runs of this fixture share one table of results
+                    [(file, results)] = github.artifacts[TESTS][f"part-{number}"].items()
+                    github.artifacts[TESTS][f"part-{number}"] = {file: {**results, label: part}}
+                if rest:
+                    github.artifacts[TESTS][ready.REST] = {"results-rest-of-1.json": {label: rest}}
+                    github.uploaded[ready.REST] = f"2027-01-01T{made}Z"
+                missing, text = self.judged(github)
+                self.assertEqual(not missing, good, missing)
+                self.assertEqual("1 of 4 targets have no good result, such as //tests/errors:errors_test" in text, not good)
+                if rest and good and made > "00:10":
+                    for time in ("started_at", "completed_at"):  # then nobody can say whose it is
+                        unknown = copy.deepcopy(github)
+                        unknown.jobs[TESTS][0][time] = None
+                        self.assertTrue(self.judged(unknown)[0])
+
+    def test_one_last_job_decides(self):
+        for how in ("success", "skipped"):
+            github = copy.deepcopy(self.good)
+            github.jobs[TESTS].append({"name": "all tests", "conclusion": how})
+            self.assertIn("has 2 jobs `all tests`", self.judged(github)[1])
 
     def test_all_good(self):
         github = copy.deepcopy(self.good)
