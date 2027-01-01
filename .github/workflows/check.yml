@@ -83,4 +83,4 @@ jobs:
             rattle/tests/random rattle/tests/verdict rattle/verdict.sh rattle/rattle-run rattle/tests/release/kept.sh \
             'rattle/**BUILD.bazel' 'rattle/**.bzl' \
             'rattle/.bazel*' 'rattle/MODULE.bazel*' 'rattle/tests/*ran_out.txt' \
-            'antt/*.rs' 'antt/*Cargo.toml' rattle/compiler/antt-facade || tools/dev/run_tests.py
+            'antt/*.rs' 'antt/*Cargo.toml' antt/tools/par-tests rattle/compiler/antt-facade || tools/dev/run_tests.py
