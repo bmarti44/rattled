@@ -2,6 +2,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: a verdict counts only if AnTT ended well. Stage 0 may skip only what a list allows.
+# Reuse identical assembly evaluations across the two lists, and account for every case.
 
 # Checks each case against its "//=" lines. README.md says how to run this.
 
@@ -20,9 +21,9 @@ mkdir cases
   for i in "${!programs[@]}"; do
     sed -E "s/^fn main/pub fn main/; s/\\bcrate::/&case$i::/g; s/pub\\(crate\\)/pub(in crate::case$i)/g" \
       "${programs[i]}" > "cases/case$i.rt"
-    for helper in $(sed -En 's/^mod (\w+);.*/\1/p' "${programs[i]}"); do
+    while read -r helper; do
       install -D -m 644 "$here/helpers/$helper.rt" "cases/case$i/$helper.rt"
-    done
+    done < <(sed -En 's/^mod (\w+);.*/\1/p' "${programs[i]}")
     echo "mod case$i;"
   done
   echo 'fn main() -> u8 { let mut it = [255u8]; let _ = std::io::read(0, &mut it); match it[0] {'
@@ -38,6 +39,43 @@ done > crates
 echo "declared $here/helpers/declared/lib.rt std" >> crates
 echo "cases cases/main.rt os std declared" >> crates
 
+# The list of uncompiled functions is checked after assembly. Changing that list changes no input to
+# assembly. Both attempts use this invocation's private WORK, the very same compiler, sources, mounts and
+# limits. Keep only successful nf results. Before running the program require all generated inputs to
+# agree, including the text of every batch. Lib is just the registry, appended to in worker order.
+assembly_inputs() {
+  (
+    cd work
+    sha256sum antt-project.json statics
+    find src -type f ! -path src/Lib.antt -print0 | sort -z | xargs -0 sha256sum
+    grep -vxE 'pub mod [[:alnum:]_]+' src/Lib.antt && exit 1
+    sort src/Lib.antt
+  )
+}
+
+# modules.sh invokes TIME before nf. All other commands, including both checks of Target and Compiled,
+# still run. Redo the first batch and first piece and compare their bytes. A different process budget
+# (for example after a retry) always runs for itself.
+assembly() {
+  local file=${*: -2:1} name
+  case "$file" in
+    src/StepSurvey_*.antt|src/StepPiece[0-9]*.antt) name=${file#src/Step}; name=${name%.antt} ;;
+    *) "$@"; return ;;
+  esac
+  if [[ $ASSEMBLY_ATTEMPT == first ]]; then
+    cp "$file" "../first/$name.antt" || return
+    printf '%s\0' "$@" > "../first/$name.args" || return
+    "$@"
+  elif ! cmp -s <(printf '%s\0' "$@") "../first/$name.args"; then
+    "$@"
+  elif [[ $name == Survey_1000_aa || $name == Piece0 ]] || ! cmp -s "$file" "../first/$name.antt"; then
+    "$@"
+  else
+    cat "../first/$name"
+  fi
+}
+export -f assembly
+
 # Stage 0 can't lower an impl of skipped_impl.rt, and its caller `through` would trap. So it has to stop without a list for
 # either, and go on with both.
 for i in "${!programs[@]}"; do
@@ -49,20 +87,32 @@ sed -n "s/^error: SKIPPED doesn't list $refused::_: /$refused::_: /p" refusal > 
 [ "$(wc -l < own)" = 1 ] || { echo "error: stage 0 doesn't name the impl that it skips" >&2; exit 1; }
 cat "$here/../../bootstrap/skipped" own > allowed
 echo "$refused::through" > overflows
-if SKIPPED=allowed UNCOMPILED='' stage_0 2>&1 | tee refusal >&2; then echo "error: stage 0 leaves functions uncompiled that no list has" >&2; exit 1; fi
+mkdir first
+if TIME=assembly ASSEMBLY_ATTEMPT=first SKIPPED=allowed UNCOMPILED='' stage_0 2>&1 | tee refusal >&2; then
+  echo "error: stage 0 leaves functions uncompiled that no list has" >&2
+  exit 1
+fi
 grep -qxF "error: UNCOMPILED doesn't list $refused::through" refusal ||
   { echo "error: stage 0 doesn't name the function that it leaves uncompiled" >&2; exit 1; }
-SKIPPED=allowed UNCOMPILED=overflows stage_0
+assembly_inputs > first/inputs
+cp work/{Survey_*_??,Piece[0-9]*,made} first/
+TIME=assembly ASSEMBLY_ATTEMPT=second SKIPPED=allowed UNCOMPILED=overflows stage_0
+assembly_inputs > inputs
+cmp first/inputs inputs
+cmp first/made program
+cmp work/Piece0 first/Piece0
+cmp work/Survey_1000_aa first/Survey_1000_aa
 
 # compare CASE: prints a line unless the standard input is what the case expects, but for spaces.
 compare() {
   local found expected
   found=$(cat) expected=$(sed -n 's|^//= ||p' "$1")
-  [ "${found//[[:space:]]}" = "${expected//[[:space:]]}" ] || echo "${1#"$here"/}:" $found", not" $expected
+  [ "${found//[[:space:]]}" = "${expected//[[:space:]]}" ] || echo "${1#"$here"/} gave $found, expected $expected"
 }
 
 for i in "${!programs[@]}"; do
-  printf "\\x$(printf %02x "$i")" > input
+  printf '%b' "\\x$(printf %02x "$i")" > input
+  # shellcheck disable=SC2086 # RUN_UNDER can include arguments
   { status=0; timeout 60 $RUN_UNDER "$PWD/program" < input || status=$?; echo "returns $status"; } |
     compare "${programs[i]}"
 done > failures
@@ -88,6 +138,7 @@ export -f compare judge
 verdicts=("$here"/verdicts/*/*.rt)
 # The first goes alone, so that the others find what they share in antt's cache.
 judge "${verdicts[0]}" >> failures
+# shellcheck disable=SC2016
 printf '%s\n' "${verdicts[@]:1}" | xargs -P "${JOBS:-8}" -I {} bash -uo pipefail -c 'judge "$0"' {} >> failures
 
 cat failures
