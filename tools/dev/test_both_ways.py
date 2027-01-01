@@ -56,6 +56,39 @@ compared 156000000 bytes of a checked folder in 200000 us
 {ASKED}"""
 
 
+def listed(name, attempt, conclusion="success", began=True, later=0):
+    """A job as GitHub lists it. If it isn't started again, it stands there for later attempts too, with the same times. The step
+    that asks has no conclusion if its machine was lost, and no time if the job didn't get that far."""
+    target, _, loads = name.rpartition("-")
+    time = f"2027-01-01T{attempt + 10}:00:00Z"
+    asks = {"name": "Test" if name.isdigit() else "Prove", "conclusion": conclusion, "started_at": time if began else None}
+    steps = [{"name": "Get the commit", "conclusion": "success", "started_at": time}, asks]
+    name = f"test ({name})" if name.isdigit() else f"arm64 ({target}, {loads} loads)" if name in arm64_shares.JOBS else name
+    return {"name": name, "run_attempt": attempt + later, "started_at": time, "steps": steps}
+
+
+def last_job(*jobs):
+    """What the last job says, and its last words. GitHub lists each attempt that left a report, and then these jobs."""
+    there = (it.name.removeprefix("both-").rpartition("-") for it in Path("reports").iterdir())
+    jobs = [*(listed(name, int(attempt)) for name, _, attempt in there), *jobs]
+
+    def get(path):
+        assert path == "runs/13/jobs?filter=all&per_page=100", path
+        return json.dumps({"total_count": len(jobs), "jobs": [it | {"id": number} for number, it in enumerate(jobs)]})
+
+    said = io.StringIO()
+    with (
+        contextlib.redirect_stdout(said),
+        mock.patch.object(earlier, "get", get),
+        mock.patch.dict(os.environ, GITHUB_RUN_ID="13"),
+    ):
+        try:
+            both_ways.compare("reports", "found")
+        except SystemExit as why:
+            return said.getvalue(), str(why)
+    return said.getvalue(), ""
+
+
 class Marks(unittest.TestCase):
     """What the steps of a job leave."""
 
@@ -350,12 +383,7 @@ class StartedAgain(Marks):
         for name in ("macos-std", *arm64_shares.JOBS):
             Path("reports", f"both-{name}-1").mkdir()
             Path("reports", f"both-{name}-1", "both-1.json").write_text(json.dumps({"turn": "0"} | others))
-        with contextlib.redirect_stdout(io.StringIO()):
-            try:
-                both_ways.compare("reports", "found")
-            except SystemExit as why:
-                return str(why)
-        return ""
+        return last_job()[1]
 
     def test_what_a_clean_second_attempt_can_not_hide(self):
         """Bazel has thrown away all outputs of these steps."""
@@ -490,6 +518,14 @@ class Jobs(unittest.TestCase):
             keeps = f"\n          name: {both_ways.DIFFERS}-{proving.get(name, '1')}-${{{{ github.run_attempt }}}}\n"
             keeps += f"          path: rattle/{both_ways.MARKS}/{both_ways.DIFFERS}\n"
             self.assertEqual(steps.count(keeps), name in (*proving, "trial"), name)
+            # By these the last job knows which attempts asked. To list the targets, nobody asks AnTT.
+            asks = [
+                step.partition("\n")[0]
+                for step in steps.split("      - name: ")
+                if re.search(r"tools/ci/(\w*shares\.py prove|tests\.py(?! list)) ", step)
+            ]
+            if name in proving:
+                self.assertTrue(asks and set(asks) <= set(both_ways.ASKING), asks)
         # A day is enough for the other jobs. If two jobs get different answers, whoever looks for the reason needs longer.
         longer = "\n          retention-days: ${{ inputs.both_ways && 14 || 1 }}\n"
         handed = [
@@ -514,6 +550,7 @@ class Jobs(unittest.TestCase):
         compares = ["shares.py compare found", "arm64_shares.py compare loads", "both_ways.py compare both found"]
         commands = ['shared_library.py settled "$SINCE"', *compares]
         self.assertEqual(re.findall(r"\n        run: python3 tools/ci/(.*)", last), commands)
+        self.assertEqual(last.count("          GH_TOKEN: ${{ github.token }}\n"), 2)  # for the first of these and the last
         # The test jobs look for earlier proofs only if they don't share, and then such a run stops at once.
         whether, *others = (
             f"\n      - name: {it}\n"
@@ -605,18 +642,17 @@ class LastJob(unittest.TestCase):
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "both-1.json").write_text(json.dumps(data))
 
-    def compare(self):
+    def compare(self, *jobs, expected=""):
         for name, data in self.reports.items():
             self.attempt(1, name, data)
-        said = io.StringIO()
-        with contextlib.redirect_stdout(said):
-            both_ways.compare("reports", "found")
-        return said.getvalue()
+        said, words = last_job(*jobs)
+        self.assertEqual(words, expected)
+        return said
 
-    def is_red(self, expected):
-        with self.assertRaises(SystemExit) as why:
-            self.compare()
-        self.assertIn(expected, str(why.exception))
+    def is_red(self, expected, *jobs):
+        for name, data in self.reports.items():
+            self.attempt(1, name, data)
+        self.assertIn(expected, last_job(*jobs)[1])
 
     def test_what_a_job_left_to_another_was_compared_there(self):
         self.reports["2"] = self.data(once={CORE: ["1"]}, taken={CORE: ["1"]})
@@ -660,6 +696,40 @@ class LastJob(unittest.TestCase):
         self.reports["1"] = dict(self.data(), errors=["the machine was full"])
         self.is_red("error: a step: it accepts the bytes (in the artifact differs-2-9), and 1 more")
 
+    def test_an_attempt_that_asked_and_left_no_report_stays_red(self):
+        """Like four of run 53013757558, whose machines were lost while they proved. Nobody knows what their checks found."""
+        for name in ("2", "macos-std", "aarch64-linux-plain"):
+            with self.subTest(name):
+                self.setUp()
+                self.attempt(2, name, self.reports.pop(name))
+                why = f"{name} asked AnTT in attempt 1 and left no report"
+                self.assertIn(f"- NOT FINISHED: {why}\n", self.compare(listed(name, 1, None), expected=f"error: {why}"))
+        # Another job with such a step counts too, by whatever name.
+        self.is_red("error: trial asked AnTT in attempt 1 and left no report", listed("trial", 1))
+
+    def test_an_attempt_that_did_not_get_that_far_says_nothing(self):
+        self.attempt(2, "2", self.reports.pop("2"))
+        for jobs in (
+            [listed("2", 1, "skipped")],  # since a step before it failed
+            [listed("2", 1, None, began=False)],  # since its machine was lost by then
+            [listed("2", 1) | {"steps": []}],
+            # Nor does an attempt in which others were started again. GitHub lists this one there too.
+            [listed("1", 1, later=1), listed("1", 1, later=2)],
+        ):
+            self.compare(*jobs)
+        self.attempt(3, "1", self.data())
+        self.compare()
+
+    def test_the_last_job_has_to_know_which_jobs_asked(self):
+        """Else a step or a job with a new name would go unseen."""
+        self.reports["1"]["differed"] = ["a step: they differ"]
+        with mock.patch.object(both_ways, "ASKING", ("Prove",)):
+            self.is_red("error: a step: they differ (in the artifact differs-1-1), and 2 more")
+            self.assertIn("- NOT COMPARED: GitHub doesn't list that 2 asked AnTT in attempt 1\n", last_job()[0])
+        with mock.patch.object(earlier, "listing", side_effect=KeyError("jobs")):
+            self.is_red("error: a step: they differ (in the artifact differs-1-1), and 1 more")
+            self.assertIn("- NOT COMPARED: GitHub doesn't say which attempts asked AnTT. KeyError('jobs')\n", last_job()[0])
+
     def test_a_question_with_another_answer_in_another_job_is_red(self):
         yes, std, plain = answer().removeprefix("answer "), "library/std/std.theorem", "aarch64-linux-plain"
         cases = (
@@ -692,9 +762,7 @@ class LastJob(unittest.TestCase):
         self.asks("a", "no")
         self.asks("a", answer().removeprefix("answer "), "library/std/std.theorem")
         self.reports["1"]["differed"] = [f"the question {'a' * 64} got 2 answers"]
-        with self.assertRaises(SystemExit) as why:
-            self.compare()
-        self.assertEqual(str(why.exception), f"error: the question {'a' * 64} got 2 answers (in the artifact differs-1-1)")
+        self.compare(expected=f"error: the question {'a' * 64} got 2 answers (in the artifact differs-1-1)")
 
     def test_the_report_says_how_many_questions_were_asked_in_several_jobs(self):
         yes = answer().removeprefix("answer ")

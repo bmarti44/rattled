@@ -30,7 +30,8 @@ attempt may have found such a fault. Only a new commit can mend it. The last wor
 outputs are in the artifact differs-PART-ATTEMPT, of the first few such steps of a job.
 
 Bazel throws away what a failed step wrote, so all this comes from the marks alone. A check that began and didn't end may have been
-about to differ. So that stays too, and so does a mark that nobody can read, but a new run of the same commit can do better.
+about to differ. So that stays too, and so does a mark that nobody can read, but a new run of the same commit can do better. The
+same holds for a job that asked and left no report, as its machine was lost. The last job asks GitHub which attempts there were.
 
 A run never asks for this on main or a tag, and verdict.sh, a release and the recheck don't know the option.
 """
@@ -53,6 +54,9 @@ MARKS = "build/questions"
 DIFFERS = "differs"  # the folder below that with both outputs, and the start of the artifact's name
 BOTH, AXIOM = "both", "it may rest on an axiom"
 UNFINISHED = "a check of it began and didn't end"
+# The steps of the workflow that ask, and the names of their jobs as GitHub lists them.
+ASKING = ("Prove this part's share of what several parts need", "Test", "Prove this job's half", "Prove")
+JOB = re.compile(r"test \((\d+)\)|(macos-std)|arm64 \((\S+), (\w+) loads\)")
 KINDS = ("contracts", "typing", "linked-theorem", "theorem", "verdict", "logic")
 # The first part of a run proves a whole compiler, which needs them all.
 LOGICS = ("//bazel:checked_linux_logic", "//bazel:checked_logic", *(f"//compiler:{it}logic" for it in ("", "backend_", "front_")))
@@ -432,6 +436,18 @@ def uncompared(reports):
                         yield f"{step} was left to another job, and none compared it with the key {key or 'none'}"
 
 
+def asked_in():
+    """Each job of this run that began to ask AnTT, with the number of that attempt. If a job isn't started again, GitHub lists it
+    for the later attempts too, with the same times. If its machine was lost, the step that asked has a time and no conclusion."""
+    attempts = {}
+    for job in earlier.listing(f"runs/{int(os.environ['GITHUB_RUN_ID'])}/jobs?filter=all&per_page=100", "jobs"):
+        if any(it["name"] in ASKING and it["started_at"] and it["conclusion"] != "skipped" for it in job["steps"]):
+            match = JOB.fullmatch(job["name"])
+            name = "-".join(filter(None, match.groups())) if match else job["name"]
+            attempts.setdefault((name, job["started_at"]), []).append(job["run_attempt"])
+    return {(name, min(its)) for (name, _), its in attempts.items()}
+
+
 def compare(folder, found):
     """Nobody else would notice a job that left no report."""
     import arm64_shares
@@ -468,6 +484,12 @@ def compare(folder, found):
     errors += [f"{name}: {error}" for name, data in reports.items() for error in data["errors"]]
     if len({data["turn"] for data in reports.values()}) > 1:
         errors.append("the jobs had different turns")
+    try:
+        began, there = asked_in(), {(name, attempt) for name, its in attempts.items() for attempt in its}
+        unfinished += [f"{name} asked AnTT in attempt {attempt} and left no report" for name, attempt in sorted(began - there)]
+        errors += [f"GitHub doesn't list that {name} asked AnTT in attempt {attempt}" for name, attempt in sorted(there - began)]
+    except Exception as why:  # whatever it is, what differed has to be told
+        errors.append(f"GitHub doesn't say which attempts asked AnTT. {why!r}")
     for group in groups:
         errors += uncompared([reports[name] for name in group if name in reports])
     lines = said_of(reports.values()) + said_of_answers(asked, groups)

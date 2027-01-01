@@ -1362,7 +1362,7 @@ jobs:
     needs: [compiler, compile-antt, test, macos-std, arm64]
     runs-on: ubuntu-24.04
     permissions:
-      actions: read # to see what earlier attempts left
+      actions: read # to see what earlier attempts left, and which of them asked
       contents: read
     timeout-minutes: 30
     steps:
@@ -1427,6 +1427,8 @@ jobs:
       - name: Require that each step was compared, but for those that needn't be
         id: both
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: python3 tools/ci/both_ways.py compare both found
 
       # All runs stop sharing after a notice of the first name. So a step whose own two ways differ leaves none, nor one that died:
