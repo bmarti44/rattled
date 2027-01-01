@@ -760,19 +760,18 @@ class Division(unittest.TestCase):
         """It would run in no gate. Its mark can be in any member of the workspace."""
         mark = '#[ignore = "a minute or more: devloop.sh runs it without --landing"]\n'
         at = self.at / "antt"
-        (at / "tools").unlink()  # a folder with the same tools, but for one that it can write to
-        (at / "tools").mkdir()
-        for tool in (ANTT / "tools").iterdir():
-            if tool.name != "agda2antt":
-                (at / "tools" / tool.name).symlink_to(tool)
+        (at / "tools").unlink()  # it leads to the real ones, and this writes there
+        for file in ("tools/workspace/own-workspace.sh", "tools/par-tests/landing-skip-tests.txt"):
+            (at / file).parent.mkdir(parents=True)
+            shutil.copy(ANTT / file, at / file)
         members = tomllib.loads((ANTT / "Cargo.toml").read_text())["workspace"]["members"]
         for member in members:
             (at / member.rstrip("*")).mkdir(parents=True, exist_ok=True)
             for file in ANTT.glob(f"{member}/**/*.rs"):
-                if mark in (text := file.read_text()):
+                if mark in file.read_text():
                     copy = at / file.relative_to(ANTT)
                     copy.parent.mkdir(parents=True, exist_ok=True)
-                    copy.write_text(text)
+                    shutil.copy(file, copy)
         self.stand_in([name for name in self.long if name != "the_tests"])
         self.assertIsInstance(self.run_it("--part=2/3")[0], Counter)
         for member in members:
