@@ -7,6 +7,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -25,8 +26,18 @@ import tests  # noqa: E402
 BIN = "bazel-out/k8-fastbuild/bin"
 CORE = "library/core/core.theorem"
 FIRST, LAST = "both, by the bytes first", "both, by the bytes last"
+
+
+def answer(**others):
+    """What a step keeps, each part with a sum of its own."""
+    parts = dict.fromkeys(("interface", "record", "computed", "described", "files"), "0")
+    return " ".join(["answer", *(f"{name}={digit * 16}" for name, digit in (parts | others).items())])
+
+
+OPENED = f"opened 812 files of checked folders, {'0' * 64}"
+ASKED = f"sums folders={'0' * 16} has_few_mounts={'1' * 16}\n{OPENED}\n{answer()}"
 # What a step on Linux writes.
-NUMBERS = """question-us 1500000
+NUMBERS = f"""question-us 1500000
 bytes 2000000000
 before-kb 1048576 2097152
 question-kb 3145728 3145728
@@ -39,7 +50,8 @@ by-bytes-us 5000000
 by-bytes-kb 1048576 9437184
 by-bytes-read 520000000 bytes of interfaces, read in 100000 us, xxh64 in 50000 us
 looked-at 400000000 bytes of interfaces, read in 30000 us, xxh64 in 40000 us
-compared 156000000 bytes of a checked folder in 200000 us"""
+compared 156000000 bytes of a checked folder in 200000 us
+{ASKED}"""
 
 
 class BothWays(unittest.TestCase):
@@ -67,7 +79,7 @@ class BothWays(unittest.TestCase):
             folder.mkdir()
             (folder / record).touch()
 
-    def mark(self, step, how=LAST, more="", name="a" * 64, ended=".ended", place=None):
+    def mark(self, step, how=LAST, more=ASKED, name="a" * 64, ended=".ended", place=None):
         """What one check in it leaves."""
         self.count += 1
         file = self.rattle / both_ways.MARKS / f"{name}.{self.count:08x}{ended}"
@@ -85,7 +97,7 @@ class BothWays(unittest.TestCase):
         self.compared(CORE, record="0" * 64 + ".tar")
         self.mark(CORE, FIRST, NUMBERS)
         self.compared("tests/a/a.verdict")
-        found, numbers, *wrong = self.looked_at()
+        found, numbers, _, *wrong = self.looked_at()
         self.assertEqual((found, wrong), ({"both": {CORE: ["0" * 64], "tests/a/a.verdict": [""]}}, [[], []]))
         self.assertEqual({numbers[CORE][name] for name in ("checks", "bytes")}, {2, 4_000_000_000})
         # Both checks are of one process, so its peak isn't the sum.
@@ -101,10 +113,10 @@ class BothWays(unittest.TestCase):
         (folder / "records").mkdir(parents=True)
         for name in ("begun", "libraries"):
             (folder / name).touch()
-        self.assertEqual(self.looked_at()[2][0], "bazel/checked_logic.logic ran, and no check of it left a mark")
+        self.assertEqual(self.looked_at()[3][0], "bazel/checked_logic.logic ran, and no check of it left a mark")
         self.mark("", place=f"{BIN}/bazel/checked_logic.logic")
-        self.assertEqual(self.looked_at()[::2], ({"both": {"bazel/checked_logic.logic": [""]}}, []))
-        self.assertFalse(self.looked_at()[3])
+        found, _, _, *wrong = self.looked_at()
+        self.assertEqual((found, wrong), ({"both": {"bazel/checked_logic.logic": [""]}}, [[], []]))
 
     def test_a_step_that_was_not_compared_makes_the_job_red(self):
         def begun():
@@ -130,7 +142,7 @@ class BothWays(unittest.TestCase):
                 self.compared("library/std/std.typing")
                 self.step(CORE)
                 leave()
-                found, _, errors, differed = self.looked_at("//library/std:std")
+                found, _, _, errors, differed = self.looked_at("//library/std:std")
                 self.assertEqual((errors, differed, list(found["wrong"])), ([f"{CORE} {expected}"], [], [CORE]))
                 lines, fault = both_ways.report(self.rattle, 3, "0")
                 self.assertEqual(fault, f"error: {CORE} {expected}")
@@ -141,7 +153,7 @@ class BothWays(unittest.TestCase):
         self.compared("library/std/std.typing")
         why = "antt answers a check and the bytes of its question differently: it accepts both, with other interface"
         file = self.mark(CORE, more=f"question-us 7\nfault {why}")
-        found, _, *wrong = self.looked_at()
+        found, _, _, *wrong = self.looked_at()
         self.assertEqual((list(found), wrong), (["both"], [[], [f"{CORE}: {why}"]]))
         kept = Path(both_ways.DIFFERS, file.name.removesuffix(".ended"))
         (file.parent / kept).mkdir(parents=True)
@@ -152,7 +164,7 @@ class BothWays(unittest.TestCase):
         differs = f"{CORE}: {why}, with both outputs in {kept}"
         self.assertEqual(fault, f"error: {differs}, and 1 more")
         self.assertIn(f"- DIFFERENT: {differs}", lines)
-        self.assertEqual(said.getvalue(), f"::error title=The two ways of asking AnTT differ::{differs}\n")
+        self.assertEqual(said.getvalue(), f"::error title=AnTT gave one question two answers::{differs}\n")
         self.assertEqual(json.loads(Path("both-3.json").read_text())["differed"], [differs])
 
     def test_marks_that_nobody_understands_make_the_job_red(self):
@@ -162,6 +174,11 @@ class BothWays(unittest.TestCase):
             "unknown line": lambda: self.mark(CORE, more="bytes many"),
             "doesn't say how the check was answered": lambda: self.mark(CORE, "today"),
             "but 'both'": lambda: self.mark(CORE, "both"),
+            "doesn't say what was asked, or what the step keeps": lambda: self.mark(CORE, more="bytes 7"),
+            "or what the step keeps of the answer": lambda: self.mark(CORE, more=ASKED.rpartition("\n")[0]),
+            "unknown line 'answer yes'": lambda: self.mark(CORE, more="answer yes"),
+            "unknown line 'opened all'": lambda: self.mark(CORE, more="opened all"),
+            "unknown line 'sums folders=0'": lambda: self.mark(CORE, more="sums folders=0"),
         }
         for expected, leave in cases.items():
             with self.subTest(expected):
@@ -178,7 +195,7 @@ class BothWays(unittest.TestCase):
         self.step("tests/run/run_io.theorem", content="")
         self.step("compiler/cli/rattle/rattle.linked-theorem")
         self.mark("compiler/cli/rattle/rattle.linked-theorem", "today", f"why {both_ways.AXIOM}", "none")
-        found, _, *wrong = self.looked_at("//compiler/types:types")
+        found, _, _, *wrong = self.looked_at("//compiler/types:types")
         self.assertEqual(wrong, [[], []])
         expected = {
             "taken": {"library/core/core.typing": ["1" * 64]},
@@ -188,7 +205,44 @@ class BothWays(unittest.TestCase):
         }
         self.assertEqual(found, expected)
         # Without another job that compares the rest, nothing was compared at all.
-        self.assertIn("no step went both ways", self.looked_at()[2])
+        self.assertIn("no step went both ways", self.looked_at()[3])
+
+    def test_a_question_with_two_answers_in_one_job_is_red_and_both_outputs_are_kept(self):
+        """Nothing differed inside either step, and neither says so."""
+        typing = "library/core/core.typing"
+        for number, name in enumerate("abcd"):
+            for step, its in ((CORE, {}), (typing, {"computed": "2", "files": "3"})):
+                folder = f"{number}/{step}"
+                self.step(folder, content=step)
+                (self.rattle / BIN / f"{folder}.cache/Own.oantt").write_text("checked")
+                self.mark(folder, more=ASKED.replace(answer(), answer(**its)), name=name * 64)
+        self.mark(f"0/{CORE}", name="none")  # which stands for nothing
+        found, _, questions, *wrong = self.looked_at()
+        self.assertEqual((list(found), [name for name, *_ in questions[f"0/{CORE}"]]), (["both"], ["a" * 64, "none"]))
+        words = "got 2 answers, with other computed and files:"
+        where = [f"{number}/{CORE} in this job, and {number}/{typing} in this job" for number in range(4)]
+        kept = [f"{both_ways.DIFFERS}/{name * 64}-answers" for name in "abc"]
+        expected = [f"the question {name * 64} {words} {its}" for name, its in zip("abcd", where)]
+        expected[:3] = [f"{line}, with both outputs in {folder}" for line, folder in zip(expected, kept)]
+        self.assertEqual(wrong, [[], expected])
+        for folder in kept:
+            files = {str(it.relative_to(self.rattle / both_ways.MARKS / folder)): it.read_text() for it in self.files_in(folder)}
+            theirs = {f"{n}/{Path(it).name}": it for n, it in ((1, CORE), (2, typing))}
+            self.assertEqual(files, theirs | {f"{it}.cache/Own.oantt": "checked" for it in theirs})
+        # Another look keeps no more, and a mark for these isn't one of a check.
+        self.assertEqual(len(self.looked_at()[4]), 4)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertIn(f"{words} {where[0]}", both_ways.report(self.rattle, 3, "0")[1])
+        # A full disk doesn't hide what was found.
+        shutil.rmtree(self.rattle / both_ways.MARKS / both_ways.DIFFERS)
+        with mock.patch.object(shutil, "copy2", side_effect=OSError("no space")):
+            self.assertEqual(
+                self.looked_at()[4][0],
+                f"{expected[0].partition(', with both')[0]}, and its outputs can't be kept: OSError('no space')",
+            )
+
+    def files_in(self, folder):
+        return [it for it in (self.rattle / both_ways.MARKS / folder).rglob("*") if it.is_file()]
 
     def test_each_target_that_parts_share_is_compared_by_one_of_its_makers(self):
         for parts in (17, 12):
@@ -312,6 +366,15 @@ class Jobs(unittest.TestCase):
             keeps = f"\n          name: {both_ways.DIFFERS}-{proving.get(name, '1')}-${{{{ github.run_attempt }}}}\n"
             keeps += f"          path: rattle/{both_ways.MARKS}/{both_ways.DIFFERS}\n"
             self.assertEqual(steps.count(keeps), name in (*proving, "trial"), name)
+        # A day is enough for the other jobs. If two jobs get different answers, whoever looks for the reason needs longer.
+        longer = "\n          retention-days: ${{ inputs.both_ways && 14 || 1 }}\n"
+        handed = [
+            re.search(r"\n          name: (\w+)-", before)[1]
+            for before in re.split(r"\n      - name: ", workflow)
+            if longer in before
+        ]
+        self.assertEqual(handed, ["steps", "given"])
+        self.assertNotIn("\n          retention-days: 1\n", workflow)
         # The last job of all tests lets a merge go on and later runs take the proofs. The one of such a run has another name.
         for name in ("same-compiler", "model", "all-tests"):
             [when] = re.findall(r"^    if: .*$", jobs[name], re.MULTILINE)
@@ -378,7 +441,12 @@ class LastJob(unittest.TestCase):
 
     def data(self, **steps):
         steps = steps or {"both": {CORE: ["1"]}}
-        return {"turn": "1", "errors": [], "differed": [], "steps": steps, "numbers": {CORE: Counter(checks=1)}}
+        numbers = {CORE: Counter(checks=1)}
+        return {"turn": "1", "errors": [], "differed": [], "steps": steps, "numbers": numbers, "questions": {}}
+
+    def asks(self, name, answer, step=CORE, job="1"):
+        """A check that a job's report tells of."""
+        self.reports[job]["questions"].setdefault(step, []).append([name * 64, "folders=0", OPENED, answer])
 
     def attempt(self, number, name, data):
         folder = Path("reports", f"both-{name}-{number}")
@@ -439,6 +507,73 @@ class LastJob(unittest.TestCase):
         self.attempt(9, "2", dict(self.data(), differed=["a step: it accepts the bytes"]))
         self.reports["1"] = dict(self.data(), errors=["the machine was full"])
         self.is_red("error: a step: it accepts the bytes (in the artifact differs-2-9), and 1 more")
+
+    def test_a_question_with_another_answer_in_another_job_is_red(self):
+        yes, std, plain = answer().removeprefix("answer "), "library/std/std.theorem", "aarch64-linux-plain"
+        cases = (
+            (answer(interface="1").removeprefix("answer "), "with other interface"),
+            (answer(record="1", described="2").removeprefix("answer "), "with other record and described"),
+            ("no", "one of them no"),
+        )
+        for other, what in cases:
+            for first, second in ((yes, other), (other, yes)):
+                self.setUp()
+                self.asks("a", first)
+                self.asks("a", second, std, plain)
+                self.is_red(f"error: the question {'a' * 64} got 2 answers, {what}: {CORE} in 1, and {std} in {plain}")
+                # Neither a question without a name nor another question says anything of this one.
+                for name in ("none", "b" * 64):
+                    self.reports[plain]["questions"][std][0][0] = name
+                    if name == "none":
+                        self.reports["1"]["questions"][CORE][0][0] = name
+                    self.compare()
+
+    def test_a_job_that_is_started_again_can_not_hide_another_answer(self):
+        self.asks("a", "no")
+        self.attempt(1, "1", self.reports["1"])
+        self.reports["1"] = self.data()
+        self.asks("a", answer().removeprefix("answer "))
+        self.attempt(2, "1", self.reports.pop("1"))
+        self.is_red(f"got 2 answers, one of them no: {CORE} in 1, and {CORE} in 1, attempt 2")
+
+    def test_what_one_job_found_alone_is_told_once(self):
+        self.asks("a", "no")
+        self.asks("a", answer().removeprefix("answer "), "library/std/std.theorem")
+        self.reports["1"]["differed"] = [f"the question {'a' * 64} got 2 answers"]
+        with self.assertRaises(SystemExit) as why:
+            self.compare()
+        self.assertEqual(str(why.exception), f"error: the question {'a' * 64} got 2 answers (in the artifact differs-1-1)")
+
+    def test_the_report_says_how_many_questions_were_asked_in_several_jobs(self):
+        yes = answer().removeprefix("answer ")
+        self.assertIn("0 of 0 questions were asked in more than one job", self.compare())
+        for name in "abc":
+            self.asks(name, yes)
+        self.asks("a", yes, "library/std/std.theorem")  # of the same job
+        self.asks("b", yes, "library/std/std.typing", "2")
+        said = self.compare()
+        few = "These are so few that they say little about whether a question gets the same answer everywhere"
+        self.assertIn("1 of 3 questions were asked in more than one job, and 1 of them got the same answer in each\n", said)
+        self.assertIn(f"1 of these were asked by a step of the kind theorem\n{few}\n", said)
+        with mock.patch.object(both_ways, "FEW", 1):
+            self.assertNotIn(few, self.compare())
+
+    def test_the_report_names_steps_whose_question_is_another_in_another_job(self):
+        """Nothing is wrong with these, but none of them could take the other's answer."""
+        yes, plain, ordered = answer().removeprefix("answer "), "aarch64-linux-plain", "aarch64-linux-ordered"
+        several = "steps were asked both ways in more than one job of a target, and"
+        self.asks("a", yes)
+        self.asks("b", yes, job=plain)  # the same path, for another target
+        self.assertIn(f"0 {several} 0 of them had another question\n", self.compare())
+        self.asks("a", yes, job="2")
+        self.asks("b", yes, job=ordered)
+        self.assertIn(f"2 {several} 0 of them had another question\n", self.compare())
+        self.reports[ordered]["questions"][CORE][0][:2] = ["c" * 64, "folders=1"]
+        self.asks("b", yes, job="2")
+        said = self.compare()
+        self.assertIn(f"2 {several} 2 of them had another question\n", said)
+        self.assertIn(f"- ANOTHER QUESTION: {CORE} in {ordered} and {plain}, with other folders\n", said)
+        self.assertIn(f"- ANOTHER QUESTION: {CORE} in 1 and 2, with other number of checks\n", said)
 
 
 if __name__ == "__main__":

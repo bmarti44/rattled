@@ -20,12 +20,17 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
+use antt_text::hash::Digest;
+
 use crate::check::question::Places;
 use crate::check::question::Question;
+use crate::check::question::answer;
+use crate::check::question::folder::Folder;
 use crate::check::question::marks;
 use crate::check::question::marks::Mark;
 use crate::check::question::own::Own;
 use crate::check::question::own::files_below;
+use crate::check::question::sum::sum;
 use crate::check::report_of;
 use crate::check::run;
 use crate::interface::Interface;
@@ -105,7 +110,7 @@ pub(super) fn both_ways(
     lines.extend(question.unnamed.iter().map(|it| format!("unnamed {it}")));
     let mark = Mark::begin(marks, name, &lines).map_err(no_mark)?;
 
-    let mut lines = vec![took("question", began), format!("bytes {}", question.bytes.len())];
+    let mut lines = vec![took("question", began), format!("bytes {}", question.bytes.len()), question.sums.to_string()];
     lines.extend(before.into_iter().chain(held("question")));
     let report = match compared(project, (question, places), (folder, &second), threads, by_bytes_first, &mut lines) {
         Ok(report) => report,
@@ -150,6 +155,7 @@ pub(super) fn compared(
 ) -> Result<Report, Fault> {
     let interfaces = places.interfaces.clone();
     let lists = Vec::from_iter(places.lists.iter().flatten().cloned());
+    let (others, rest) = (places.records.clone().unwrap_or_default(), question.sums.but(&["texts", "caches"]));
     let mut today = |project| {
         let (began, before) = (Instant::now(), spent_on(&interfaces));
         let report = ask(project, folder, threads);
@@ -180,6 +186,7 @@ pub(super) fn compared(
     // Their threads began when the host named the interfaces, and today's way has waited for them.
     lines.extend(looking(&interfaces));
     lines.extend(lists.iter().map(|it| it.compared()));
+    lines.extend(opened(rest, &lists));
 
     // Only today's way waits for whoever looks for damage.
     if interfaces.iter().any(|it| it.was_found_damaged()) {
@@ -187,19 +194,31 @@ pub(super) fn compared(
         return if report.is_accepted() { Err(format!("antt accepts, and then {DAMAGED}").into()) } else { Ok(report) };
     }
     let found = match difference(&report, &other, (folder, second)) {
-        None => difference_in_files(folder, second).unwrap_or_else(|error| {
-            lines.push(format!("uncompared {}", cannot("compare", second)(error)));
-            None
-        }),
-        found => found,
+        None => answer::compared(folder, second),
+        Some(found) => Ok(Err(found)),
     };
     match found {
-        None => Ok(report),
-        Some(found) => Err(Fault {
-            why: format!("antt answers a check and the bytes of its question differently: {found}"),
-            reports: Some([report, other]),
-        }),
+        Ok(Ok(files)) => lines.push(answer::said(&report, &others, folder, files)),
+        Ok(Err(found)) => {
+            return Err(Fault {
+                why: format!("antt answers a check and the bytes of its question differently: {found}"),
+                reports: Some([report, other]),
+            });
+        }
+        Err(error) => lines.push(format!("uncompared {}", cannot("compare", second)(error))),
     }
+    Ok(report)
+}
+
+/// A sum over the question, but of the logic only over the checked files that antt asked for. If two steps have the same, they may
+/// ask the same but for parts of the logic that neither looks at.
+///
+/// This is only a report. It says nothing about a module that antt looked for among the sources and didn't find, or about a file
+/// that another version of antt would open. So nobody may make it a key, or a part of one, before that question is answered.
+fn opened(rest: Digest, lists: &[Arc<Folder>]) -> Option<String> {
+    let asked = Vec::from_iter(lists.iter().map(|it| it.asked()));
+    let count = asked.iter().flatten().filter(|it| it.1.is_some()).count();
+    (!lists.is_empty()).then(|| format!("opened {count} files of checked folders, {}", sum(&(rest, asked)).to_hex()))
 }
 
 pub(super) fn ask(project: Project, folder: &Path, threads: usize) -> Report {
@@ -232,19 +251,6 @@ pub(super) fn difference(today: &Report, by_bytes: &Report, (folder, second): (&
         (Ok(_), Err(errors)) => Some(format!("it accepts the check, and refuses the bytes with {:?}", errors.first())),
         (Err(errors), Ok(_)) => Some(format!("it accepts the bytes, and refuses the check with {:?}", errors.first())),
     }
-}
-
-fn difference_in_files(today: &Path, by_bytes: &Path) -> io::Result<Option<String>> {
-    let (one, other) = (files_below(today)?, files_below(by_bytes)?);
-    if let Some(place) = one.symmetric_difference(&other).next() {
-        return Ok(Some(format!("only one of them leaves the file {}", place.display())));
-    }
-    for place in &one {
-        if std::fs::read(today.join(place))? != std::fs::read(by_bytes.join(place))? {
-            return Ok(Some(format!("they leave different files {}", place.display())));
-        }
-    }
-    Ok(None)
 }
 
 /// Copies what both ways came to. Bazel throws away all that a step writes if it fails, but not this.

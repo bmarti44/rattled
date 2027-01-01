@@ -550,7 +550,7 @@ jobs:
           name: steps-${{ matrix.part }}
           path: rattle/build/given-steps
           compression-level: 0
-          retention-days: 1
+          retention-days: ${{ inputs.both_ways && 14 || 1 }}
           if-no-files-found: error
 
       - name: Take what this part needs from the others
@@ -1064,7 +1064,7 @@ jobs:
           name: given-${{ matrix.target }}-${{ matrix.loads }}
           path: rattle/build/given-steps
           compression-level: 0
-          retention-days: 1
+          retention-days: ${{ inputs.both_ways && 14 || 1 }}
           if-no-files-found: error
 
       - name: Take the other half, but for a tenth

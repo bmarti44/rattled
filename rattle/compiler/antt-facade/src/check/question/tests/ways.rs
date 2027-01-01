@@ -4,6 +4,7 @@
 //! Asks antt both ways. Most tests change one thing, and show what comes of it.
 
 use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::fs;
 use std::io::Read;
 use std::os::unix::fs::PermissionsExt;
@@ -14,10 +15,13 @@ use std::sync::Arc;
 use antt_elab::session::Archive;
 use antt_elab::session::FileBelow;
 use antt_terms::StackBudget;
+use antt_text::hash::Digest;
 
 use crate::check::FAULT;
 use crate::check::question::Places;
 use crate::check::question::Question;
+use crate::check::question::answer;
+use crate::check::question::answer::said;
 use crate::check::question::both::ask;
 use crate::check::question::both::both_ways;
 use crate::check::question::both::compared;
@@ -25,6 +29,8 @@ use crate::check::question::both::difference;
 use crate::check::question::folder::LIST;
 use crate::check::question::marks::Mark;
 use crate::check::question::own::Own;
+use crate::check::question::sum::start_of;
+use crate::check::question::sum::sum;
 use crate::check::question::tests::Build;
 use crate::check::question::tests::IS_SMALL;
 use crate::check::question::tests::path;
@@ -36,6 +42,8 @@ use crate::library::Files;
 use crate::module::Module;
 use crate::project::Project;
 use crate::records::IN_CACHE;
+use crate::records::Records;
+use crate::report::Accepted;
 use crate::report::Error;
 use crate::report::Report;
 use crate::term::Term;
@@ -544,6 +552,212 @@ fn marks_in(folder: &Path) -> Vec<(String, Vec<String>)> {
     found
 }
 
+fn line_of<'a>(lines: &'a [String], word: &str) -> &'a str {
+    lines.iter().find(|it| it.split(' ').next() == Some(word)).unwrap()
+}
+
+/// What is under each name in a line of the form `word name=sum name=sum`.
+fn named_in(line: &str) -> BTreeMap<String, String> {
+    line.split(' ').skip(1).map(|it| it.split_once('=').unwrap()).map(|(name, sum)| (name.to_string(), sum.to_string())).collect()
+}
+
+/// The names under which two such lines differ.
+fn differing(one: &str, other: &str) -> Vec<String> {
+    let (one, other) = (named_in(one), named_in(other));
+    assert!(one.keys().eq(other.keys()));
+    one.into_iter().filter(|(name, sum)| other[name] != *sum).map(|it| it.0).collect()
+}
+
+/// What the mark of a check that antt accepts says, by the line's first word. `name` has the file's name.
+fn told(build: &Build, project: Project, own: &str, threads: usize) -> BTreeMap<String, String> {
+    let marks = build.place(&format!("marks-{own}"));
+    fs::create_dir(&marks).unwrap();
+    assert!(both_ways(project, &build.place(own), threads, Some(&marks), |_| threads == 1).unwrap().is_accepted());
+    let [(name, lines)] = marks_in(&marks).try_into().unwrap();
+    let lines = lines[2..].iter().map(|it| (it.split(' ').next().unwrap().to_string(), it.clone()));
+    lines.chain([("name".to_string(), name)]).collect()
+}
+
+/// A kept answer would go to another step with the same question. So nothing in it may hang on where that was asked, on the
+/// host's ids, on the threads, or on what the step only hands on.
+#[test]
+fn the_same_question_gets_the_same_answer_wherever_it_is_asked() {
+    let (one, other) = (with_logic("one-answer"), Build::new("other-answer"));
+    other.set_limit(1);
+    copy(&one.place("checked"), &other.place("checked"));
+    let step = |build: &Build, location_id: u32| {
+        let mut project = build.over("checked", IS_SMALL);
+        add_library(&mut project, "Above", "pub from Own use is_small\n", location_id);
+        project
+    };
+    let mut handing_on = step(&other, 9);
+    handing_on.records.0.insert(b"{\"of\":\"Other\"}".to_vec());
+    let whole = |build: &Build| {
+        let mut project = build.with_logic();
+        project.check_whole("Logic");
+        project
+    };
+    let steps = [(step(&one, 4), handing_on), (whole(&one), whole(&other))];
+    for (number, (here, there)) in (0..).zip(steps) {
+        let own = format!("own-{number}");
+        let (here, there) = (told(&one, here, &own, 1), told(&other, there, &own, 6));
+        for what in ["name", "sums", "answer"] {
+            assert_eq!(here[what], there[what]);
+        }
+        assert_ne!(here["name"], "none.ended");
+        assert_eq!(here.get("opened"), there.get("opened"));
+        assert_eq!(here.contains_key("opened"), number == 0);
+    }
+    // The second of the two first steps did hand on more.
+    let interface = |build: &Build, project: Project| build.check(project, "again").unwrap();
+    let mut handing_on = step(&other, 9);
+    handing_on.records.0.insert(b"{\"of\":\"Other\"}".to_vec());
+    assert_ne!(interface(&one, step(&one, 4)), interface(&other, handing_on));
+}
+
+/// Each part of an answer shows by itself. What a step only hands on doesn't, and a no has no parts.
+#[test]
+fn an_answer_is_told_part_by_part() {
+    let build = Build::new("part-by-part");
+    let told = |change: fn(&mut Accepted, &mut Records, &mut Digest)| {
+        let mut accepted = Accepted {
+            interface: b"{\"of\":\"Low\"}\n{\"of\":\"Own\"}\n0123".to_vec(),
+            computed: vec![b"code".to_vec()],
+            described: vec!["it : Type 0".to_string()],
+        };
+        let (mut others, mut files) = (Records(BTreeSet::from([b"{\"of\":\"Low\"}".to_vec()])), sum(&1));
+        change(&mut accepted, &mut others, &mut files);
+        said(&Report(Ok(accepted)), &others, &build.place("nowhere"), files)
+    };
+    let before = told(|_, _, _| {});
+    assert_eq!(Vec::from_iter(named_in(&before).into_keys()), ["computed", "described", "files", "interface", "record"]);
+    let changes: [(&[&str], fn(&mut Accepted, &mut Records, &mut Digest)); 8] = [
+        (&["interface"], |it, _, _| it.interface.push(b'4')),
+        (&["computed"], |it, _, _| it.computed[0].push(b'!')),
+        (&["computed"], |it, _, _| it.computed.push(Vec::new())),
+        (&["described"], |it, _, _| it.described[0].push('!')),
+        (&["files"], |_, _, files| *files = sum(&2)),
+        // One of the crates below, here and in what the check was given.
+        (&[], |it, others, _| {
+            it.interface.splice(7..10, *b"Mid");
+            others.0 = BTreeSet::from([b"{\"of\":\"Mid\"}".to_vec()]);
+        }),
+        (&["record"], |it, _, _| _ = it.interface.splice(7..10, *b"Mid")),
+        (&["record"], |_, others, _| others.0.clear()),
+    ];
+    for (number, (parts, change)) in (0..).zip(changes) {
+        assert_eq!(differing(&before, &told(change)), parts, "{number}");
+    }
+    let refused = Report(Err(vec![Error::without_location("no".to_string())]));
+    assert_eq!(said(&refused, &Records::default(), &build.place("nowhere"), sum(&1)), "answer no");
+
+    // That of a checked logic lies in its folder, among those of others.
+    let own = build.place("own");
+    fs::create_dir_all(&own).unwrap();
+    let whole = || Report(Ok(Accepted { interface: b"0123".to_vec(), ..Accepted::default() }));
+    let mut others = Records::default();
+    others.take_from(b"{\"of\":\"Low\"}\n");
+    let mut answers = Vec::new();
+    for records in ["", "{\"of\":\"Low\"}\n", "{\"of\":\"Low\"}\n{\"of\":\"Own\"}\n"] {
+        fs::write(own.join(IN_CACHE), records).unwrap();
+        answers.push(said(&whole(), &others, &own, sum(&1)));
+    }
+    assert_eq!((differing(&answers[0], &answers[1]), differing(&answers[1], &answers[2])), (vec![], vec!["record".to_string()]));
+}
+
+/// The sum over a step's folder has each file's place and bytes, but for three files. Two ways that differ in one of those differ.
+#[test]
+fn all_that_antt_leaves_is_in_the_answer() {
+    let build = Build::new("left-behind");
+    let mut number = 0;
+    let mut left = |one: &[(&str, &str)], other: &[(&str, &str)]| {
+        number += 1;
+        let folders = [("one", one), ("other", other)].map(|(name, files)| {
+            let folder = build.place(&format!("{name}-{number}"));
+            for (place, text) in files {
+                fs::create_dir_all(folder.join(place).parent().unwrap()).unwrap();
+                fs::write(folder.join(place), text).unwrap();
+            }
+            folder
+        });
+        answer::compared(&folders[0], &folders[1]).unwrap()
+    };
+    let (one, other) = (("Logic/Low.oantt", "low"), ("Logic/Own.oantt", "own"));
+    let before = left(&[one, other], &[one, other]);
+    assert!(before.is_ok());
+    let changed: [&[(&str, &str)]; 7] = [
+        &[(one.0, "Low"), other],
+        &[one, (other.0, "Own")],
+        &[("Logic/Lo.oantt", one.1), other],
+        &[one, ("Logic/Own2.oantt", other.1)],
+        &[(one.0, other.1), (other.0, one.1)],
+        &[one],
+        &[one, other, ("Empty.oantt", "")],
+    ];
+    for files in changed {
+        let after = left(files, files);
+        assert!(after.is_ok() && after != before, "{files:?}");
+        assert!(left(&[one, other], files).is_err() && left(files, &[one, other]).is_err(), "{files:?}");
+    }
+    for place in [IN_CACHE, LIST, "begun"] {
+        let apart = (place, "of others");
+        assert_eq!(left(&[one, other, apart], &[one, other, apart]), before, "{place}");
+        assert_eq!(left(&[one, apart], &[one, (place, "")]), Err(format!("they leave different files {place}")));
+        assert_eq!(left(&[one, apart], &[one]), Err(format!("only one of them leaves the file {place}")));
+        // That name means something only at the top.
+        let below = (&*format!("Logic/{place}"), "its own");
+        assert_ne!(left(&[one, other, below], &[one, other, below]), before, "{place}");
+    }
+}
+
+/// The sum over what was opened only changes with that, and the other sums show what else did.
+#[test]
+fn a_mark_tells_which_part_of_a_question_is_another() {
+    let build = with_logic("told-apart");
+    let mut number = 0;
+    let mut told_of = |project: Project| {
+        number += 1;
+        told(&build, project, &format!("own-{number}"), 2)
+    };
+    let before = told_of(build.over("checked", IS_SMALL));
+    let fields = named_in(&before["sums"]);
+    assert!(fields.len() == 24 && fields.values().all(|it| it.len() == 16), "{fields:?}");
+
+    // A text and a checked file of which antt has no need.
+    let mut more_text = build.over("checked", IS_SMALL);
+    let text = |name: &str| fs::read_to_string(build.place("src").join(name)).unwrap() + "\0";
+    more_text.hold_folder("Logic", "Lib.antt Limit.antt More.antt", (text("Lib.antt") + &text("Limit.antt") + "\0").as_bytes());
+    let after = told_of(more_text);
+    assert_eq!((differing(&before["sums"], &after["sums"]), &after["opened"]), (vec!["texts".to_string()], &before["opened"]));
+    assert!(after["name"] != before["name"] && after["answer"] == before["answer"]);
+
+    copy(&build.place("checked"), &build.place("longer"));
+    fs::write(build.place("longer/Logic.More.oantt"), "more").unwrap();
+    let list = fs::read_to_string(build.place("longer").join(LIST)).unwrap();
+    let line = format!("{}  Logic.More.oantt\n", antt_text::hash::Sha256::digest(b"more").to_hex());
+    fs::write(build.place("longer").join(LIST), list + &line).unwrap();
+    let after = told_of(build.over("longer", IS_SMALL));
+    assert_eq!((differing(&before["sums"], &after["sums"]), &after["opened"]), (vec!["caches".to_string()], &before["opened"]));
+    assert!(after["name"] != before["name"] && after["answer"] == before["answer"]);
+
+    // The same limit, in a text that says more. Its checked file names the text.
+    let limit = fs::read_to_string(build.place("src/Limit.antt")).unwrap();
+    fs::write(build.place("src/Limit.antt"), format!("-- a limit\n{limit}")).unwrap();
+    build.check_logic("again");
+    let after = told_of(build.over("again", IS_SMALL));
+    assert_eq!(differing(&before["sums"], &after["sums"]), ["caches", "texts"]);
+    assert_ne!(after["opened"], before["opened"]);
+
+    // All of the question but the logic is in that sum.
+    fs::write(build.place("src/Limit.antt"), limit).unwrap();
+    let mut exporting = build.over("checked", IS_SMALL);
+    exporting.describe(&path("Own"), "is_small");
+    let after = told_of(exporting);
+    assert_eq!(differing(&before["sums"], &after["sums"]), ["described"]);
+    assert!(after["opened"] != before["opened"] && differing(&before["answer"], &after["answer"]).contains(&"described".to_string()));
+    assert_eq!(fields["described"], start_of(sum(&Vec::<(String, String)>::new())));
+}
+
 /// tools/ci/both_ways.py counts by these whether each check was compared, so none may look like another.
 #[test]
 fn a_mark_says_how_a_check_was_answered_and_what_that_took() {
@@ -567,8 +781,11 @@ fn a_mark_says_how_a_check_was_answered_and_what_that_took() {
             let (accepted, name, lines) = only_mark(build.over("checked", text), &format!("{own}-{first}"), first);
             assert_eq!((accepted, name), (is_accepted, format!("{}.ended", question.name.to_hex())));
             assert_eq!((lines[0].as_str(), &lines[2]), (order, &format!("bytes {}", question.bytes.len())));
-            assert_eq!(first_words(&lines[1..]), ["question-us", "bytes", "today-us", "project-us", "by-bytes-us", "compared"]);
-            let words = Vec::from_iter(lines.last().unwrap().split(' '));
+            let (before, after) =
+                (["question-us", "bytes", "sums", "today-us"], ["project-us", "by-bytes-us", "compared", "opened", "answer"]);
+            assert_eq!(first_words(&lines[1..]), [&before[..], &after].concat());
+            assert_eq!(lines.last().unwrap() == "answer no", !is_accepted);
+            let words = Vec::from_iter(line_of(&lines, "compared").split(' '));
             let [_, bytes, "bytes", "of", "a", "checked", "folder", "in", took, "us"] = words[..] else { panic!("{lines:?}") };
             assert!(bytes.parse::<u64>().unwrap() > 0 && took.parse::<u64>().is_ok());
         }

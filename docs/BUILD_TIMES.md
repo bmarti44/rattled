@@ -313,6 +313,12 @@ A kept answer of AnTT's would save a check whose question hasn't changed. None i
 
 Such a run only builds, and its last job is `both ways`. Each job says how many of its steps went both ways, what that took, and what the process held before and after each way. If the two ways differ, the last words of its log name the step and what differs, and so does a note on the run's page. Both outputs of the first few such steps are in the artifact `differs-PART-ATTEMPT`. A job is also red if a step wasn't compared that had to be. [tools/ci/both_ways.py](../tools/ci/both_ways.py) names the few that needn't: of the two parts that prove a shared crate, only one asks both ways, and the last job compares their files.
 
+The last job also compares the answers of all jobs. If two steps asked the same question, both have to keep the same of AnTT's answer, or the run is red. It says how many questions were asked in more than one job. If those are few, this shows little. It also names steps that asked another question in another job of the same target, and in which fields. Those are no fault, but a kept answer would be of no use to them.
+
+If two jobs got different answers, their machines are gone by then. The last job can name both steps and the part of the answer, but it can't keep the outputs. If a job handed the step to others, its files are in the artifact `steps-PART` or `given-TARGET-LOADS`, which such a run keeps for 14 days. For any other step, build both targets again.
+
+The artifact `both-PART-ATTEMPT` has more for each question: a sum of each of its fields, and one in which only those checked files of the logic count that AnTT opened. By the first you can see why a question is new after a change. By the second you can see which questions differ only in parts of the logic that AnTT didn't open. Don't make that sum a key. It says nothing about a module that AnTT looked for and didn't find, or about a file that another version of AnTT would open.
+
 ## Where a proof spends its time
 
 Start with the files that a test job already keeps. Use the profile and processor samples from **the same job and part**. From the repository root, with the two downloaded files in the current directory, run

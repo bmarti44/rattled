@@ -13,7 +13,9 @@ use std::io::Cursor;
 use std::io::Read;
 use std::path::Path;
 use std::path::PathBuf;
+use std::sync::Mutex;
 use std::sync::OnceLock;
+use std::sync::PoisonError;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 use std::time::Instant;
@@ -44,6 +46,8 @@ pub(crate) struct Folder {
     /// How many bytes were compared, and the microseconds that all threads took for that.
     compared: AtomicU64,
     took: AtomicU64,
+    /// What antt has asked for, also if the folder doesn't have it.
+    asked: Mutex<BTreeSet<PathBuf>>,
 }
 
 impl Folder {
@@ -69,6 +73,7 @@ impl Folder {
             changed: OnceLock::new(),
             compared: AtomicU64::new(0),
             took: AtomicU64::new(0),
+            asked: Mutex::default(),
         })
     }
 
@@ -84,6 +89,12 @@ impl Folder {
     pub(super) fn compared(&self) -> String {
         let [bytes, took] = [&self.compared, &self.took].map(|it| it.load(Ordering::Relaxed));
         format!("compared {bytes} bytes of a checked folder in {took} us")
+    }
+
+    /// What antt has asked for so far, each with its sum if the folder has it.
+    pub(super) fn asked(&self) -> Vec<(PathBuf, Option<Digest>)> {
+        let asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        asked.iter().map(|it| (it.clone(), self.files.get(it).copied())).collect()
     }
 
     pub(crate) fn intact(&self) -> Result<(), String> {
@@ -113,7 +124,10 @@ impl Folder {
     }
 
     fn bytes_of(&self, file: FileBelow<'_>) -> io::Result<Vec<u8>> {
-        self.bytes(&file.place_in(Path::new("")))
+        let place = file.place_in(Path::new(""));
+        let bytes = self.bytes(&place);
+        self.asked.lock().unwrap_or_else(PoisonError::into_inner).insert(place);
+        bytes
     }
 }
 
