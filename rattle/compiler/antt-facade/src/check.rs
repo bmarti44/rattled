@@ -65,6 +65,7 @@ use crate::interface::Parts;
 use crate::interface::encode_interface;
 use crate::library::Library;
 use crate::library::Source;
+use crate::memory::mark;
 use crate::pieces::Pieces;
 use crate::pieces::direct::take_items_directly;
 use crate::pieces::is_piece;
@@ -116,7 +117,12 @@ impl Leaves {
 pub fn check(project: Project, cache: &str, threads: usize) -> Report {
     match held::check((project, PathBuf::from(cache), threads)) {
         Ok(report) => report,
-        Err((project, cache, threads)) => report_of(move |stack| run(project, cache, threads, stack)),
+        Err((project, cache, threads)) => {
+            mark("check begins");
+            let report = report_of(move |stack| run(project, cache, threads, stack));
+            mark("check ends");
+            report
+        }
     }
 }
 
@@ -302,11 +308,13 @@ impl Run {
 
     fn end(&self, begun: Begun) -> Result<Attempt, Vec<Error>> {
         let Begun { mut attempt, roots, mut resolver, options } = begun;
+        mark("before check_modules");
         let timing = times::start();
         let checked = check_modules(&roots, &mut resolver, options);
         if let (Some(began), Ok(done)) = (timing, &checked) {
             times::report(began, done, self.threads);
         }
+        mark("after check_modules");
         drop(resolver);
         attempt.checked = FreedAside(Some(checked.map_err(|it| fail(it.to_string()))?));
         self.noted(attempt)
@@ -379,7 +387,9 @@ fn finish(run: Run, attempt: Attempt) -> Result<Accepted, Vec<Error>> {
     let (modules, names, mut held) = (attempt.modules, attempt.names, attempt.checked);
 
     let held_back = std::mem::take(&mut project.held_back);
+    mark("finish begins");
     drop(attempt.libraries);
+    mark("its libraries are free");
     let roots = modules.keys().chain(&project.whole).map(String::as_str);
     let Some(checked) = &mut held.0 else {
         return Err(fail("antt didn't check the project".to_string()));
@@ -481,6 +491,7 @@ fn finish(run: Run, attempt: Attempt) -> Result<Accepted, Vec<Error>> {
     let names = matches!(leaves, Leaves::Cache).then(|| checked.modules.iter().map(|it| it.name.clone()));
     let names = Vec::from_iter(names.into_iter().flatten());
 
+    mark("all is accepted");
     // What the interface doesn't need goes first, to leave room for it.
     let parts = std::mem::take(&mut checked.handed_back.parts);
     for (module, part) in &parts {
@@ -501,7 +512,10 @@ fn finish(run: Run, attempt: Attempt) -> Result<Accepted, Vec<Error>> {
     let interface = match leaves {
         Leaves::Interface(name) => {
             let (all, read) = (with_passed_on(parts, &interfaces).map_err(fail)?, read()?);
-            encode_interface(all, (&floors, &homes), |hash| with_own(&name, hash, read))
+            mark("before encode_interface");
+            let all = encode_interface(all, (&floors, &homes), |hash| with_own(&name, hash, read));
+            mark("after encode_interface");
+            all
         }
         Leaves::Cache => {
             // A build may check several sets of folders, so each is named by its sum.

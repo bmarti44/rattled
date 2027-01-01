@@ -1243,6 +1243,9 @@ impl Elaborating {
         } else {
             Default::default()
         };
+        if let Some(tells) = crate::TELLS.get() {
+            tells(&format!("{}{}", self.kernel_prefix, super::recorded::group_name(tk, group)));
+        }
         let began = std::time::Instant::now();
         let mut unrecorded = Vec::new();
         self.globals.begin_group();
