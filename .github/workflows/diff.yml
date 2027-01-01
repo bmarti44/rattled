@@ -1,13 +1,9 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
 name: Diff
 
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
 
 permissions:
   contents: read
@@ -17,36 +13,124 @@ defaults:
     shell: bash
 
 jobs:
-  diff:
+  # Hands over what run 53159156359 made, so that the job whose token can write checks needs it for no download.
+  given:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          persist-credentials: false
-
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+          name: compiler
+          path: compiler
+          run-id: 53159156359
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          persist-credentials: false
-          ref: main
-          path: main
+          name: antt-x86_64-linux-8f56f288284b972e
+          path: antt
+          run-id: 53159156359
+          github-token: ${{ github.token }}
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: compiler
+          path: compiler
+          retention-days: 1
+          if-no-files-found: error
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: antt
+          path: antt
+          retention-days: 1
+          if-no-files-found: error
 
-      - name: Get their compilers
-        env:
-          GH_TOKEN: ${{ github.token }}
+  lost-on-aws:
+    needs: given
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    permissions:
+      checks: write # for trial/watch.py alone, whose lines go to check runs of this commit, since a lost machine's log is gone
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        # About one machine in five is on AWS. The others end at the first step.
+        machine: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
+          21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40]
+    env:
+      # As in the second attempt of run 53159156359
+      PROOF_TIMES: ""
+      SHARING: "yes"
+      HANDING: ""
+      PARTS: 17
+    steps:
+      - name: Is this machine on AWS?
+        id: cloud
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
+          root=$(findmnt --noheadings --output SOURCE /)
+          echo "The root disk is $root"
+          if [ "$root" = /dev/mapper/cow-root ]; then echo "aws=yes" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ steps.cloud.outputs.aws }}
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Check what this is made from
+        if: ${{ steps.cloud.outputs.aws }}
+        run: bash trial/job.sh check
+      - name: Say how the machine is doing, from here to the end
+        id: place
+        if: ${{ steps.cloud.outputs.aws }}
         env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
+          TOKEN: ${{ github.token }}
+          MACHINE: ${{ matrix.machine }}
+        run: bash trial/job.sh watch
+      - if: ${{ steps.place.outputs.part }}
+        run: tools/ci/make-room 32
+      - name: Get its compiler
+        if: ${{ steps.place.outputs.part }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: compiler
+          path: compiler
+      - name: Take it if it is the right one
+        if: ${{ steps.place.outputs.part }}
+        env:
+          SHA256: 55eed31c1653da9d5182a12d672e7a981b189f18b6dd68394cc7e4268a9f1628
+        run: tools/ci/take-compiler compiler
+      - name: Get AnTT as one job compiled it
+        if: ${{ steps.place.outputs.part }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: antt
+          path: rattle/build/kept-antt
+      - name: Put it where Bazel finds it
+        id: ready
+        if: ${{ steps.place.outputs.part }}
+        env:
+          FILES: 105d0e200a6f251ef0ac8fa667b27c78259961fdaf64fc189356404dbce6424b
+          PART: ${{ steps.place.outputs.part }}
+        run: tools/ci/measure.py "antt-$PART" tools/ci/kept_antt.py take
+      - name: Prove this part's share of what several parts need
+        if: ${{ steps.place.outputs.part }}
+        env:
+          PART: ${{ steps.place.outputs.part }}
+        run: bash trial/job.sh prove
+      - name: Test
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        env:
+          PART: ${{ steps.place.outputs.part }}
+        run: bash trial/job.sh test
+      - name: Let the last lines be written
+        if: ${{ always() && steps.place.outputs.part }}
+        run: bash trial/job.sh end
+      - name: Keep the numbers, also of a run that failed
+        if: ${{ always() && steps.place.outputs.part }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: difference
-          path: difference
+          name: trial-lost-on-aws-${{ matrix.machine }}
+          path: kept
+          retention-days: 7
+          if-no-files-found: ignore
