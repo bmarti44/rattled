@@ -817,6 +817,22 @@ jobs:
           tools/ci/measure.py macos-compiler "${build[@]}" //targets/aarch64-linux/tests:rattle.whole
           install rattle/bazel-bin/targets/aarch64-linux/tests/rattle.whole rattle/build/rattle
 
+      # Here it keeps nobody waiting, and this job runs none of these. So the parts' results are held against a list that no part
+      # has made. Bazel's server has its limit by now.
+      - name: List what each test job has to run
+        env:
+          PARTS: ${{ inputs.machine && 1 || 17 }}
+          CHECKED: ${{ needs.compiler.outputs.sharing && 'run' }}
+        run: tools/ci/measure.py list tools/ci/tests.py list "$PARTS" ${CHECKED:+"--define=checked=$CHECKED"}
+
+      - name: Keep the list
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: all-targets
+          path: targets-of-*.json
+          if-no-files-found: error
+          overwrite: true # if this job is started again
+
       - name: Prove
         run: |
           macos=(--define=target=aarch64-macos --define=library=macos)
@@ -835,6 +851,7 @@ jobs:
           name: macos-std # not a part, since std is also in one, with Linux's files
           path: |
             results-*.json
+            list.json
             macos-std.json
             profile-*.gz
             proofs-*.json.gz
@@ -1126,6 +1143,17 @@ jobs:
           pattern: part-[0-9]* # so not what this job kept, if it is started again
           path: found
           merge-multiple: true
+
+      - name: Get the list of all targets
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: all-targets
+          path: listed
+
+      - name: Require a result of every target from the jobs that had to run it, and from no other
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        run: tools/ci/tests.py counted found listed/targets-of-*.json
 
       # A job takes proofs only in the first attempt. If only the failed jobs are started again, the one that found a
       # difference makes all itself and may pass, while the others keep what they took. Every job that takes any needs the
