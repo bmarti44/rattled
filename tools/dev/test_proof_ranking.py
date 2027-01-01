@@ -38,6 +38,19 @@ def theorem(crate="a", families=FAMILIES, bazel=True, load=1000000):
 
 
 class Ranking(unittest.TestCase):
+    def test_logic_intervals_include_the_check_once(self):
+        log = [
+            "INFO: From Checking the logic of //bazel:checked_logic:",
+            "rattle-time-v1 checked_logic logic.load 100000",
+            "rattle-time-v1 checked_logic logic.prepare 200000",
+            check(),
+            "rattle-time-v1 checked_logic logic.prove 4500000",
+            "rattle-time-v1 checked_logic logic.write 10000",
+        ]
+        (step,) = self.read(log)
+        self.assertEqual((step.kind, step.name, step.check, step.generating), ("logic", "//bazel:checked_logic", 4, 0.5))
+        self.assertEqual(step.elapsed, {"load": 0.1, "prepare": 0.2, "prove": 4.5, "write": 0.01})
+
     def read(self, lines, problems=()):
         said = []
         found = list(ranking.steps(lines, said))
