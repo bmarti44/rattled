@@ -431,6 +431,41 @@ class OnGithub(unittest.TestCase):
                     on_github.test(*words)
                 started.assert_called_with("tests.yml", *fields)
 
+    def test_a_test_that_no_machine_ran_is_no_pass(self):
+        """A part without AVX-512 leaves some, and the last job runs them. If its results are gone, nobody knows how that went."""
+        label, left = "//a:x_test", {"status": upstream.NOT_RUN}
+        for green, rest, first, others in (
+            (True, {label: {"status": "PASSED"}}, "PASS 2 targets: 2 PASSED, ", []),
+            (True, None, "FAIL 2 targets: ", [f"  NO RESULT: {label}"]),
+            (True, {"//b:y_test": {"status": "PASSED"}}, "FAIL 2 targets: ", [f"  NO RESULT: {label}"]),
+            (False, None, "FAIL, though no target did, of 2 targets: ", []),  # the last job didn't get to them
+        ):
+
+            def github(*command, rest=rest):
+                if command[:3] != ("gh", "run", "download"):
+                    return ""
+                folder = Path(command[command.index("--dir") + 1])
+                for name, found in (
+                    ("1-of-2", {label: left}),
+                    ("2-of-2", {"//b:y_test": {"status": "PASSED"}}),
+                    ("rest-of-1", rest),
+                ):
+                    if found:
+                        (folder / name).mkdir()
+                        (folder / name / f"results-{name}.json").write_text(json.dumps(found))
+                return ""
+
+            said = io.StringIO()
+            with (
+                mock.patch.object(on_github, "started", return_value=(green, "7", "the run", "at abc")),
+                mock.patch.multiple(on_github, run=github, tried=github),
+                contextlib.redirect_stdout(said),
+            ):
+                self.assertEqual(bool(on_github.test()), not first.startswith("PASS"))
+            lines = said.getvalue().splitlines()
+            self.assertTrue(lines[0].startswith(first), lines)
+            self.assertEqual([line for line in lines if "NO RESULT: " in line], others)
+
     def test_times_of_proofs_are_for_a_full_run(self):
         with mock.patch.object(on_github, "started") as started:
             for words in (["//compiler"], ["--machine=big"], ["--checked-by=main", "//compiler"]):

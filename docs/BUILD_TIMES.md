@@ -286,7 +286,7 @@ The last job of a [full run](WORKING.md#fast) ranks everything that ran, over al
 To get all of it as `costs.json`, for a comparison with another run, or to rank a run whose last job didn't get that far, run
 
 ```sh
-gh run download RUN --dir costs --pattern 'part-*' --pattern 'arm64-*' --pattern macos-std --pattern 'costs-*'
+gh run download RUN --dir costs --pattern 'part-[0-9]*' --pattern 'arm64-*' --pattern macos-std --pattern 'costs-*'
 gh api --paginate "repos/bmarti44/rattled/actions/runs/RUN/jobs?per_page=100" --jq '.jobs[]' > jobs.jsonl
 python3 tools/ci/costs.py costs jobs.jsonl
 ```
