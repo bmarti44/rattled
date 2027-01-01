@@ -643,17 +643,24 @@ for it in release/rattle-run release/build/rattle release/build/release/new rele
   refuses "choose an output outside the installed compiler and library" rattle-run --output "$it" hello.rt
   refuses "choose an output outside the installed compiler and library" timeout 60 rattle-run --unproved --watch --output "$it" hello.rt
 done
-# If nothing can tell where the output lies, it may well be there.
-mkdir lost
+# If nothing can tell where the output lies, it may well be there. This library can be written, so only the runner keeps it whole.
+mkdir -p lost spare/build/release/library
 cat > lost/realpath << END
 #!/bin/bash
-[ "\${!#}" != installed ] || { echo "realpath: no answer" >&2; exit 1; }
+[[ "\${!#}" != \$LOST ]] || { echo "realpath: no answer" >&2; exit 1; }
 exec $(printf %q "$(command -v realpath)") "\$@"
 END
 chmod +x lost/realpath
-refuses "realpath: no answer" env PATH="$PWD/lost:$PATH" rattle-run --unproved --output installed/new hello.rt
-if [ -e installed/new ]; then fails "installed/new: it wrote into the library"; fi
-rm -r lost installed
+cp release/rattle-run spare
+ln -s "$RATTLE" spare/build/rattle
+ln -s "$top"/bazel/release/library/* spare/build/release/library
+for it in "$top"/bazel/release/*; do [ "${it##*/}" = library ] || ln -s "$it" spare/build/release; done
+rm installed
+ln -s "$PWD/spare/build/release/library" installed
+ls -A spare/build/release/library > whole
+runs 1 "" "realpath: no answer" env LOST=installed PATH="$PWD/lost:$PATH" spare/rattle-run --unproved --output installed/new hello.rt
+ls -A spare/build/release/library | cmp - whole || fails "installed/new: it wrote into the library"
+rm -r installed spare whole
 echo earlier > previous
 ln release/rattle-run previous.partial
 refuses "choose an output outside the installed compiler and library" timeout 60 rattle-run --unproved --watch --output previous hello.rt
