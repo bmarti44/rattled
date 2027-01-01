@@ -8,6 +8,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from shards_for_tests import line, variant_shards
+
 SCRIPT = Path(__file__).resolve().parents[2] / "rattle/tests/programs/variants.sh"
 
 
@@ -73,6 +75,16 @@ class Variants(unittest.TestCase):
                 self.assertFalse((self.work / name / "out").exists())
                 if not full:
                     self.assertRegex(times.read_text(encoding="utf-8"), rf"\tprogram={name}\tstatus=0\telapsed=\d+\n")
+
+    def test_a_shard_says_what_it_finished(self):
+        for passed in ("a", "c"):
+            (self.work / passed).mkdir()
+            (self.work / passed / "passed").touch()
+        for programs, finished in (("a b c", ["a", "c"]), ("b", []), ("", [])):
+            settings = f"programs='{programs}' wanted=2/4 shard=1 shards=4"
+            ran = self.bash("\n".join([function("note_shard"), settings, "note_shard"]))
+            self.assertEqual((ran.returncode, ran.stdout), (0, line("2/4", 2, 4, *finished) + "\n"), ran.stderr)
+            self.assertEqual(variant_shards.said([ran.stdout.strip("\n")])[0]["programs"], finished)
 
 
 class Shared(unittest.TestCase):
