@@ -1,52 +1,458 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# Disposable. No tests run and no lasting assignment is made.
 name: Diff
-
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
 
 permissions:
-  contents: read
-
-defaults:
-  run:
-    shell: bash
+  actions: read
 
 jobs:
-  diff:
+  runners:
+    name: Runner ${{ matrix.worker }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        worker: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]
+    env:
+      WORKER: ${{ matrix.worker }}
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - name: At the gate
+        run: |
+          cat > meter.cjs <<'JS'
+          // Load only in the pinned upload action. Observe timing, method and status, never URLs or headers.
+          const dc = require('node:diagnostics_channel')
+          const fs = require('node:fs')
+          const trial = process.env.ROUND
+          const info = JSON.parse(fs.readFileSync('gate.json'))
+          const at = info.epoch + info.gap * Number(trial)
+          const file = 'events-' + trial + '.jsonl'
+          const note = (kind, method = '', status = 0) =>
+            fs.appendFileSync(file, JSON.stringify([Date.now(), kind, method, status]) + '\n')
+          note('loaded')
+          const cell = new Int32Array(new SharedArrayBuffer(4))
+          while (Date.now() < at) Atomics.wait(cell, 0, 0, at - Date.now())
+          note('go')
+          function start({request}) {
+            note('send', request.method)
+          }
+          function reply({request, response}) {
+            const status = response.statusCode
+            note('reply', request.method, status)
+            // A block has reached storage. Stop only this action, before the artifact can be finalized.
+            if (process.env.INTERRUPT === 'yes' && request.method === 'PUT' && status >= 200 && status < 300) {
+              note('cut', 'PUT', status)
+              process.kill(process.pid, 'SIGKILL')
+            }
+          }
+          dc.subscribe('http.client.request.start', start)
+          dc.subscribe('http.client.response.finish', reply)
+          dc.subscribe('undici:request:create', start)
+          dc.subscribe('undici:request:headers', reply)
+          process.once('exit', code => note('exit', '', code))
+          JS
+          cat > probe.py <<'PY'
+          import hashlib,io,json,os,sys,subprocess,time,zipfile
+          from datetime import datetime
+          from pathlib import Path
+          from statistics import median
 
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
+          # Scoped to a single attempt. These are disposable numbers without any test assignment.
+          NUMBERS=(1,2,3,3,4,4)
+          CUT={2,4}
+          WORKERS=set(range(1,25))
+          run=int(os.environ['GITHUB_RUN_ID'])
+          attempt=int(os.environ['GITHUB_RUN_ATTEMPT'])
+          who=int(os.environ.get('WORKER',0))
+          def name(round):
+              return f'claim-{attempt}-{NUMBERS[round]}'
+          def api(path):
+              cmd=['gh','api',f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/{path}"]
+              return subprocess.check_output(cmd,stderr=subprocess.DEVNULL,timeout=6)
+          def gate():
+              assert who in WORKERS
+              path=f'runs/{run}/attempts/{attempt}/jobs?per_page=100'
+              for calls in range(1,13):
+                  try:
+                      data=json.loads(api(path))
+                      jobs={j['name']:j for j in data['jobs']}
+                      assert data['total_count']==len(jobs)<=100
+                      done=[s['completed_at'] for i in WORKERS for s in (jobs.get(f'Runner {i}',{}).get('steps') or [])
+                            if s['name']=='At the gate' and s['conclusion']=='success']
+                      if len(done)==len(WORKERS):
+                          epoch=1000*(int(max(datetime.fromisoformat(t.replace('Z','+00:00')).timestamp() for t in done))+20)
+                          if epoch<=time.time()*1000:raise RuntimeError('late gate')
+                          Path('gate.json').write_text(json.dumps(dict(epoch=epoch,gap=20000,calls=calls)))
+                          return
+                  except (subprocess.SubprocessError,ValueError):
+                      pass
+                  time.sleep(6)
+              raise RuntimeError('No common start with 24 runners')
+          def claim(round):
+              return dict(run=run,attempt=attempt,round=round,worker=who,number=NUMBERS[round])
+          def prepare(round):
+              Path('claim.json').write_text(json.dumps(claim(round),sort_keys=True))
+              # 20 MiB at level zero forces a multipart upload in the interrupted rounds.
+              if round in CUT:
+                  with open('block.bin','wb') as out:out.truncate(20*1024**2)
+          def listing(label):
+              data=json.loads(api(f'runs/{run}/artifacts?per_page=100&name={label}'))
+              rows=data['artifacts']
+              if len(rows)!=data['total_count'] or any(it['name']!=label for it in rows):
+                  raise ValueError('incomplete listing')
+              return rows
+          def payload(item):
+              if not (item['workflow_run']['id']==run and 0<item['size_in_bytes']<=22000000 and not item['expired']):
+                  raise ValueError('wrong metadata')
+              data=api(f"artifacts/{int(item['id'])}/zip")
+              if len(data)!=item['size_in_bytes'] or item['digest']!='sha256:'+hashlib.sha256(data).hexdigest():
+                  raise ValueError('wrong bytes')
+              with zipfile.ZipFile(io.BytesIO(data)) as z:
+                  if z.namelist()!=['claim.json'] or z.getinfo('claim.json').file_size>500:
+                      raise ValueError('wrong archive')
+                  return json.loads(z.read('claim.json'))
+          def record(round):
+              after=int(1000*time.time())
+              log=Path(f'events-{round}.jsonl')
+              events=[json.loads(s) for s in log.read_text().splitlines()] if log.exists() else []
+              r=claim(round)|dict(outcome=os.environ['RESULT'],artifact=os.environ['ART'],digest=os.environ['SHA'].removeprefix('sha256:'),
+                                  after=after,events=events,rest=1,ids=[],seen=None)
+              try:
+                  items=listing(name(round))
+                  if round not in CUT and not items:
+                      time.sleep(1)
+                      r["rest"]+=1
+                      items=listing(name(round))
+                  r['ids']=[it['id'] for it in items]
+                  if len(items)==1:
+                      r['rest']+=1
+                      r['seen']=payload(items[0])
+                      r['rest_sha']=items[0]['digest']
+              except (KeyError,ValueError,subprocess.SubprocessError,zipfile.BadZipFile) as error:
+                  r['error']=type(error).__name__
+              r['checked']=int(1000*time.time())
+              r['gate']=json.loads(Path('gate.json').read_text())
+              with open(f'log-{who}.jsonl','a') as out:
+                  print(json.dumps(r),file=out)
+          if __name__=='__main__':
+              globals()[sys.argv[1]](*map(int,sys.argv[2:]))
+          PY
 
-      - name: Get their compilers
+      - name: Agree on the same six starts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B probe.py gate
+
+      - name: Prepare attempt 0
+        run: python3 -B probe.py prepare 0
+
+      - name: Race for number 1
+        id: offer0
+        continue-on-error: true
+        env:
+          NODE_OPTIONS: --require=${{ github.workspace }}/meter.cjs
+          ROUND: "0"
+          INTERRUPT: "no"
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: claim-${{ github.run_attempt }}-1
+          overwrite: false
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+          path: |
+            claim.json
+
+      - name: Record and read attempt 0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ steps.offer0.outcome }}
+          ART: ${{ steps.offer0.outputs.artifact-id }}
+          SHA: ${{ steps.offer0.outputs.artifact-digest }}
+        run: python3 -B probe.py record 0
+
+      - name: Prepare attempt 1
+        run: python3 -B probe.py prepare 1
+
+      - name: Race for number 2
+        id: offer1
+        continue-on-error: true
+        env:
+          NODE_OPTIONS: --require=${{ github.workspace }}/meter.cjs
+          ROUND: "1"
+          INTERRUPT: "no"
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: claim-${{ github.run_attempt }}-2
+          overwrite: false
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+          path: |
+            claim.json
+
+      - name: Record and read attempt 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ steps.offer1.outcome }}
+          ART: ${{ steps.offer1.outputs.artifact-id }}
+          SHA: ${{ steps.offer1.outputs.artifact-digest }}
+        run: python3 -B probe.py record 1
+
+      - name: Prepare attempt 2
+        run: python3 -B probe.py prepare 2
+
+      - name: Interrupt number 3
+        id: offer2
+        continue-on-error: true
+        env:
+          NODE_OPTIONS: --require=${{ github.workspace }}/meter.cjs
+          ROUND: "2"
+          INTERRUPT: "yes"
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: claim-${{ github.run_attempt }}-3
+          overwrite: false
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+          path: |
+            claim.json
+            block.bin
+
+      - name: Record and read attempt 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ steps.offer2.outcome }}
+          ART: ${{ steps.offer2.outputs.artifact-id }}
+          SHA: ${{ steps.offer2.outputs.artifact-digest }}
+        run: python3 -B probe.py record 2
+
+      - name: Prepare attempt 3
+        run: python3 -B probe.py prepare 3
+
+      - name: Reclaim number 3
+        id: offer3
+        continue-on-error: true
+        env:
+          NODE_OPTIONS: --require=${{ github.workspace }}/meter.cjs
+          ROUND: "3"
+          INTERRUPT: "no"
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: claim-${{ github.run_attempt }}-3
+          overwrite: false
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+          path: |
+            claim.json
+
+      - name: Record and read attempt 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ steps.offer3.outcome }}
+          ART: ${{ steps.offer3.outputs.artifact-id }}
+          SHA: ${{ steps.offer3.outputs.artifact-digest }}
+        run: python3 -B probe.py record 3
+
+      - name: Prepare attempt 4
+        run: python3 -B probe.py prepare 4
+
+      - name: Interrupt number 4
+        id: offer4
+        continue-on-error: true
+        env:
+          NODE_OPTIONS: --require=${{ github.workspace }}/meter.cjs
+          ROUND: "4"
+          INTERRUPT: "yes"
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: claim-${{ github.run_attempt }}-4
+          overwrite: false
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+          path: |
+            claim.json
+            block.bin
+
+      - name: Record and read attempt 4
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ steps.offer4.outcome }}
+          ART: ${{ steps.offer4.outputs.artifact-id }}
+          SHA: ${{ steps.offer4.outputs.artifact-digest }}
+        run: python3 -B probe.py record 4
+
+      - name: Prepare attempt 5
+        run: python3 -B probe.py prepare 5
+
+      - name: Reclaim number 4
+        id: offer5
+        continue-on-error: true
+        env:
+          NODE_OPTIONS: --require=${{ github.workspace }}/meter.cjs
+          ROUND: "5"
+          INTERRUPT: "no"
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: claim-${{ github.run_attempt }}-4
+          overwrite: false
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+          path: |
+            claim.json
+
+      - name: Record and read attempt 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ steps.offer5.outcome }}
+          ART: ${{ steps.offer5.outputs.artifact-id }}
+          SHA: ${{ steps.offer5.outputs.artifact-digest }}
+        run: python3 -B probe.py record 5
+
+      - name: Keep the raw observations
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: observed-${{ github.run_attempt }}-${{ matrix.worker }}
+          path: log-${{ matrix.worker }}.jsonl
+          retention-days: 3
+          if-no-files-found: error
+
+  judge:
+    needs: runners
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: observed-${{ github.run_attempt }}-*
+          merge-multiple: true
+          path: logs
+      - name: Reconcile every attempt against the final immutable IDs and bytes
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
+          python3 -B - judge <<'PY'
+          import hashlib,io,json,os,sys,subprocess,time,zipfile
+          from datetime import datetime
+          from pathlib import Path
+          from statistics import median
 
-      - name: Compare
+          # Scoped to a single attempt. These are disposable numbers without any test assignment.
+          NUMBERS=(1,2,3,3,4,4)
+          CUT={2,4}
+          WORKERS=set(range(1,25))
+          run=int(os.environ['GITHUB_RUN_ID'])
+          attempt=int(os.environ['GITHUB_RUN_ATTEMPT'])
+          who=int(os.environ.get('WORKER',0))
+          def name(round):
+              return f'claim-{attempt}-{NUMBERS[round]}'
+          def api(path):
+              cmd=['gh','api',f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/{path}"]
+              return subprocess.check_output(cmd,stderr=subprocess.DEVNULL,timeout=6)
+          def claim(round):
+              return dict(run=run,attempt=attempt,round=round,worker=who,number=NUMBERS[round])
+          def listing(label):
+              data=json.loads(api(f'runs/{run}/artifacts?per_page=100&name={label}'))
+              rows=data['artifacts']
+              if len(rows)!=data['total_count'] or any(it['name']!=label for it in rows):
+                  raise ValueError('incomplete listing')
+              return rows
+          def payload(item):
+              if not (item['workflow_run']['id']==run and 0<item['size_in_bytes']<=22000000 and not item['expired']):
+                  raise ValueError('wrong metadata')
+              data=api(f"artifacts/{int(item['id'])}/zip")
+              if len(data)!=item['size_in_bytes'] or item['digest']!='sha256:'+hashlib.sha256(data).hexdigest():
+                  raise ValueError('wrong bytes')
+              with zipfile.ZipFile(io.BytesIO(data)) as z:
+                  if z.namelist()!=['claim.json'] or z.getinfo('claim.json').file_size>500:
+                      raise ValueError('wrong archive')
+                  return json.loads(z.read('claim.json'))
+          def events(r,k):
+              return [t for t,kind,m,status in r['events'] if kind==k]
+          def judge():
+              logs={p.name: [json.loads(x) for x in p.read_text().splitlines()] for p in Path('logs').glob('*.jsonl')}
+              assert set(logs)=={f'log-{i}.jsonl' for i in WORKERS},'missing or duplicate log'
+              for i in WORKERS:
+                  a=logs[f'log-{i}.jsonl']
+                  assert len(a)==len(NUMBERS)
+                  for j,r in enumerate(a):assert all(r[k]==v for k,v in (claim(j)|dict(worker=i)).items())
+              all_rows=sum(logs.values(),[])
+              errors=[]
+              def require(ok,message):
+                  if not ok:errors.append(message)
+              def distribution(values):
+                  return '-' if not values else '/'.join(str(round(f(values),3)) for f in (min,median,max))
+              lines=['### Claim race','', 'Each range gives minimum, median and maximum. Seconds start at the timed release inside the upload action. REST counts are logical list and download calls.','',
+                     '|Number|Phase|Upload successes|Cuts|Release spread (s)|First request spread (s)|Visible to readers|',
+                     '|---|---|---|---|---|---|---|']
+              require(len({r['gate']['epoch'] for r in all_rows})==1,'different start times')
+              detail=[]
+              for j,n in enumerate(NUMBERS):
+                  group=[r for r in all_rows if r['round']==j]
+                  wins=[r for r in group if r['outcome']=='success']
+                  cuts=[r for r in group if events(r,'cut')]
+                  intended=j in CUT
+                  phase='interrupted' if intended else 'retry' if j-1 in CUT else 'ordinary'
+                  visible=sum(r.get('seen') is not None for r in group)
+                  require(len(wins)<=1,f'{j}: two or more reported success')
+                  require(len(wins)==int(not intended),f'{j}: unexpected number of successful uploads ({len(wins)})')
+                  require(bool(cuts)==intended,f'{j}: cut was not exercised as intended')
+                  span=[]
+                  for tag in ('go','send'):
+                      stamps=[events(r,tag)[0] for r in group if events(r,tag)]
+                      span.append((max(stamps)-min(stamps))/1000 if len(stamps)==24 else -1)
+                  require(0<=span[0]<=1 and 0<=span[1]<=2,f'{j}: missed simultaneous starts')
+                  lines.append(f'|{n}|{phase}|{len(wins)}|{len(cuts)}|{span[0]}|{span[1]}|{visible}/24|')
+                  for r in group:
+                      success=r in wins
+                      codes=[s for t,k,m,s in r['events'] if k=='reply']
+                      require(bool(events(r,'send') and codes),f'{j}: missing request telemetry')
+                      require('error' not in r and len(r['ids'])<=1,f'{j}: ambiguous read')
+                      if r in cuts:
+                          require(not success and 200<=next(e[3] for e in r['events'] if e[1]=='cut')<300,f'{j}: invalid interruption')
+                      elif not success:
+                          require(r['outcome']=='failure' and 409 in codes and not r['artifact'],f'{j}: unrelated error, statuses {codes}')
+                      else:
+                          require(r['artifact'].isdigit() and len(r['digest'])==64 and any(e[2]=='PUT' for e in r['events']),f'{j}: missing validation')
+                      if intended:
+                          require(not r['ids'],f'{j}: interrupted item visible')
+                      elif len(wins)==1:
+                          winner=wins[0]
+                          require([str(q) for q in r['ids']]==[winner['artifact']] and r.get('rest_sha')=='sha256:'+winner['digest']
+                                  and r.get('seen')==claim(j)|dict(worker=winner['worker']),f'{j}: reader did not confirm unique winner')
+                  if not intended:
+                      final=listing(name(j))
+                      require(len(final)==1,f'{j}: {len(final)} final items')
+                      if len(wins)==len(final)==1:
+                          w=wins[0]
+                          require(str(final[0]['id'])==w['artifact'] and final[0]['digest']=='sha256:'+w['digest']
+                              and payload(final[0])==claim(j)|dict(worker=w['worker']),f'{j}: final artifact changed')
+                  for role,subset in (('won',wins),('cut',cuts),('lost',[r for r in group if r not in wins+cuts])):
+                      if not subset:continue
+                      times=[(r['after']-events(r,'go')[0])/1000 for r in subset if events(r,'go')]
+                      total=[(r['checked']-events(r,'go')[0])/1000 for r in subset if events(r,'go')]
+                      detail.append('|'+ '|'.join([str(n),phase,role,str(len(subset)),distribution(times),distribution(total),
+                          distribution([len(events(r,'send')) for r in subset]),distribution([r['rest'] for r in subset])])+'|')
+              lines+=['','|Number|Phase|Result|Workers|Upload s|With read s|Upload HTTP requests|REST calls|',
+                      '|---|---|---|---|---|---|---|---|',*detail,'',
+                      f"Barrier used {sum(v[0]['gate']['calls'] for v in logs.values())} REST calls, outside claim cost.",
+                      f"Across the race, {sum(len(events(r,'send')) for r in all_rows)} upload requests and {sum(r['rest'] for r in all_rows)} read calls. Final checks and reporting are separate.",
+                      '',*sorted(set(errors))]
+              summary='\n'.join(lines)
+              print(summary)
+              Path(os.environ['GITHUB_STEP_SUMMARY']).write_text(summary)
+              if errors:raise SystemExit('inconclusive or unsafe claim race')
+          if __name__=='__main__':
+              globals()[sys.argv[1]](*map(int,sys.argv[2:]))
+          PY
+      - name: Require the entire matrix
         env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: difference
-          path: difference
+          MATRIX: ${{ needs.runners.result }}
+        run: test "$MATRIX" = success
