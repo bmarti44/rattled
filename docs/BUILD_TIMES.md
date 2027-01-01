@@ -545,6 +545,21 @@ On the same Mac we ran all the [proofs of `proof_terms`](https://github.com/bmar
 
 The middle row includes generation and other work on either side of the check. On the workers, the three largest groups in the check were `needs.lemma` at 154 s, `needs.callee` at 86 s and `needs.cuts` at 69 s. Those times overlap. The [earlier Linux trial](#where-the-work-falls-across-nine-crates) had the same three groups at the top. There the AnTT check took 281 s of a 384 s command. The compiler builds, proof sources, processors and worker counts differed. Measure each phase on the machine of interest before using local results to estimate a saving in CI.
 
+### How much does it save to list a function's uses without their terms?
+
+A crate's plan lists what each of its functions uses. It also wrote the term of every call, and then threw the terms away. Now it leaves them out, and finds just once what an item offers to all of its callers. We measured this [on an EPYC 7763 runner with four CPUs](https://github.com/bmarti44/rattled/actions/runs/53099493565). The order was before, after, after, before, and these are the means:
+
+| | Before | After | Change |
+|---|---:|---:|---:|
+| `proof_terms`, generation and setup | 149.9 s | 125.5 s | -16% |
+| The same in processor time | 487.7 s | 412.7 s | -15% |
+| `resolve`, generation and setup | 78.2 s | 72.7 s | -7% |
+| The same in processor time | 261.2 s | 247.9 s | -5% |
+
+Generation and setup is the part of `theorem.prove` outside the AnTT check. The whole commands took 7.8 s and 6.8 s less, which is within the noise. In `proof_terms` the AnTT check took 16 s longer after the change in both pairs, although its input was the same. We don't know why. In [an earlier run of the same change](https://github.com/bmarti44/rattled/actions/runs/52962505539) the check took as long as before, and the whole command 13.5 s less.
+
+The files of `proof_terms`, `resolve`, `simplify` and eight small crates were the same, byte for byte.
+
 ### Preparing the inputs and waiting for proofs
 
 In [two builds with the same compiler](https://github.com/bmarti44/rattled/actions/runs/52772622572), we asked for the theorems of `core`, `resolve` and the `rattle` command. The second build assembled the declared types once and enabled the index for large lists of AnTT inputs. The compiler timed both builds.
