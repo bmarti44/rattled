@@ -13,6 +13,10 @@ can take half as long again on another of GitHub's machines. The result goes to 
 and, on GitHub, to the run's summary. costs-NAME.json.gz has what used the processors (ledger.py). If proof steps
 say where their time went, times-NAME.log.gz has those lines (proof_ranking.py).
 
+At the start it says on which device the root file system is. If that is one of Linux's device mapper, it also says what
+`dmsetup status` says of it, then again with each sign of life and at the end. If the device is a snapshot, each block that is
+written for the first time takes room in a store of its own, also where a deleted file was, and df doesn't show how full that is.
+
 The command may use all but 1.5 GiB of the memory, and then swap. GitHub gives a machine up, with its
 log and all results, if a command leaves GitHub's own agent too little to answer. Bazel's steps belong to
 its server, and that stays where it was started, maybe by an earlier step of the job. So a server without
@@ -40,11 +44,16 @@ LEFT_GIB = 1.5  # for GitHub's agent. All that ran beside a job's command used 1
 ENDS = 60  # seconds that a Bazel server without the limit has to end
 EVERY = 5  # seconds between two samples
 SAY_EVERY = 600  # seconds between two signs of life
+ANSWERS = 5  # seconds that dmsetup has to answer
 PART = re.compile(r"^(Stage \d+|== .+)$")
 # What a proof step says of its time, and Bazel's line before that. A log has none unless someone asked for it.
 TIMES = re.compile(r"\b(?:rattle-time|antt-time|proof-family)-v1 |\bINFO: From (?:Checking|Taking|Running) the ")
 PROOF = re.compile(r"\S*\brattle theorem ")  # not the sandbox that it runs in
 BOOTED = Path("/run/systemd/system")  # there if systemd runs the machine
+# A snapshot's line, after its name if several devices were asked for. It says how many sectors of 512 bytes are used in its store,
+# how many it has, and how many of the used ones only say where a block is. Or there are one or two words, Invalid or Overflow say.
+# See Documentation/admin-guide/device-mapper/snapshot.rst and snapshot_status in drivers/md/dm-snap.c, both of Linux.
+SNAPSHOT = re.compile(r"(?:(?P<name>\S+): )?\d+ \d+ snapshot(?:-merge)? (?:(?P<used>\d+)/(?P<all>\d+) \d+|(?P<state>\S.*?))\s*")
 LOOK_SHARE = 100  # after a look at all processes it waits this many times what that took, but not at a new peak
 
 
@@ -212,6 +221,88 @@ def disk_gib():
     return shutil.disk_usage(".").used / 2**30
 
 
+def root_device(sys="/sys", mounts="/proc/self/mountinfo"):
+    """The folder in which the kernel describes the device with the root file system."""
+    number = os.stat("/").st_dev
+    if not os.major(number):  # some file systems have a number of their own, and only the list of mounts names the device
+        lines = [line.split() for line in Path(mounts).read_text(encoding="utf-8", errors="replace").splitlines()]
+        number = os.stat([words[words.index("-") + 2] for words in lines if words[4] == "/"][-1]).st_rdev
+    return Path(sys, "dev/block", f"{os.major(number)}:{os.minor(number)}").resolve(strict=True)
+
+
+def mapped(folder):
+    """What the device mapper calls this device and those that it is made of. Other devices have no such name."""
+    own = [(folder / "dm/name").read_text(encoding="utf-8").strip()] if (folder / "dm").is_dir() else []
+    below = [name for device in sorted(folder.glob("slaves/*")) for name in mapped(device.resolve())]
+    return list(dict.fromkeys(own + below))
+
+
+def stores(lines):
+    """How full each snapshot's store is, or the words that the kernel has for its state."""
+    found = []
+    for line in lines:
+        if says := SNAPSHOT.fullmatch(line):
+            store = {"name": says["name"]} if says["name"] else {}
+            if says["state"]:
+                store["state"] = says["state"]
+            else:
+                store.update(used_gib=round(int(says["used"]) / 2**21, 2), all_gib=round(int(says["all"]) / 2**21, 2))
+            found.append(store)
+    return found
+
+
+class RootDisk:
+    """Says what the device mapper says of the root file system's device. Nothing that goes wrong here may end or delay a job."""
+
+    def __init__(self):
+        self.began, self.names, self.looks, self.asking = time.monotonic(), [], [], None
+        try:
+            device = root_device()
+            self.names = mapped(device)
+            self.device = ", ".join([device.name, *self.names])
+            more = f", to the device mapper {', '.join(self.names)}" if self.names else ""
+            print(f"[measure] The root file system is on {device.name}{more}", flush=True)
+        except Exception as error:
+            self.device = f"can't say: {error!r}"
+            print(f"[measure] On which device is the root file system? {self.device}", flush=True)
+        self.look()
+
+    def look(self):
+        if not self.names:
+            return
+        lines = self.ask()
+        found = stores(lines)
+        self.looks.append({"minutes": round((time.monotonic() - self.began) / 60, 1), "says": lines, "stores": found})
+        full = [f"{it['used_gib']} of {it['all_gib']} GiB are in use" for it in found if "all_gib" in it]
+        print(f"[measure] dmsetup: {'; '.join([*lines, *full])}", flush=True)
+
+    def ask(self):
+        """The lines. Nobody can end a process that waits for a disk which doesn't answer, so after a while this leaves it alone."""
+        if self.asking and self.asking.is_alive():
+            return ["can't say: it hasn't answered the last question yet"]
+        said = []
+        self.asking = threading.Thread(target=lambda: said.append(dmsetup(self.names)), daemon=True)
+        try:
+            self.asking.start()
+        except RuntimeError as error:  # no room for another thread
+            return [f"can't say: {error!r}"]
+        self.asking.join(ANSWERS)
+        return said[0] if said else [f"can't say: no answer within {ANSWERS} seconds"]
+
+
+def dmsetup(names):
+    # With --noflush the question writes nothing, whatever the device is. And sudo may not ask for a password.
+    words = ["sudo", "-n", "dmsetup", "status", "--noflush", *names]
+    try:
+        ran = subprocess.run(
+            words, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace"
+        )
+        lines = [line.strip() for line in ran.stdout.splitlines() if line.strip()]
+    except Exception as error:
+        return [f"can't say: {error!r}"]
+    return [f"can't say: exit status {ran.returncode}", *lines] if ran.returncode or not lines else lines
+
+
 def waited(folder="/proc/pressure"):
     """The seconds so far in which at least one task waited for each of these, and in which all did. Not every kernel says so."""
     found = {}
@@ -261,7 +352,7 @@ class Meter:
             part["minutes"] = round((time.monotonic() - self.began) / 60, 1)
             return dict(part)
 
-    def watch(self, done, guard):
+    def watch(self, done, guard, root):
         told = time.monotonic()
         while not done.wait(EVERY):
             guard.look()
@@ -269,6 +360,7 @@ class Meter:
             if time.monotonic() - told >= SAY_EVERY:
                 told = time.monotonic()
                 print(f"[measure] {part}", flush=True)
+                root.look()
 
 
 def keep(lines, file):
@@ -283,8 +375,8 @@ def main():
     if len(sys.argv) < 3:
         sys.exit(__doc__)
     name, command, started, before = sys.argv[1], sys.argv[2:], time.monotonic(), waited()
-    meter, done, guard = Meter(), threading.Event(), Guard(name)
-    watcher = threading.Thread(target=meter.watch, args=(done, guard), daemon=True)
+    meter, done, guard, root = Meter(), threading.Event(), Guard(name), RootDisk()
+    watcher = threading.Thread(target=meter.watch, args=(done, guard, root), daemon=True)
     kept, times = ledger.begin(name), []
     with fenced(name, command) as words:
         watcher.start()  # not before, since the server that has to end is no fault
@@ -304,6 +396,7 @@ def main():
     watcher.join()
     meter.sample()
     guard.look()  # a short command can end before the first look, and the server stays
+    root.look()
     status = status or int(bool(guard.fault))
 
     parts, waits = meter.parts, shares(before, waited(), time.monotonic() - started)
@@ -317,6 +410,8 @@ def main():
         "memory_gib": max(part["memory_gib"] for part in parts),
         "disk_gib": max(part["disk_gib"] for part in parts),
         "waited_percent": waits,
+        "root_device": root.device,
+        "root_looks": root.looks,
         "largest_proof": said(meter.proof) if meter.proof[1] else "",
         "parts": parts,
     }
