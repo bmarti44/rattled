@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: read and write the bounds one module at a time.
 
 //! Finds each generated definition's lower bound on the logic's level.
 //!
@@ -9,6 +10,7 @@
 use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
+use std::fmt::Write;
 
 use antt_terms::store::FixedState;
 
@@ -218,26 +220,33 @@ impl Floors {
     /// number's variable or `_`, the item's name and its module's names. No name has white space.
     pub(crate) fn encode(&self) -> String {
         let mut text = String::new();
-        let modules = BTreeMap::from_iter(&self.0).into_iter();
-        let items = modules.map(|(module, items)| (module.join(" "), BTreeMap::from_iter(items)));
-        let all = items.flat_map(|(module, items)| items.into_iter().map(move |it| (module.clone(), it)));
-        for (module, (item, floor)) in all {
-            text += &match floor.takes_no_level {
-                true => format!("{NO_LEVEL} 0"),
-                false => format!("{} {}", floor.least.constant, floor.keys.len()),
-            };
-            for (index, key) in (0..).zip(&floor.keys) {
-                let steps = floor.least.above_further.get(&index).unwrap_or(&0);
-                let number = floor.numbers.get(&index).map_or("_", String::as_str);
-                text += &format!(" {key} {steps} {number}");
+        let mut modules = Vec::from_iter(&self.0);
+        modules.sort_unstable_by_key(|it| it.0);
+        for (module, items) in modules {
+            let module = module.join(" ");
+            let mut items = Vec::from_iter(items);
+            items.sort_unstable_by_key(|it| it.0);
+            for (item, floor) in items {
+                if floor.takes_no_level {
+                    text.push_str(NO_LEVEL);
+                    text.push_str(" 0");
+                } else {
+                    write!(text, "{} {}", floor.least.constant, floor.keys.len()).expect("writing to a string");
+                }
+                for (index, key) in (0..).zip(&floor.keys) {
+                    let steps = floor.least.above_further.get(&index).unwrap_or(&0);
+                    let number = floor.numbers.get(&index).map_or("_", String::as_str);
+                    write!(text, " {key} {steps} {number}").expect("writing to a string");
+                }
+                writeln!(text, " {item} {module}").expect("writing to a string");
             }
-            text += &format!(" {item} {module}\n");
         }
         text
     }
 
     pub(crate) fn decode(text: &str) -> Option<Floors> {
         let (mut floors, mut module) = (Floors::default(), Vec::<String>::new());
+        let mut items = Map::default();
         for line in text.lines() {
             let (mut words, mut floor) = (line.split(' '), Floor::default());
             match words.next()? {
@@ -256,10 +265,35 @@ impl Floors {
 
             let item = words.next()?;
             if !words.clone().eq(&module) {
+                if !items.is_empty() {
+                    floors.0.insert(module, items);
+                }
                 module = words.map(str::to_string).collect();
+                // Also accept interleaved modules. A later bound for the same item still wins.
+                items = floors.0.remove(&module).unwrap_or_default();
             }
-            floors.insert(&module, item, floor);
+            items.insert(item.to_string(), floor);
+        }
+        if !items.is_empty() {
+            floors.0.insert(module, items);
         }
         Some(floors)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Floors;
+
+    #[test]
+    fn bounds_survive_interleaved_modules_and_repeated_items() {
+        let text = "0 0 b X Y\nnone 0 a X\n2 1 7 3 _ c X Y\n1 2 5 0 x 9 2 _ b X Y\n";
+        // Each constant is raised to at least the largest step of its further levels.
+        let sorted = "none 0 a X\n2 2 5 0 x 9 2 _ b X Y\n3 1 7 3 _ c X Y\n";
+        assert_eq!(Floors::decode(text).unwrap().encode(), sorted);
+        assert_eq!(Floors::decode(sorted).unwrap().encode(), sorted);
+        assert_eq!(Floors::decode("").unwrap().encode(), "");
+        assert!(Floors::decode("none 0 a X\n0 1 7").is_none());
+        assert!(Floors::decode("none 0 a X\n1 1 7 x _ a X").is_none());
     }
 }
