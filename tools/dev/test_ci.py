@@ -2730,7 +2730,7 @@ esac
                 (["account.json"], 1, 0),
                 (["1/account.json"], 1, 0),
                 (["1/account.json"], 3, 1),
-                (["1/account.json"], "", 1),
+                (["1/account.json"], "", 2),
                 (["1/account.json", "2/account.json"], 1, 1),
             ):
                 shutil.rmtree(Path(at, "gate"), ignore_errors=True)
@@ -2741,7 +2741,7 @@ esac
                     Path(at, "gate", file).write_text(json.dumps(account))
                 env = os.environ | {"SHARES": str(shares)}
                 done = subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=at, env=env, capture_output=True, text=True)
-                self.assertEqual(done.returncode != 0, bool(status), (files, shares, done.stdout, done.stderr))
+                self.assertEqual(done.returncode, status, (files, shares, done.stdout, done.stderr))
 
     def test_the_jobs_of_antts_gate_ask_for_all_of_its_parts(self):
         text = (CI.parents[1] / ".github/workflows/antt.yml").read_text(encoding="utf-8")
