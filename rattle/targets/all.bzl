@@ -39,3 +39,8 @@ def where_it_is_made(value, other):
 # What only the target has in the logic of the compiler's own proofs, for its system and for its processor.
 LOGIC_OF_ITS_SYSTEM = for_targets(lambda it: it.logic, {})
 LOGIC_OF_ITS_PROCESSOR = for_targets(lambda it: it.processor_logic, {})
+
+# The target's name, and the files of its library RattleTarget, of which x86-64 Linux has none. For libraries_test, since a BUILD
+# file can't define what `for_targets` takes.
+NAME = for_targets(lambda it: [it.name], ["x86_64-linux"])
+RECORD = for_targets(lambda it: [Label("//targets/%s:src/%s.antt" % (it.name, name)) for name in ("Lib", "Target")], [])

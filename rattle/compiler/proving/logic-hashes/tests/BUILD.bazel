@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
-load("//targets:all.bzl", "for_targets")
+load("//targets:all.bzl", "NAME", "RECORD")
 
 # Each ARM64 target has it in its suite `proofs`, so a full run does it for all three, on x86-64.
 sh_test(
@@ -12,9 +12,11 @@ sh_test(
     args = [
         "$(rootpath //compiler/proving/logic-hashes:source)",
         "$(rootpath libraries.txt)",
-    ] + for_targets(lambda it: [it.name], ["x86_64-linux"]),
+        "$(rootpath //bazel:hash_library.sh)",
+    ] + NAME,
     data = [
         "libraries.txt",
+        "//bazel:hash_library.sh",
         "//compiler/proving/logic-hashes:source",
-    ],
+    ] + RECORD,
 )
