@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a module read behind given arguments is known as such.
+// Changed by the Rattled project. Track modules read behind given arguments and search twice only for shared spellings.
 
 //! What a module exports, and what a file has asked of other modules' tables.
 
@@ -572,7 +572,15 @@ impl Exports {
     pub fn named(&self, spelling: &str) -> &[Import] {
         let from = self.0.partition_point(|i| i.spelling.as_str() < spelling);
         let rest = &self.0[from..];
-        let found = &rest[..rest.partition_point(|i| i.spelling == spelling)];
+        // Only shared spellings need a search for the far end of the run.
+        let count = if rest.first().is_none_or(|i| i.spelling != spelling) {
+            0
+        } else if rest.get(1).is_none_or(|i| i.spelling != spelling) {
+            1
+        } else {
+            2 + rest[2..].partition_point(|i| i.spelling == spelling)
+        };
+        let found = &rest[..count];
         if let Some(late) = self.3.as_ref().filter(|_| found.is_empty())
             && let Some((_, it)) = late.spelled(spelling)
         {
@@ -1826,4 +1834,26 @@ pub(crate) fn with_reasons_in_words(available: &Available) -> LoadedModules {
         (name.clone(), had.as_ref().map(Arc::clone).map_err(in_words))
     };
     available.sorted().map(one).collect()
+}
+
+#[test]
+fn a_spelling_finds_exactly_its_rows_in_insertion_order() {
+    let row = |s: &str, i| Import::lent_as(s.into(), GlobalId(i), None);
+    let mut table = Exports::new(Vec::new());
+    assert!(table.named("m").is_empty());
+    for (i, name) in ["m", "z", "a", "m", "a", "n", "z", "z"]
+        .into_iter()
+        .enumerate()
+    {
+        table.insert(row(name, i as u32));
+        for spelling in ["", "a", "b", "m", "n", "o", "z", "zz"] {
+            let expected: Vec<_> = table
+                .0
+                .iter()
+                .filter(|r| r.spelling == spelling)
+                .cloned()
+                .collect();
+            assert_eq!(table.named(spelling), expected);
+        }
+    }
 }
