@@ -281,7 +281,8 @@ def inside(jobs):
 
 
 def of_github(file, problems):
-    """Each job's start, end and steps, in seconds, by the job's name."""
+    """Each job's start, end and steps, in seconds, by the job's name. And the names of those that were skipped: GitHub has only one
+    for a whole matrix, or for all jobs of a workflow that this one calls."""
 
     def at(it):
         return [datetime.fromisoformat(it[key].replace("Z", "+00:00")).timestamp() for key in ("started_at", "completed_at")]
@@ -291,10 +292,11 @@ def of_github(file, problems):
         done = [it for it in listed if it["conclusion"] not in (None, "skipped")]
         if not done:
             raise ValueError("it names no job that has ended")
-        return {it["name"]: (*at(it), [(step["name"], *at(step)) for step in it["steps"] if step["completed_at"]]) for it in done}
+        ran = {it["name"]: (*at(it), [(step["name"], *at(step)) for step in it["steps"] if step["completed_at"]]) for it in done}
+        return ran, {it["name"].partition(" (${{")[0] for it in listed if it["conclusion"] == "skipped"}
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         problems.append(f"What GitHub says about the jobs is no use: {str(error)[:100]}")
-        return {}
+        return {}, set()
 
 
 def programs(folders, problems):
@@ -377,19 +379,24 @@ def account(name, commands, said):
 
 def report(folder, jobs_file=None):
     """All there is to know, for costs.json, and the lines for the page."""
-    problems, github = [], {}
+    problems, github, skipped = [], {}, set()
     if jobs_file:
-        github = of_github(jobs_file, problems)
+        github, skipped = of_github(jobs_file, problems)
     folders, jobs = [], defaultdict(list)
     for it in sorted(it for it in folder.iterdir() if it.is_dir()) if folder.is_dir() else ():
-        commands, (start, end, _) = job(it, problems), github.get(called(it.name), (0, math.inf, ()))
-        # If a job that was started again keeps nothing, GitHub still has what it kept before. The two clocks can differ a little.
+        # If a job that was started again keeps nothing, GitHub still has what it kept before.
+        name = called(it.name)
+        if name not in github and {name, name.partition(" (")[0], name.partition(" / ")[0]} & skipped:
+            problems.append(f"{it.name} isn't counted: its job was skipped, so an earlier attempt kept it")
+            continue
+        # The two clocks can differ a little.
+        commands, (start, end, _) = job(it, problems), github.get(name, (0, math.inf, ()))
         if any(not start - 5 <= command.began <= end + 5 for command in commands):
             problems.append(f"{it.name} isn't counted: it is from another time than its job, so an earlier attempt kept it")
             continue
         folders.append(it)
         if commands:
-            jobs[called(it.name)] += commands
+            jobs[name] += commands
     commands = [it for each in jobs.values() for it in each]
     items, others = ranking(jobs), Counter()
     for command in commands:

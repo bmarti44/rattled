@@ -8,6 +8,7 @@ import io
 import json
 import os
 import random
+import shutil
 import sys
 import tempfile
 import unittest
@@ -176,6 +177,31 @@ class ReportTest(unittest.TestCase):
             self.assertEqual([(row["job"], row["measured"]) for row in kept["jobs"]], [("all tests", counts)])
             self.assertEqual([it for it in kept["problems"] if "times-rest" in it] != [], counts, "nor does the rest of it count")
             self.assertEqual(self.report()[0]["seconds"], 60, "without GitHub's word on its time nobody can say")
+
+    def test_what_a_skipped_job_kept_before_is_left_out(self):
+        """If a matrix or a called workflow is skipped as a whole, GitHub lists it under one name."""
+        at = {"steps": [], "started_at": "1970-01-01T00:16:00Z", "completed_at": "1970-01-01T00:20:00Z"}
+        last = {"name": "all tests", "conclusion": None, **at}
+        for name, listed, other in (
+            ("costs-antt-programs", "antt / programs", "antt / checks (1)"),
+            ("costs-antt-programs", "antt", "antt-changed"),
+            ("costs-antt-tests-2", "antt / tests", "antt / programs"),
+            ("part-2", "test", "test-few"),
+            ("arm64-aarch64-linux-plain", "arm64 (${{ matrix.target }}, ${{ matrix.loads }} loads)", "arm64-other"),
+        ):
+            with self.subTest(name=name, listed=listed):
+                self.keep(f"{name}/costs-x.json.gz", book(programs={"x": [1, 30]}))
+                self.keep("costs-model/costs-y.json.gz", book(name="y", programs={"y": [1, 30]}))
+                self.keep("costs-all-tests/costs-z.json.gz", book(name="z", programs={"z": [1, 30]}))
+                ran = [{"name": "model", "conclusion": "success", **at}, last]
+                kept, _ = self.report([*ran, {"name": listed, "conclusion": "skipped", **at}])
+                self.assertEqual((kept["seconds"], kept["commands"]), (60, [2, 2]))
+                said = f"{name} isn't counted: its job was skipped, so an earlier attempt kept it"
+                self.assertEqual(kept["problems"], [said])
+                self.assertEqual([row["job"] for row in kept["jobs"]], ["all tests", "model"])
+                kept, _ = self.report([*ran, {"name": other, "conclusion": "skipped", **at}])
+                self.assertEqual((kept["seconds"], kept["problems"]), (90, []), "GitHub doesn't say that this one was skipped")
+                shutil.rmtree(self.folder / "found" / name)
 
     def test_what_is_missing_is_named(self):
         self.keep("part-1/costs-part-1.json.gz", book(programs={"a": [1, 9]}, failed_looks=[3, "OSError('planted')"]))
