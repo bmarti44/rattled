@@ -110,6 +110,9 @@ impl Imported {
         {
             return Some(found);
         }
+        if self.others.is_empty() {
+            return None;
+        }
         for interface in self.others_for(&self.starts().declarations, id) {
             if let Some(found) = interface.declaration(id) {
                 return Some(found);
@@ -123,6 +126,9 @@ impl Imported {
             && let Some(found) = loaded.find_header(id)
         {
             return Some(found);
+        }
+        if self.others.is_empty() {
+            return None;
         }
         for interface in self.others_for(&self.starts().functions, id) {
             if let Some(found) = interface.function(id) {
