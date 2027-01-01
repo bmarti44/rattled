@@ -56,7 +56,13 @@ pub fn validate<'a>(
         ids.push(it.item.id());
         items.push(it.item);
     }
-    let (choices, faults) = validation::choices_for(&items, summaries, pool);
+    let bounds = pool.map(
+        &items,
+        |item|
+            panics_only_if { ⊥ }
+        { validation::bounds(*item, summaries) },
+    );
+    let (choices, faults) = validation::choices_for(&items, summaries, bounds);
 
     let (mut all, debugs) = (BTreeMap::new(), statements::derived_debug_methods(located));
     for it in located {
