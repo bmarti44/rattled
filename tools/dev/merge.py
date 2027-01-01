@@ -71,9 +71,12 @@ def pages(path, only=""):
 
 
 def jobs_of(one):
-    """The jobs of a run in the attempt that `one` tells of, since GitHub can have begun another one by now."""
-    attempt = f"repos/{REPOSITORY}/actions/runs/{one['id']}/attempts/{one['run_attempt']}"
-    return [job for page in pages(f"{attempt}/jobs") for job in page["jobs"]]
+    """The jobs of a run in the attempt that `one` tells of. If GitHub has begun another one by now, neither decides."""
+    path = f"repos/{REPOSITORY}/actions/runs/{one['id']}"
+    jobs = [job for page in pages(f"{path}/attempts/{one['run_attempt']}/jobs") for job in page["jobs"]]
+    if json.loads(run("gh", "api", path))["run_attempt"] != one["run_attempt"]:
+        raise SystemExit(f"FAIL run {one['id']} was started again while this read it\n  Try again")
+    return jobs
 
 
 @functools.cache
