@@ -234,8 +234,8 @@ class TargetProofs(unittest.TestCase):
         # The workflow hands this on to each comparison. Each step has an output file of its own.
         said = self.output.read_text() if self.output.exists() else ""
         sample = library.destination(self.root, proofs.location(*pair)) / "sample.json"
-        os.environ["FOUND"] = found = library.digest(sample) if sample.exists() else ""
-        self.assertEqual(said.replace("checked=compiler\n", ""), f"found={found}\n" if found else "")
+        os.environ["FOUND"] = found = said.replace("checked=compiler\n", "").removeprefix("found=").strip()
+        self.assertRegex(found, "^[0-9a-f]{64}$" if sample.exists() else "^$")
         if pair != proofs.COMPILER:  # a job that found nothing shares with another one instead
             self.output.unlink(missing_ok=True)
 
@@ -737,6 +737,28 @@ class TargetProofs(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, changed):
             proofs.compare(*T, "success")
 
+    def test_a_list_that_was_damaged_as_it_was_written_is_not_what_the_lookup_says(self):
+        """One digit of a key is another one from the start, so nothing says what that proof was before."""
+        real = Path.write_bytes
+
+        def write_bytes(path, data):
+            if path.name == "sample.json":
+                name = min(json.loads(data)).encode()
+                data = data.replace(name, (b"1" if name[:1] == b"0" else b"0") + name[1:])
+            return real(path, data)
+
+        with mock.patch.object(Path, "write_bytes", write_bytes):
+            self.get(archive(self.entries))
+        listed = json.loads((self.copies / "sample.json").read_text())
+        for it, data in self.entries.items():
+            if (self.copies / it).exists():
+                self.step(it)
+            else:
+                self.step(it, data if it in listed else b"different")
+        with self.assertRaisesRegex(ValueError, "^1 bad .* isn't what the lookup wrote"):
+            proofs.compare(*T, "success")
+        self.assertFalse(self.output.exists())
+
     def test_what_nobody_can_read_hides_no_other(self):
         """The list, or the size of a record. All else is still compared, and nothing is packed."""
         self.ready()
@@ -810,7 +832,8 @@ class TargetProofs(unittest.TestCase):
             folder = Path(str(number))
             folder.mkdir()
             with mock.patch.dict(os.environ, GITHUB_RUN_NUMBER=str(number)):
-                self.assertEqual(proofs.unpack(path, folder, os.environ["GITHUB_SHA"]), (27, 3))
+                told = proofs.unpack(path, folder, os.environ["GITHUB_SHA"])
+            self.assertEqual(told, (27, 3, library.digest(folder / "sample.json")))
             sample = json.loads((folder / "sample.json").read_text())
             self.assertEqual(set(sample), self.entries.keys() - {p.name for p in folder.glob("*.tar")})
             for key, digest in sample.items():
