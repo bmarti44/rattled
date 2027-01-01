@@ -14,9 +14,11 @@ load("@rules_shell//shell:sh_test.bzl", "sh_test")
         data = [
             "common.sh",
             "ordered.sh",
+            "parts.sh",
             "target.sh",
             "//:bootstrapped",
         ],
+        shard_count = {"command": 3, "programs": 3, "first_program": 2}.get(name),
         tags = [
             "cpu:4",
             "resources:memory:25000",

@@ -630,7 +630,14 @@ def main(part, parts, *words):
         watch = None
     # The job may take 350 minutes. A sharing one can be at it for 100 when this begins.
     limit = "225m" if mode == SHARING else "320m"
-    ended = subprocess.run(["timeout", "--kill-after=2m", limit, *command], cwd=RATTLE).returncode
+    # The local tests run Bazel inside a new checkout for each case. Keep their disk cache only until this run ends.
+    has_verdicts = not {COMMAND, PROGRAMS, FIRST_PROGRAM}.isdisjoint(targets)
+    with tempfile.TemporaryDirectory() if has_verdicts else contextlib.nullcontext() as cache:
+        if cache:
+            Path(cache, "first").mkdir()
+            Path(cache, "ours").mkdir()
+            command.append(f"--test_env=VERDICT_TEST_CACHE={cache}")
+        ended = subprocess.run(["timeout", "--kill-after=2m", limit, *command], cwd=RATTLE).returncode
     found = results(events, targets, ended)
     if variants:
         found[VARIANTS]["variants"] = variants

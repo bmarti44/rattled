@@ -28,12 +28,19 @@ of_target() { sed -nE "s/^$1: ?//p" "$about"; }
 
 # This stands in front of Bazel. It adds a cache, so that only the first run takes long, and after the build it does
 # what FAULT says, in the folder of the program's outputs.
+cache=$work/cache
+startup=
+if [[ ${part:-all} != all ]]; then
+  # Each server lives for only a few commands. Have HotSpot use its quick compiler for them.
+  startup=--host_jvm_args=-XX:TieredStopAtLevel=1
+  cache=$verdict_cache
+fi
 cat > "$work/bin/bazelisk" << END
 #!/bin/bash
 set -euo pipefail
 built=\${*: -1}
-[[ " \$* " != *" build "* ]] || set -- "\$@" --disk_cache="$work/cache"
-"$(command -v bazelisk)" "\$@"
+[[ " \$* " != *" build "* ]] || set -- "\$@" --disk_cache="$cache"
+"$(command -v bazelisk)" $startup "\$@"
 if [ -n "\${FAULT:-}" ] && [[ " \$* " == *" --output_groups=+verdict "* ]]; then
   built=\${built#//}
   cd "\${2#*=}"/execroot/_main/bazel-out/*/bin/"\${built%:*}"

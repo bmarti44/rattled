@@ -7,6 +7,8 @@
 
 set -euo pipefail
 here=$(dirname "$(realpath "$0")")
+# shellcheck source=parts.sh
+source "$here/parts.sh" 3 ours
 [ "$(uname -m)" != aarch64 ] || exec "$here/target.sh"
 # shellcheck source=common.sh
 source "$here/common.sh"
@@ -35,11 +37,15 @@ edited() {
 # Two small programs whose proofs use axioms. The first is as most are, and both kernels check all of `core` for it. The other
 # does without, so its verdict takes a fraction of the time. Most cases are about the script and not about the program.
 classical=tests/prover/axioms/classical
+if [[ $part = all || $part = 0 ]]; then
 package=$classical axioms="axioms: Postulates.digit Prim.Axiom.ac Prim.Axiom.lem"
 passes
 edited tests/prover/axioms/digits/src/lib.rt 's/^    10$/    9/' refused "a proof of it fails" \
   "Checking the theorem of //tests/prover/axioms/digits:digits failed"
+fi
+
 package=tests/prover/axioms/small axioms="axioms: Postulates.digit Prim.Axiom.lem"
+if [[ $part = all || $part = 1 ]]; then
 passes
 # The checker is built last. Its files are of the same commit as all else, in a folder beside Bazel's.
 # shellcheck disable=SC2016 # the stand-in for Bazel expands it
@@ -77,7 +83,9 @@ refused "another run for it ended meanwhile" "" "mkdir -p '$other' && echo VERDI
 # As with a full disk.
 refused "it can't be written to" "" "chmod a-w '$PWD/build/verdicts/$package'"
 chmod u+w "build/verdicts/$package"
+fi
 
+if [[ $part = all || $part = 2 ]]; then
 # The folder of checked files that an earlier statement of the axiom gave. Each file is whole, so only a kernel sees it.
 stale() {
   "$work/bin/bazelisk" --ignore_all_rc_files --output_base="$work/other" build --lockfile_mode=error \
@@ -124,7 +132,9 @@ beside refused "the proof rests on axioms that aren't listed: Prim.Axiom.lem" ""
 beside refused "$unaccepted" "\"Listed.1\": 1:1: TypeMismatch" "sed -i '/\"Postulates.digit\"/s/10/11/' $list"
 beside refused "its list of axioms can't be read" "" "sed -i 's/\"Postulates.digit\"/\"Postulates.other\"/' $list"
 all_passed 15
+fi
 
+if [[ $part = all || $part = 1 ]]; then
 # The folder for this package's verdicts is on another disk. A copy to there could be cut, so the last step has to be a
 # rename.
 other=$(mktemp -d -p /dev/shm)
@@ -145,4 +155,5 @@ echo "{\"id\":{\"actionCompleted\":{\"primaryOutput\":\"writer.verdict\"}},\"act
 if grep planted "$work/output"; then exit 1; fi
 rm "$work/bin/mv" "build/verdicts/$package"
 
+fi
 echo "passed"

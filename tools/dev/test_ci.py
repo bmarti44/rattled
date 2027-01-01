@@ -3452,6 +3452,38 @@ esac
             beside = len(re.findall(r"^(?:package=\S+ )?beside ", scripts[name], re.MULTILINE))
             self.assertEqual(re.findall(r"^all_passed (\d+)$", scripts[name], re.MULTILINE), [str(beside)] if beside else [], name)
 
+    def test_verdict_shards_select_each_part_once_and_require_the_cache(self):
+        folder = CI.parents[1] / "rattle/tests/verdict"
+        with tempfile.TemporaryDirectory() as cache:
+            status = Path(cache) / "status"
+            for name, count, group in (("command", 3, "ours"), ("programs", 3, "ours"), ("first_program", 2, "first")):
+                script = (folder / f"{name}.sh").read_text(encoding="utf-8")
+                call = re.search(r'^source "\$here/parts.sh" .*$', script, re.MULTILINE)[0]
+                self.assertEqual({int(i) for i in re.findall(r"\$part = (\d+) ", script)}, set(range(count)))
+                selected = f'uname() {{ echo x86_64; }}\nhere=$1\n{call}\necho "$part"'
+
+                def choose(index, root, count=count, selected=selected):
+                    status.unlink(missing_ok=True)
+                    env = os.environ | {
+                        "TEST_SHARD_INDEX": str(index),
+                        "TEST_TOTAL_SHARDS": str(count),
+                        "TEST_SHARD_STATUS_FILE": str(status),
+                        "VERDICT_TEST_CACHE": root,
+                    }
+                    result = subprocess.run(
+                        ["bash", "-euc", selected, "-", folder], env=env, check=True, capture_output=True, text=True
+                    )
+                    self.assertTrue(status.exists())
+                    return result.stdout
+
+                with self.assertRaises(subprocess.CalledProcessError):
+                    choose(0, cache + "/missing")
+                Path(cache, group).mkdir(exist_ok=True)
+                with self.assertRaises(subprocess.CalledProcessError):
+                    choose(count, cache)
+                self.assertEqual([choose(i, cache) for i in range(count)], [f"{i}\n" for i in range(count)])
+                self.assertEqual("".join(choose(i, "") for i in range(count)), "all\n")
+
     def test_a_second_mac_builds_the_same_library(self):
         workflow = (CI.parents[1] / ".github/workflows/macos.yml").read_text(encoding="utf-8")
         job, packers = workflow.split("\n  same-library:\n")[1].split("\n  pack-macos:\n")

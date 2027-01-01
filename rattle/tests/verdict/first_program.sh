@@ -6,8 +6,11 @@
 # It proves the library once for both. It needs the network and half an hour.
 
 set -euo pipefail
+here=$(dirname "$(realpath "$0")")
+# shellcheck source=parts.sh
+source "$here/parts.sh" 2 first
 # shellcheck source=common.sh
-source "$(dirname "$(realpath "$0")")/common.sh"
+source "$here/common.sh"
 
 # A program at the root of its module, as docs/FIRST_PROGRAM.md has it.
 mkdir -p "$work"/midpoint/{probe/,}src
@@ -32,13 +35,17 @@ bazelisk --output_base="$work/other" build --nobuild --@rattle//bazel:rattle=@ra
 bazelisk --output_base="$work/other" shutdown
 git add -A
 git commit -qm "A program"
+if [[ $part = all || $part = 0 ]]; then
 gives //:midpoint "covered: at least what the program reaches of each crate."
 grep -qF "A run that can't go on for lack of stack or memory ends with status 133 and no message" "$work/output"
 grep -qF "axioms: none" "$work/output"
 [ "$(build/verdicts/midpoint.verdict/midpoint)" = $'4\n150' ]
 [ -z "$(git status --porcelain)" ]
+fi
 
 # The program that runs a library's tests has those in it.
+if [[ $part = all || $part = 1 ]]; then
 gives //probe:probe_test_harness '  --tests "probe"'
 [ "$(grep '^  --' "$work/output" | sort)" = $'  --feature "probe/tested"\n  --tests "probe"' ]
+fi
 echo "passed"
