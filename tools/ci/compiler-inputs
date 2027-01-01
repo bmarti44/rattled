@@ -48,23 +48,39 @@ for part in lib port; do
   fi
 done
 
+# links_above PATHS: the folders that these paths go through and that are links, also one that a `..` right after it leaves again.
+# Git simplifies a path before it looks, and the build doesn't.
+links_above() {
+  awk -F / '{
+    depth = 0
+    for (i = 1; i < NF; i++) {
+      if ($i == "..") depth--
+      if ($i ~ /^\.?\.?$/) continue
+      depth++
+      above[depth] = (depth > 1 ? above[depth - 1] "/" : "") $i
+      print "HEAD:" above[depth], above[depth]
+    }
+  }' <<< "$1" | sort -u | git cat-file --batch-check='%(objecttype) %(rest)' | sed -n 's/^blob //p'
+}
+
 # only_links_to_files LIST FILES: fails unless each link among the image's sources leads to a file of this commit, through no
 # other link, and that file is one of these sources or of all that `paths` and `left_out` count. FILES are the lines of ls-tree
 # for LIST. The build copies all that a folder behind a link has, and follows the links in there too, but git says only which
 # folder it is. And of a path that goes through a link, git finds nothing.
 only_links_to_files() {
-  local entry path above found file
-  above=$(awk -F / '{ path = $1; for (i = 2; i <= NF; i++) { print "HEAD:" path, path; path = path "/" $i } }' <<< "$1" | sort -u |
-    git cat-file --batch-check='%(objecttype) %(rest)' | sed -n 's/^blob //p')
+  local entry path above target found file
+  above=$(links_above "$1")
   if [ "$above" ]; then
     echo "error: ${above%%$'\n'*} can't be a link, or nothing would count the image's sources behind it" >&2
     return 1
   fi
   while IFS=$'\t' read -r entry path; do
     [[ $entry == "120000 "* ]] || continue
-    found=$(git -c core.quotePath=false ls-tree HEAD -- "${path%/*}/$(git cat-file blob "HEAD:$path")" 2> /dev/null) || found=
+    target=${path%/*}/$(git cat-file blob "HEAD:$path")
+    above=$(links_above "$target")
+    found=$(git -c core.quotePath=false ls-tree HEAD -- "$target" 2> /dev/null) || found=
     file=${found#*$'\t'}
-    if [[ $found != 100???" blob $(git cat-file --batch-check='%(objectname)' --follow-symlinks <<< "HEAD:$path")"$'\t'* ]]; then
+    if [[ $above || $found != 100???" blob $(git cat-file --batch-check='%(objectname)' --follow-symlinks <<< "HEAD:$path")"$'\t'* ]]; then
       echo "error: $path is a source of the compiler's image, so this link has to lead straight to a file of the commit" >&2
       return 1
     elif ! grep -qxF -- "$found" <<< "$2" && [[ ! $file =~ ^(\.cargo|antt|x86-model|rattle)/ || $file =~ ^($left_out) ]]; then
