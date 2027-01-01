@@ -564,18 +564,20 @@ The middle row includes generation and other work on either side of the check. O
 
 ### How much does it save to list a function's uses without their terms?
 
-A crate's plan lists what each of its functions uses. It also wrote the term of every call, and then threw the terms away. Now it leaves them out, and finds just once what an item offers to all of its callers. We measured this [on an EPYC 7763 runner with four CPUs](https://github.com/bmarti44/rattled/actions/runs/53099493565). The order was before, after, after, before, and these are the means:
+A crate's plan lists what each of its functions uses. It also wrote the term of every call, and then threw the terms away. Now it leaves them out, and finds just once what an item offers to all of its callers. We measured the theorem of `proof_terms` [on an EPYC 7763 runner with four CPUs](https://github.com/bmarti44/rattled/actions/runs/53131495672). The order was after, before, before, after. Each run started with an empty swap and page cache. These are the means:
 
 | | Before | After | Change |
 |---|---:|---:|---:|
-| `proof_terms`, generation and setup | 149.9 s | 125.5 s | -16% |
-| The same in processor time | 487.7 s | 412.7 s | -15% |
-| `resolve`, generation and setup | 78.2 s | 72.7 s | -7% |
-| The same in processor time | 261.2 s | 247.9 s | -5% |
+| Generation and setup | 147.3 s | 122.0 s | -17% |
+| The same in processor time | 481.2 s | 403.0 s | -16% |
+| The AnTT check | 431.9 s | 430.2 s | about the same |
+| The whole command | 581.8 s | 554.9 s | -5% |
 
-Generation and setup is the part of `theorem.prove` outside the AnTT check. The whole commands took 7.8 s and 6.8 s less, which is within the noise. In `proof_terms` the AnTT check took 16 s longer after the change in both pairs, although its input was the same. We don't know why. In [an earlier run of the same change](https://github.com/bmarti44/rattled/actions/runs/52962505539) the check took as long as before, and the whole command 13.5 s less.
+Generation and setup is the part of `theorem.prove` outside the AnTT check. The two pairs saved 26.2 s and 24.4 s there, and two equal runs differed by at most 1.1 s. The whole command took 30.2 s and 23.7 s less, and equal runs differed by up to 6.3 s. The check took 4.0 s less in one pair and 0.6 s more in the other. The highest use of memory stayed about the same.
 
-The files of `proof_terms`, `resolve`, `simplify` and eight small crates were the same, byte for byte.
+In [an earlier trial](https://github.com/bmarti44/rattled/actions/runs/53099493565) the check took 16 s longer after the change in both pairs, although its input was the same. That trial ran in the order before, after, after, before, and didn't empty the swap between runs. The newer trial doesn't show this, and we don't know what caused it. The earlier one also measured `resolve`. Generation and setup took 72.7 s there instead of 78.2 s, 7% less.
+
+The newer trial also compared 22,677 files that the two compilers wrote: for `simplify`, `resolve`, the library and 14 small crates. They were the same, byte for byte.
 
 ### Preparing the inputs and waiting for proofs
 
