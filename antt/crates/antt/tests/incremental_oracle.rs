@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: the gate can run the fixture's workers on separate machines.
 
 //! The incremental-checking oracle (cached versus fresh): whatever `antt check` reuses from its
 //! cache after an EDIT — today a whole module's checked artifact (docs/packaging.md §4.3a), later
@@ -84,7 +85,8 @@
 //!
 //! A randomly drawn edit reaches a given read only by chance. So a second test,
 //! `incremental_oracle_every_edit_of_the_fixture`, makes EVERY edit of every kind in the `incr` fixture, which is
-//! small enough for that, each as a scenario of its own. `incremental_oracle_every_edit_of_the_axioms_fixture` does so in the `axioms`
+//! small enough for that, each as a scenario of its own. Use that name as a filter without `--exact` for all four parts.
+//! `incremental_oracle_every_edit_of_the_axioms_fixture` does so in the `axioms`
 //! fixture. (No kind of edit turns a definition into an axiom or back: `cli_axioms.rs` has that.) `incremental_oracle_every_edit_of_lib` (ignored) does so in lib/,
 //! `incremental_oracle_every_edit_under_grind` (ignored) in a small library whose proofs call `grind`, and `incremental_oracle_every_edit_of_the_features` (ignored) in a library of what
 //! the language gained later, with [`Kind::OF_MARKS`] beside the other kinds; `incremental_oracle_chains_of_the_features` (ignored) draws chains of two there.
@@ -4907,9 +4909,21 @@ fn every_edit_of(tree: &'static Tree, test: &'static str) {
 
 /// [`every_edit_of`], by the kinds `singles`.
 fn every_edit_of_these(tree: &'static Tree, test: &'static str, singles: Vec<Kind>) {
+    every_edit_on(tree, test, singles, 0, 1);
+}
+
+/// Give each part whole workers. Worker `shard` keeps the same bench, seed and sequence of edits as in a single run.
+fn every_edit_on(
+    tree: &'static Tree,
+    test: &'static str,
+    singles: Vec<Kind>,
+    part: usize,
+    parts: usize,
+) {
     let seed = env_usize("ANTT_ORACLE_SEED", 1) as u64;
     let threads = env_usize("ANTT_ORACLE_THREADS", 16).max(1);
-    let workers: Vec<_> = (0..threads)
+    let workers: Vec<_> = (part..threads)
+        .step_by(parts)
         .map(|shard| {
             let singles = singles.clone();
             std::thread::spawn(move || {
@@ -4933,6 +4947,10 @@ fn every_edit_of_these(tree: &'static Tree, test: &'static str, singles: Vec<Kin
                             b.scenario(&[kind], i);
                         }
                     }
+                    // One row for the bench and one for every assigned edit. Serial numbers start at 1.
+                    let expected =
+                        serial / threads + usize::from(shard != 0 && shard <= serial % threads);
+                    assert_eq!(b.rows.len(), 1 + expected, "worker {shard} of {threads}");
                     let _ = std::fs::remove_dir_all(&b.ws.scratch);
                     (b.rows, b.failures)
                 })
@@ -5158,9 +5176,23 @@ fn a_child_that_comes_beside_another_thing_of_its_spelling_is_seen_over_the_cach
     );
 }
 
-#[test]
-fn incremental_oracle_every_edit_of_the_fixture() {
-    every_edit_of(&INCR, "incremental_oracle_every_edit_of_the_fixture");
+// Each part is a separate test in the gate's account. Keep a narrowed re-run together: a kind or file may
+// have only one site. Keep all the checks of what the legs exercised, in each part independently.
+fn fixture_part(part: usize) {
+    let narrow = ["ANTT_ORACLE_KINDS", "ANTT_ORACLE_FILE"]
+        .iter()
+        .any(|name| std::env::var(name).is_ok_and(|s| !s.is_empty()));
+    let parts = if narrow { 1 } else { 4 };
+    if part >= parts || part >= env_usize("ANTT_ORACLE_THREADS", 16).max(1) {
+        return;
+    }
+    every_edit_on(
+        &INCR,
+        "incremental_oracle_every_edit_of_the_fixture",
+        selected_kinds().0,
+        part,
+        parts,
+    );
     assert!(
         OUTSIDE_HELD.load(Ordering::Relaxed) > 0,
         "leg (v) found every module above every edit, so it has held nothing"
@@ -5179,11 +5211,31 @@ fn incremental_oracle_every_edit_of_the_fixture() {
     );
 }
 
+#[test]
+fn incremental_oracle_every_edit_of_the_fixture_1() {
+    fixture_part(0);
+}
+
+#[test]
+fn incremental_oracle_every_edit_of_the_fixture_2() {
+    fixture_part(1);
+}
+
+#[test]
+fn incremental_oracle_every_edit_of_the_fixture_3() {
+    fixture_part(2);
+}
+
+#[test]
+fn incremental_oracle_every_edit_of_the_fixture_4() {
+    fixture_part(3);
+}
+
 /// THE AUTHOR'S LOOP: a proof fails, and the author goes on editing. Every edit of the fixture that BREAKS a definition (its right-hand side becomes `Type 0`, which is a
 /// rejection) is made, each as the first edit of three chains. The second edit of a chain is drawn: a comment in the FAILING module itself; a comment anywhere; another definition broken, anywhere.
 /// So each leg runs over caches that hold checked files in part: of the failing module, which every run makes again, and of what waits for it, which is kept. After each edit the record's leg
 /// runs three times, so that twice nothing has been edited since; and when a chain is undone, BOTH PROOFS ARE MENDED AT ONCE over those caches. (A single edit of that kind, broken and mended, is
-/// among [`incremental_oracle_every_edit_of_the_fixture`]'s.)
+/// among [`fixture_part`]'s.)
 #[test]
 fn incremental_oracle_edits_behind_a_broken_proof() {
     const TEST: &str = "incremental_oracle_edits_behind_a_broken_proof";

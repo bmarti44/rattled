@@ -297,6 +297,15 @@ class Shares(unittest.TestCase):
         with self.assertRaisesRegex(OSError, "no room"):
             list(run(starts, 8, 60, mock.Mock(side_effect=OSError("no room"))))
 
+    def test_the_incremental_oracle_lists_each_part_once(self):
+        """A missing or repeated worker group could go unnoticed even with a complete account of listed tests."""
+        source = (ANTT / "crates/antt/tests/incremental_oracle.rs").read_text()
+        name = "incremental_oracle_every_edit_of_the_fixture_"
+        parts = re.findall(rf"#\[test\]\s+fn ({name}\d+)\(\) \{{\s*fixture_part\((\d+)\);\s*\}}", source)
+        listed = self.starts["table"](ANTT / "tools/par-tests/long-tests.txt", 3)["antt:incremental_oracle"]
+        self.assertEqual(sorted(parts), [(name + str(i + 1), str(i)) for i in range(4)])
+        self.assertEqual(sorted(test for _, _, test in listed if test.startswith(name)), sorted(test for test, _ in parts))
+
     def test_the_lists_of_times_are_read(self):
         folder = ANTT / "tools/par-tests"
         programs = self.starts["table"](folder / "slow-first.txt", 3)
