@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: no record is asked for a text that may lie where the system can't look, old parts that stay stop the check, and a host can ask for plain names of variables.
+// The builder and printer fixture tests can load the checked module Prim.Derive.
 
 //! The prelude and the modules of native extensions.
 
@@ -69,6 +70,11 @@ pub(super) fn prelude_over(
         let writes = alone && (opts.keeps_records)("Prim", true);
         let added = files::added_natives(opts.natives);
         let mut kept = dir.map(|dir| BuiltIn::open(dir, &added, reads, writes));
+        // Two fixture drivers can bring just Prim.Derive, leaving all imports and records alone.
+        #[cfg(test)]
+        if kept.is_none() {
+            kept = crate::tests::driver_prelude::for_check(&opts, reads);
+        }
         *scope = GlobalTable::default();
         let how = (opts.record_info, kept.as_mut());
         (prelude(scope, &opts, file, how), kept)

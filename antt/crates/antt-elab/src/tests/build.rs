@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a sequence is read again in a tree of its own, which is counted.
 // Check independent files in two parts, keeping all readings of each file together.
+// The builder and printer fixture tests can load the checked module Prim.Derive.
 
 //! The surface builder (src/build.rs) held against antt's own scope checker: every group the scope
 //! checker makes of a text is built again through the builder's public formers and must come out
@@ -1116,6 +1117,7 @@ fn replay_all(
     };
     let next = std::sync::atomic::AtomicUsize::new(0);
     let counted = std::sync::Mutex::new((0usize, 0usize));
+    let derive = super::driver_prelude::ForFiles::new(cache.is_none());
     // (a worker that panics fails the test: the scope panics once the others have ended)
     std::thread::scope(|scope| {
         for _ in 0..workers {
@@ -1125,7 +1127,7 @@ fn replay_all(
                 {
                     let text = std::fs::read_to_string(f).expect("readable");
                     let (p, dir) = (f.clone(), cache.clone());
-                    let (n, ok) = antt_terms::with_large_stack(move |stack| {
+                    let (n, ok) = derive.drive(move |stack| {
                         super::entry::replayed_through_the_builder(&p, &text, stack, dir)
                     });
                     if cache.is_none() {

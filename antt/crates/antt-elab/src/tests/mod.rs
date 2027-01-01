@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: `two_readings` and `history` are new.
+// Changed by the Rattled project: `two_readings`, `history` and `driver_prelude` are new.
 
 //! Unit tests of the front end's phases.
 
@@ -50,6 +50,7 @@ mod deep;
 mod derived;
 mod determined;
 mod display_counts_nothing;
+pub(crate) mod driver_prelude;
 mod dropped_text;
 mod edits;
 mod elab;
