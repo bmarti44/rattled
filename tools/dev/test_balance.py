@@ -131,6 +131,25 @@ class Programs(unittest.TestCase):
         for its in (mine, tested):
             self.assertEqual(sum(bool(set(its).intersection(labels)) for labels in result), 1)
 
+    def test_a_program_and_its_user_stay_apart_if_one_of_their_parts_cannot_give_or_take(self):
+        program, user = "//p:42", "//other:reads_made_test"
+        through = [{"name": "//other:make", "ruleClass": "genrule", "ruleInput": [program], "ruleOutput": ["//other:made"]}]
+        self.rules[user] = rule("_run_test", "//other:made")
+        self.initial[2].append(user)
+        self.assertIn(sorted([program, user]), list(balance.families(self.rules, through)))
+        every = {1: 81, 2: 127, 3: 119}
+        known = {1: 81, 2: 127}
+        for readings, pinned, apart in ((every, set(), False), (known, set(), True), (every, {program, user}, True)):
+            with self.subTest(readings=readings, pinned=pinned):
+                result = balance.divide(self.rules, self.initial, readings, pinned, through)
+                self.assertNotEqual(result, self.initial)
+                self.assertEqual(Counter(chain(*result)), Counter(self.rules.keys()))
+                places = [[label in labels for labels in result].index(True) + 1 for label in (program, user)]
+                if apart:
+                    self.assertEqual(places, [2, 3])
+                else:
+                    self.assertEqual(places[0], places[1])
+
     def test_same_cost_or_only_an_estimated_improvement_of_a_second_keeps_the_division(self):
         self.assertEqual(balance.divide(self.rules, self.initial, {1: 100, 2: 100, 3: 100}, set()), self.initial)
         self.rules["//p:29"]["ruleInput"].append("//p:42")
