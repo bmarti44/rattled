@@ -1,0 +1,12 @@
+diff --git a/rattle/compiler/proving/goals/src/plan/inherited.rt b/rattle/compiler/proving/goals/src/plan/inherited.rt
+index 31809db53c..c464808073 100644
+--- a/rattle/compiler/proving/goals/src/plan/inherited.rt
++++ b/rattle/compiler/proving/goals/src/plan/inherited.rt
+@@ -55,7 +55,6 @@ impl<'a> Plan<'a> {
+                     && let Some(mut function) = self.functions.remove(&id)
+                 {
+                     function.caller.below_inherited = first;
+-                    function.uses = self.uses_alone(&function);
+                     calls.insert(id, ranked_callees(function.uses()));
+                     self.functions.insert(id, function);
+                 }

@@ -1,0 +1,39 @@
+{
+  "written": "before the run",
+  "question": "Does the check of proof_terms take longer with the change, if every run starts from the same state of the machine? In run 53099493565 (order A B B A) it took 16.0 and 15.5 s longer, with the same input. And do both compilers write the same files where a branch of the change is reached that no crate of that run reached?",
+  "arms": {
+    "A": "the base",
+    "B": "the base with the one commit of uses-direct. Its generated sources are the base's, so that both stamp their files alike"
+  },
+  "order": "B1 A1 A2 B2, with swap and page cache emptied before each",
+  "expected_generation_share": {
+    "proof_terms": [0.09, 0.2]
+  },
+  "most_without_explanation_share": 0.25,
+  "memory_percent": 5,
+  "check": [
+    "The check takes longer with the change only if B1-A1 and B2-A2 are both positive and both larger than A1-A2 and B1-B2. In every other case the 16 s don't count against the change. What caused them stays open then, since a run that doesn't show them doesn't explain them.",
+    "If it takes longer, four more runs follow at once on the same machine, in the same order and without any swap. They are judged by the same rule.",
+    "If it takes longer without swap too, that is a cost of the change, and it is counted against its gain.",
+    "If it takes longer only with swap, the gain is claimed for generation only, and the cost in the check stands beside it.",
+    "What the process and the machine hold as the check begins is told for each run, whatever comes out."
+  ],
+  "gain": [
+    "Generation and setup is theorem.prove less the AnTT check.",
+    "It counts as a gain if A1-B1 and A2-B2 are both positive and both larger than A1-A2 and B1-B2, in wall time and in processor time.",
+    "The whole command is judged by the same rule. If it is not resolved, the gain is one of generation and setup only, and no shorter run.",
+    "Only the measured mean is claimed, in seconds and as a share of the mean of A1 and A2. This run is on the new base, so its numbers replace those of the old one and are not added to them."
+  ],
+  "branches": [
+    "Every file of the named crates and of the library has to be equal between the two compilers.",
+    "For an inherited method there are two planted faults. The branch counts as compared if at least one of its two faults changes a file of its crates.",
+    "A proof that is only refused, or a file that is only missing, doesn't count as a changed file. It is told.",
+    "A fault that changes no file is named in the result. Then the plan's list isn't read there, or the comparison can't see it."
+  ],
+  "withdraw": [
+    "One file differs between the compilers: then the change is wrong, whatever it saves.",
+    "The comparison doesn't name a difference that was planted.",
+    "Generation and setup, or the whole command, takes longer with the change in both pairs by more than equal runs differ.",
+    "The peak memory, with what lies in swap, is over 5 percent higher in both pairs."
+  ]
+}

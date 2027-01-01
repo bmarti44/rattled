@@ -1,0 +1,12 @@
+diff --git a/rattle/compiler/proving/goals/src/plan/inherited.rt b/rattle/compiler/proving/goals/src/plan/inherited.rt
+index 31809db53c..b6b4cf6dcd 100644
+--- a/rattle/compiler/proving/goals/src/plan/inherited.rt
++++ b/rattle/compiler/proving/goals/src/plan/inherited.rt
+@@ -56,6 +56,7 @@ impl<'a> Plan<'a> {
+                 {
+                     function.caller.below_inherited = first;
+                     function.uses = self.uses_alone(&function);
++                    function.uses.retain(|it| !matches!(it, crate::Use::Calls(..)));
+                     calls.insert(id, ranked_callees(function.uses()));
+                     self.functions.insert(id, function);
+                 }
