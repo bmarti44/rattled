@@ -989,11 +989,13 @@ jobs:
           SHARING: ${{ needs.compiler.outputs.sharing }}
         run: |
           options=(--define=target=${{ matrix.target }} --define=loads=${{ matrix.loads }})
-          if [ "$EARLIER" = success ] && [ -z "$SHARED" ]; then
+          if [ "$SHARED" ]; then
+            options+=(--define=checked=run --cache_test_results=no)
+          elif [ "$EARLIER" = success ]; then
             options+=(--define=checked=targets --cache_test_results=no)
           elif [ "$SHARING" ]; then
-            # Also after a lookup that failed. It may leave build/checked, which this mode never reads. The job then makes
-            # everything itself, and its steps have keys and marks for the report.
+            # The lookup failed. This mode never reads build/checked. So the job makes everything itself, and its steps
+            # leave keys and marks for the report.
             options+=(--define=checked=run --cache_test_results=no)
           else
             # An interrupted lookup may leave build/checked. Never infer reuse from it.

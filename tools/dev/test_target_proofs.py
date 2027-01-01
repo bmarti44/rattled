@@ -888,6 +888,10 @@ class TargetProofs(unittest.TestCase):
         self.assertIn("command -v zstd\n          tools/ci/proof-lookup 15m python3 tools/ci/target_proofs.py get", lookup)
         self.assertIn("EARLIER: ${{ steps.earlier.outcome }}", proving)
         self.assertIn('if [ "$EARLIER" = success ]; then\n            options+=(--define=checked=targets', proving)
+        # Nothing else in the job leads there. After a lookup that failed it has checked=run, which reads no archive
+        # (check_kept.py), or checked=off. test_arm64_shares.py runs these lines with each answer.
+        self.assertEqual(targets.count("checked=targets "), 1)
+        self.assertEqual(proving.split("      - name:", 1)[0].count("checked=targets"), 1)
         self.assertIn("options+=(--define=checked=off)", proving.split("else", 1)[1].split("fi\n", 1)[0])
         self.assertNotIn("continue-on-error:", proving.split("      - name: Stop reusing", 1)[0])
         compare = proving.split("id: compared", 1)[1].split("      - name:", 1)[0]
