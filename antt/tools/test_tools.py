@@ -328,7 +328,8 @@ class Shares(unittest.TestCase):
             self.assertEqual(len(files), len(set(files)))
 
     def test_a_green_exit_and_a_complete_assignment_are_not_enough(self):
-        check = runpy.run_path(str(ANTT / "tools/par-tests/histories.py"))["check"]
+        tool = runpy.run_path(str(ANTT / "tools/par-tests/histories.py"))
+        check = tool["check"]
         expected = {
             "sha256": "1" * 64,
             "cases": {"program": ["a", "b"], "empty": []},
@@ -337,6 +338,12 @@ class Shares(unittest.TestCase):
         first = dict(share=[1, 2], sha256=expected["sha256"], ran=[["program", ["a"]], ["empty", []]], histories={})
         last = dict(share=[2, 2], sha256=expected["sha256"], ran=[["program", ["b"]]], histories={"b": [[0, 1], [1, 1], [0, 2]]})
         check(expected, 2, [last, first])
+        sums = tool["digests"](json.dumps(["1" * 64, "2" * 64]))
+        separate = [dict(last, sha256=sums[1]), first]
+        check(dict(expected, sha256=sums), 2, separate)
+        for wrong in (sums[::-1], sums[:1], sums * 2):
+            with self.assertRaises(ValueError):
+                check(dict(expected, sha256=wrong), 2, separate)
         for bad in (
             [],
             [first],
