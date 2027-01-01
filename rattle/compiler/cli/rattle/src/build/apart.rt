@@ -16,9 +16,10 @@ use super::turns::Turns;
 use super::waiting::{Reply, milliseconds, report, rest, wait_for_line};
 use super::watched::{Found, Watch};
 use crate::memory::Memory;
-use cli::apart::{self, FileStamp, Said, Wish};
+use cli::apart::{self, Said, Wish};
 use cli::arguments::Arguments;
-use cli::disk;
+use cli::disk::{self, Form};
+use outputs::FileStamp;
 use std::fs;
 use std::process::{self, Output, Stdio};
 
@@ -238,7 +239,7 @@ impl Session {
         let mut found = Found::new();
         self.retried = None;
         self.published = None;
-        if let Err(error) = disk::remove_old_output(arguments.output) {
+        if let Err(error) = disk::clear(arguments.output, Form::Binary) {
             self.fail(&error);
             return Ok(End::Built);
         }
@@ -304,11 +305,10 @@ impl Session {
                 self.fail(&format!("error: the program at {partial} changed before it could be named"));
                 return;
             }
-            // A rename would overwrite anything written to the output while this process ran.
-            if let Err(error) = fs::hard_link(&partial, path) {
-                self.fail(&disk::cannot("write", path, &error));
-            } else {
-                self.published = Some(file);
+            // Anything written to the output while this process ran stays.
+            match outputs::publish(&partial, path, None) {
+                Ok(()) => self.published = Some(file),
+                Err(error) => self.fail(&error),
             }
         }
         if fs::symlink_metadata(&partial).is_ok_and(|it| file.matches(&it)) {

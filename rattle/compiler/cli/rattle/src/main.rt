@@ -106,14 +106,13 @@ fn run() -> Result<(), String>
         }
         apart::end_with_session()?;
     } else {
-        arguments.check_old_outputs()?;
         // A helper leaves removal to its session. Only an ordinary step clears its own outputs.
-        // Even if one file can't be removed, don't leave any of the other old programs behind.
-        let mut removed = disk::remove_old_output(arguments.output);
+        // Look at all of them first. But once one is gone, don't leave any of the other old programs behind.
+        let mut old = arguments.old_outputs()?;
         for twin in &twins {
-            removed = removed.and(disk::remove_old_output(twin.output));
+            old.append(&mut twin.old_outputs()?);
         }
-        removed?;
+        disk::take_away(&old)?;
     }
     // The theorem step has to ask again for each edit, including one that adds the first test.
     if !matches!(arguments.step, Step::Theorem)

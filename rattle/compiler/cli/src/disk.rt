@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: `is_same_file` and `left_out_beside`, the target may need another file
 // than the linker's, but not in place of a joined one, the process may hold a file that it reads in parts, and only a
-// session gives its helper's program its last name. What isn't an output of ours isn't deleted for one, and a source is one in
-// any spelling.
+// session gives its helper's program its last name. An output takes the place only of an earlier one, and a source is one in any
+// spelling.
 
 //! Reading inputs and writing outputs.
 
@@ -12,6 +12,7 @@ use crate::stored;
 use encoding::catalog::{Catalog, Run};
 use crate::header::{self, Kind};
 use crate::messages;
+use crate::mir_file;
 use base::Name;
 use encoding::Encode;
 use executable_file::for_target;
@@ -20,18 +21,18 @@ use limits::{CompilationConfig, FILES_KEPT_OPEN};
 use link_versions::Versions;
 use mir_library::{Layouts, StoredUnit};
 use object::{Object, Rope};
+use outputs::{FileStamp, Found};
 use pool::Pool;
 use resolve::Interface;
 use sparse_file::write_rope;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File, Metadata};
 use std::io::{self, Read, Seek, SeekFrom, Write};
-use std::os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::{FileExt, MetadataExt};
 use std::sync::Arc;
 
-const BUFFER_BYTES: usize = 64 << 10;
+pub use outputs::cannot;
 
-/// Enough for the first line of each file that a compiler writes.
-const START_BYTES: usize = 256;
+const BUFFER_BYTES: usize = 64 << 10;
 
 /// Its items are decoded on first use.
 #[unconfined]
@@ -395,79 +396,112 @@ fn append_from(path: &str, start: u64, bytes: &mut Vec<u8>) -> io::Result<usize>
     file.read_to_end(bytes)
 }
 
+/// For an output. What lies there stays, and then this fails.
 #[unconfined]
 pub fn write(path: &str, bytes: &[u8]) -> Result<(), String> {
+    outputs::create(path)
+        .and_then(|mut file| file.write_all(bytes))
+        .map_err(|error| cannot("write", path, &error))
+}
+
+/// For a file in a folder that only the compiler uses.
+#[unconfined]
+pub fn overwrite(path: &str, bytes: &[u8]) -> Result<(), String> {
     fs::write(path, bytes).map_err(|error| cannot("write", path, &error))
 }
 
-/// Fails if something else than an earlier output lies there. A source can name any file below its crate's root, as in
-/// `include_str!("notes.txt")`, and a file system can take `notes.TXT` for the same file. A step deletes its old output before it
-/// reads any source, so only the file itself can tell. Nothing is lost with an empty one.
+/// Removes such a file.
 #[unconfined]
-pub fn check_old(path: &str) -> Result<(), String> {
-    if !is_file(path) {
-        return Ok(());
-    }
-    let mut start = [0; START_BYTES];
-    let mut file = File::open(path).map_err(|error| cannot("open", path, &error))?;
-    let len = file.read(&mut start).map_err(|error| cannot("read", path, &error))?;
-    let start = start.get(..len).unwrap_or(&[]);
-    // A program may be one for the other system, built in a folder that both use.
-    let is_program = start.starts_with(b"\x7fELF") || start.starts_with(b"\xcf\xfa\xed\xfe");
-    if start.is_empty() || is_program || header::is_start(start) {
-        return Ok(());
-    }
-    Err(format!(
-        "error: {path} is there and doesn't begin as an output of this step, so it stays. Give the output another name"
-    ))
-}
-
-/// In any case, since a file system can take `helper.RT` for `helper.rt`.
-pub fn ends_in(path: &str, extension: &str) -> bool {
-    matches!(path.rsplit_once('.'), Some((_, it)) if it.eq_ignore_ascii_case(extension))
-}
-
-/// Removes an earlier run's output, so that it can't outlive a step that fails or crashes.
-#[unconfined]
-pub fn remove_old(path: &str) -> Result<(), String> {
-    if !fs::metadata(path).is_ok_and(|old| old.is_file()) {
-        return Ok(());
-    }
-
-    // Only its text tells a file of shims from a module.
-    if ends_in(path, "rs") && !foreign::are_shims(&read(path)?) {
-        return Err(format!(
-            "error: writing {path} would overwrite a source file"
-        ));
-    }
+pub fn remove(path: &str) -> Result<(), String> {
     match fs::remove_file(path) {
-        // Another build may have removed it.
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(cannot("remove", path, &error)),
         _ => Ok(()),
     }
 }
 
-/// Also removes the lists that a verdict left beside it.
+/// How a step tells an old output from a file of somebody's own. A source can name any file below its crate's root, as in
+/// `include_str!("notes.txt")`, and a file system can take `notes.TXT` for the same file. The old output goes before the step
+/// reads a source, so only the file itself can tell.
+#[derive(Clone, Copy)]
+pub enum Form {
+    /// A program, or a file that begins with a compiler's line.
+    Binary,
+    /// A whole program's MIR, which has a checksum.
+    Mir,
+    Shims,
+    /// All that `typing` says of a verdict's slice.
+    Passed,
+    Axioms,
+    LeftOut,
+    /// A text like any other. Only the name says that it is an output.
+    Text,
+}
+
+/// What an earlier run left there. Fails if it is something else.
 #[unconfined]
-pub fn remove_old_output(path: &str) -> Result<(), String> {
-    // Leave a path refused as source alone, including the files beside it.
-    // A dangling output link would keep a helper from publishing even after a successful build.
-    // Unlink only that name. A possible source still goes through the ordinary checks below.
-    let program = if !ends_in(path, "rs")
-        && fs::metadata(path).is_err_and(|it| it.kind() == io::ErrorKind::NotFound)
-        && fs::symlink_metadata(path).is_ok_and(|it| it.is_symlink())
-    {
-        fs::remove_file(path).map_err(|error| cannot("remove", path, &error))
-    } else {
-        remove_old(path)
-    };
-    if ends_in(path, "rs") && program.is_err() {
-        return program;
+pub fn find_old(path: &str, form: Form) -> Result<Option<Found>, String> {
+    match outputs::find(path)? {
+        Some(found) if !is_own(&found, form)? => Err(format!(
+            "error: writing {path} would overwrite a file that isn't an earlier output of this step. Give another output"
+        )),
+        found => Ok(found),
     }
-    // Try each file, even on failure. An executable and its lists belong to one build.
-    program
-        .and(remove_old(&axioms_beside(path)))
-        .and(remove_old(&left_out_beside(path)))
+}
+
+#[unconfined]
+fn is_own(found: &Found, form: Form) -> Result<bool, String> {
+    let (is_module, start) = (
+        ends_in(found.path(), "rs") || ends_in(found.path(), "rt"),
+        found.start().unwrap_or(&[]),
+    );
+    // A link goes, and what it leads to stays. Nothing is lost with an empty file. But a module can be either.
+    if !is_module && (found.is_link() || start.is_empty()) {
+        return Ok(true);
+    }
+    Ok(match form {
+        Form::Shims => foreign::are_shims(start),
+        // A program may be one for the other system, built in a folder that both use.
+        Form::Binary => {
+            start.starts_with(b"\x7fELF") || start.starts_with(b"\xcf\xfa\xed\xfe") || header::is_start(start)
+        }
+        Form::Mir => mir_file::is_one(&read(found.path())?),
+        Form::Passed => start == PASSED,
+        // `rattle/src/axioms.rt` writes this.
+        Form::Axioms => {
+            start.starts_with(b"this verdict is conditional: ") || start.starts_with(b"these proofs are conditional: ")
+        }
+        Form::LeftOut => LEFT_OUT.iter().any(|it| start.starts_with(it.as_bytes())),
+        Form::Text => !is_module,
+    })
+}
+
+pub const PASSED: &[u8] = b"passed\n";
+
+/// How a line of the list can begin that `prover::list_left_out` makes.
+const LEFT_OUT: [&str; 6] = ["constant ", "function ", "impl ", "static ", "thread_local ", "type "];
+
+/// Takes away what an earlier run, or this one, left there. Fails if it is something else.
+#[unconfined]
+pub fn clear(path: &str, form: Form) -> Result<(), String> {
+    match find_old(path, form)? {
+        Some(old) => old.take_away(),
+        None => Ok(()),
+    }
+}
+
+/// Tries each, even on failure. An executable and its lists belong to one build.
+#[unconfined]
+pub fn take_away(old: &[Found]) -> Result<(), String> {
+    let mut outcome = Ok(());
+    for it in old {
+        outcome = outcome.and(it.take_away());
+    }
+    outcome
+}
+
+/// In any case, since a file system can take `helper.RT` for `helper.rt`.
+pub fn ends_in(path: &str, extension: &str) -> bool {
+    matches!(path.rsplit_once('.'), Some((_, it)) if it.eq_ignore_ascii_case(extension))
 }
 
 /// The file that lists an executable's axioms.
@@ -509,13 +543,31 @@ fn write_whole(path: &str, bytes: &Rope, asks_session: bool) -> Result<(), Strin
     let mut outcome = write_rope(&mut file, bytes).map_err(|error| cannot("write", path, &error));
     if asks_session && outcome.is_ok() {
         outcome = file.metadata()
-            .and_then(|it| apart::say(Said::Ready(number, apart::FileStamp::of(&it))))
+            .and_then(|it| apart::say(Said::Ready(number, FileStamp::of(&it))))
             .map_err(|error| cannot("name", path, &error));
         if outcome.is_ok() {
             return Ok(());
         }
     }
     end_executable(path, file, &partial, outcome)
+}
+
+/// The same for a session that holds the program. It takes the place of `earlier`, and the session gets to know what it wrote.
+#[unconfined]
+pub fn write_executable_over(path: &str, linked: &Rope, earlier: Option<FileStamp>) -> Result<Metadata, String> {
+    let other = for_target(path, linked)?;
+    let (mut file, partial) = begin_executable(path)?;
+    let written = write_rope(&mut file, other.as_ref().unwrap_or(linked));
+    drop(file);
+    let written = match written.and_then(|()| fs::symlink_metadata(&partial)) {
+        Ok(file) => file,
+        Err(error) => {
+            let _ = fs::remove_file(&partial);
+            return Err(cannot("write", path, &error));
+        }
+    };
+    finish(path, &partial, earlier, Ok(()))?;
+    Ok(written)
 }
 
 /// Gives a new, empty file, which no other build has, and its name. It gets its last name only once it is
@@ -534,7 +586,7 @@ fn begin_numbered(path: &str) -> Result<(File, String, u32), String> {
 
     for number in 0..u32::MAX {
         let partial = numbered_path(path, number);
-        match create_executable(&partial) {
+        match outputs::create_new(&partial, 0o777) {
             Ok(file) => return Ok((file, partial, number)),
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
             Err(error) => return Err(cannot("create", &partial, &error)),
@@ -548,15 +600,6 @@ pub fn numbered_path(path: &str, number: u32) -> String {
     format!("{path}.{number}.partial")
 }
 
-#[unconfined]
-fn create_executable(path: &str) -> io::Result<File> {
-    OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o777)
-        .open(path)
-}
-
 /// Names the file, or removes it after an error.
 #[unconfined]
 pub fn end_executable(
@@ -566,11 +609,20 @@ pub fn end_executable(
     outcome: Result<(), String>,
 ) -> Result<(), String> {
     drop(file);
-    let outcome = outcome.and_then(|()| fs::rename(partial, path).map_err(|error| cannot(
-        "write", path, &error,
-    )));
+    finish(path, partial, None, outcome)
+}
+
+/// Only this process knows the partial file.
+#[unconfined]
+fn finish(
+    path: &str,
+    partial: &str,
+    earlier: Option<FileStamp>,
+    outcome: Result<(), String>,
+) -> Result<(), String> {
+    let outcome = outcome.and_then(|()| outputs::publish(partial, path, earlier));
     if outcome.is_err() {
-        let _ = remove_old(partial);
+        let _ = fs::remove_file(partial);
     }
     outcome
 }
@@ -582,7 +634,7 @@ pub fn partial_path(path: &str) -> String {
 
 #[unconfined]
 fn write_each(path: &str, chunks: &[Vec<u8>]) -> io::Result<()> {
-    let (mut file, mut short) = (create(path)?, Vec::new());
+    let (mut file, mut short) = (outputs::create(path)?, Vec::new());
     for chunk in chunks {
         if short.len().saturating_add(chunk.len()) > BUFFER_BYTES {
             file.write_all(&short)?;
@@ -599,7 +651,7 @@ fn write_each(path: &str, chunks: &[Vec<u8>]) -> io::Result<()> {
 
 #[unconfined]
 fn write_each_and_tail(path: &str, head: &[Vec<u8>], tail: &[u8]) -> io::Result<()> {
-    let mut file = create(path)?;
+    let mut file = outputs::create(path)?;
     for chunk in head {
         file.write_all(chunk)?;
     }
@@ -608,22 +660,9 @@ fn write_each_and_tail(path: &str, head: &[Vec<u8>], tail: &[u8]) -> io::Result<
 }
 
 #[unconfined]
-fn create(path: &str) -> io::Result<File> {
-    OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .open(path)
-}
-
-#[unconfined]
 pub fn read(path: &str) -> Result<Vec<u8>, String> {
     Disk.read(path)
         .map_err(|error| cannot("read", path, &error))
-}
-
-pub fn cannot(verb: &str, path: &str, error: &io::Error) -> String {
-    format!("error: can't {verb} {path}: {error}")
 }
 
 /// A note as it is printed.
