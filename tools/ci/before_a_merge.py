@@ -3,7 +3,11 @@
 # SPDX-License-Identifier: Apache-2.0
 """Chooses what a large machine tests before a merge. The merge also waits for both independent rebuilds.
 
-    before_a_merge.py wait    after comparing the compiler, wait for the first tests and the comparison of AnTT
+    before_a_merge.py wait    after comparing the compiler, wait for the first tests and the comparison of AnTT. Say `first=passed`
+                              to the job if a merge may go on with that
+
+It may only if the tests ran with the very AnTT that was compared. A machine that couldn't take that one compiles its own, and
+nobody compares it. Then nothing here is red, and the merge waits for the whole run.
 
 The set has each test that needs no proof, the proofs of the library and of the changed crates, and FIRST. It leaves the whole
 compilers, and the crates that the job `arm64` proves, for later, and says so if one of them changed. A program that gets
@@ -21,7 +25,8 @@ from pathlib import Path
 import tests
 
 TESTED = "Test what a merge waits for"
-KEPT = "Tell the job `before a merge`"  # a step of the job `test` in tests.yml
+TAKEN = "Have Bazel take the AnTT that another job compares"  # skipped if there is none
+KEPT = "Tell the job `same-compiler`"  # all three are steps of the job `test` in tests.yml
 COMPARED = "Compare AnTT with the one that the tests run with"  # in macos-std, before taking the compiler
 EARLY = ("--define=programs=early", "--norun_validations", "--output_groups=own_proofs")
 # The steps that check a proof, as rattle/bazel/proofs.bzl names them.
@@ -35,6 +40,7 @@ FIRST = (
     "//compiler/backend/codegen:codegen_test",
     "//compiler/backend/codegen/common/linking:x64_linking_test",
 )
+ALONE = "NO EARLY MERGE: the tests ran with an AnTT that their machine compiled, which nobody compared. `all tests` decides"
 WORDS = "Programs ran as compiled before their proofs. The rest of the run tests the ones with a verdict"
 CRATES = ("_library", "_binary")  # the names of their rules in rattle/bazel/rules.bzl
 FOREIGN = ("_conditional_binary", "_hosted_binary")  # and those of programs that call foreign code
@@ -172,7 +178,8 @@ def outcome(jobs, name, step):
 
 
 def wait(minutes=80, every=30):
-    """The results of the set and what it leaves for later, once this attempt has them. Or what went wrong."""
+    """The results of the set, what it leaves for later and whether the tests had the AnTT that was compared, once this attempt
+    has all that. Or what went wrong."""
     run = f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
     jobs = f"{run}/attempts/{os.environ['GITHUB_RUN_ATTEMPT']}/jobs?per_page=100"
     waiting = "test"
@@ -210,7 +217,7 @@ def wait(minutes=80, every=30):
             # The upload also runs on failure. The step can fail after it writes the results, while recording the proofs.
             if status != "success":
                 results[TESTED] = {"status": f"STEP {status.upper()}"}
-            return results, later
+            return results, later, steps.get(TAKEN) == "success"
         time.sleep(every)
     return f"no result after {minutes} minutes of the job `{waiting}`"
 
@@ -218,12 +225,19 @@ def wait(minutes=80, every=30):
 def main():
     if isinstance(kept := wait(), str):
         return f"error: {kept}\n  Read that job's log"
+    *kept, compared = kept
     lines = said(*kept)
+    red = lines[0].startswith("FAIL")
+    if not compared:
+        lines.append(ALONE)
+    elif not red and (output := os.environ.get("GITHUB_OUTPUT")):
+        with open(output, "a", encoding="utf-8") as file:
+            file.write("first=passed\n")
     print("\n".join(lines))
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(summary, "a", encoding="utf-8") as file:
             file.write("\n".join(lines) + "\n")
-    return lines[0].startswith("FAIL")
+    return red
 
 
 if __name__ == "__main__":
