@@ -150,6 +150,14 @@ class Image(unittest.TestCase):
                 {},
                 "x/facade/src/off.rs",
             ),
+            # Git leaves out `way/..` before it looks for the file, and a build leaves the folder that `way` leads to.
+            (
+                "to a file, past a folder's link",
+                {"x/facade/src/off.rs": "../../../antt//way/../off.rs", "antt/way": "../docs/deep"},
+                {"antt/off.rs": "one", "docs/off.rs": "one", "docs/deep/er.rs": "one"},
+                "x/facade/src/off.rs",
+            ),
+            ("to a file, past a folder", {"x/facade/src/off.rs": "../../../antt/far/../far/off.rs"}, {}, None),
             # Its folder is counted. What the link in there leads to isn't.
             ("to a folder", {"x/facade/src/way": "../../../near", "near/off.rs": "../far/off.rs"}, {}, "x/facade/src/way"),
             ("to a folder of files alone", {"antt/crates/a/src/deep": "../../../../far"}, {}, "antt/crates/a/src/deep"),
@@ -272,7 +280,7 @@ class Image(unittest.TestCase):
         self.assertGreater(len(found), 5)
         for link in found:
             target = os.path.normpath(link.relative_to(ROOT).parent / os.readlink(link))
-            self.assertTrue((ROOT / target).is_file() and (ROOT / target).resolve() == ROOT.resolve() / target, link)
+            self.assertTrue(link.is_file() and link.resolve() == ROOT.resolve() / target, link)
             self.assertTrue(publishes(target) and target.startswith(merge.TESTED), link)
         listed, link = "x/facade/src  facade/src\n", "x/facade/src/linked.rs"
         places = ("antt/third_party/x/a.rs", "antt/tests/a.rs", "x86-model/a.rs", "rattle/compiler/a.rs", ".cargo/a.toml")
