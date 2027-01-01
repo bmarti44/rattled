@@ -33,7 +33,8 @@ If it is out of date the run takes longer and says so; nothing is skipped.
 They start while the threads that slow-first.txt and long-tests.txt give them are together no more than twice the machine's processors.
 Unless told, at most 16 run at a time, or half as many as the machine has GiB of free memory.
 An assertion that bounds a time or needs free memory may say '[needs a calm machine]' in its message. If a program fails in
-such assertions alone, those tests run once more after all programs have ended, one at a time, and that run decides.
+such assertions alone, those tests run once more after all programs have ended, one at a time, and that run decides. Its log has to
+name just those tests.
 Not run here: doc-tests, which are not programs. 'cargo test --doc' runs those.
 
 --skip leaves out one test target (a file under PACKAGE's tests/). One that names no such target is an error:
@@ -265,7 +266,7 @@ def second_run(p, status, said):
         arguments=arguments,
         shown=p["shown"] + ", again",
         again=list(told),
-        tests=None,
+        tests=list(told),
     )
 
 
@@ -331,9 +332,10 @@ def run_one(p, times=None):
         for name, seconds in ran:
             if times and seconds:
                 note(times, "test", seconds, p.get("of", p["name"]), name)
-        if p.get("tests") and status == 0:
+        # (101 is what Rust's harness ends with if a test failed. Those may run again, and nobody would then look for one left out.)
+        if p.get("tests") and status in (0, 101):
             wrong = other_tests(p["tests"], [name for name, _ in ran])
-            said, status = said + wrong, 1 if wrong else 0
+            said, status = said + wrong, 1 if wrong else status
     return p, status, said, took
 
 
@@ -568,10 +570,8 @@ def run(argv):
         took[p["name"]] = round(its_seconds, 1)
         tell(p, status, said)
     for p in again:
+        # (its log has to name just these tests: one that the program does not know would run nothing)
         _, status, said, _ = run_one(p, times)
-        # (a name that the program does not know would run nothing)
-        if "ok. %d passed;" % len(p["again"]) not in said:
-            status = status or 1
         tell(p, status, said)
         passed += p["again"] * (status == 0)
     wall = time.monotonic() - began
@@ -734,15 +734,20 @@ def cases():
                 outcome([ok], "--share", share)[0] == 2,
             )
         # A program that long-tests.txt names. The stand-in lists three tests and two ignored ones, and runs what it is given: $LOSE not,
-        # $TWICE twice, and $MORE unasked.
+        # $TWICE twice, and $MORE unasked. $BUSY fails at first and needs a calm machine. Then $INSTEAD runs in its place, if that is set.
         large = stand_in(
             "large",
             'if [ "$1" = --list ]; then [ "$2" = --ignored ] || printf "%s: test\\n" t::a t::b t::ab; '
-            'printf "%s: test\\n" t::i t::j; exit; fi; '
-            'while [ "$1" != --exact ]; do shift; done; shift; its=; '
-            'while [ "$1" != --logfile ]; do its="$its $1"; shift; done; '
-            'for t in $its; do [ "$t" = "$LOSE" ] || { echo "ok $t" >> "$2"; echo "ran $t"; }; '
-            '[ "$t" != "$TWICE" ] || echo "ok $t" >> "$2"; done; [ ! "$MORE" ] || echo "ok $MORE" >> "$2"',
+            'printf "%s: test\\n" t::i t::j; exit; fi; again=; '
+            'while [ "$1" != --exact ]; do [ "$1" != --test-threads=1 ] || again=yes; shift; done; shift; its=; '
+            'while [ $# != 0 ] && [ "$1" != --logfile ]; do its="$its $1"; shift; done; '
+            '[ ! "$again" ] || its=${INSTEAD-$its}; fails=; '
+            'for t in $its; do [ "$again" ] || [ "$t" != "$BUSY" ] || { echo "failed $t" >> "$2"; fails=$t; continue; }; '
+            '[ "$t" = "$LOSE" ] || { echo "ok $t" >> "$2"; echo "ran $t"; }; '
+            '[ "$t" != "$TWICE" ] || echo "ok $t" >> "$2"; done; [ ! "$MORE" ] || echo "ok $MORE" >> "$2"; '
+            '[ ! "$fails" ] || { echo "---- $fails stdout ----"; echo "'
+            + CALM
+            + '"; echo "test result: FAILED. 0 passed; 1 failed;"; exit 101; }',
         )
         large = dict(large, name="antt-elab:antt_elab (unit tests)", harness=True)
         names_tests = pathlib.Path(d) / "ignored.txt"
@@ -791,6 +796,22 @@ def cases():
                 "a test that the program %s fails the run, though the program passes" % what,
                 s == [1] and variables.popitem()[1] in o.partition("its own log names")[2],
             )
+        s, o = in_shares(1, BUSY="t::a")
+        expect(
+            "a piece whose test needs a calm machine runs it again, and it alone",
+            s == [0] and "passed alone: t::a\n" in o and sorted(re.findall("ran (.*)", o)) == ["t::a", "t::ab", "t::b", "t::i"],
+        )
+        for what, variables in (
+            ("is left out of a pile with one that runs again", {"LOSE": "t::b"}),
+            ("runs in place of the one that is to run again", {"INSTEAD": "t::b"}),
+            ("runs again with the one that is to run again", {"INSTEAD": "t::a t::b"}),
+            ("is to run again, and nothing runs", {"INSTEAD": ""}),
+        ):
+            s, o = in_shares(1, BUSY="t::a", **variables)
+            expect(
+                "a test that %s fails the run" % what,
+                s == [1] and "its own log names" in o and "passed alone" not in o,
+            )
         in_shares(3)
         expect("shares of another division don't add up", accounts(files[0], files[1])[0] == 1)
         # (this one has a harness of its own, which doesn't know --ignored)
@@ -807,7 +828,7 @@ def cases():
         )
         calm, other = "m::a", "m::b"
 
-        def fails(*tests, count=None, second='echo "ok. 1 passed;"; exit 0'):
+        def fails(*tests, count=None, second='echo "ok $4" > "$6"; exit 0'):
             told = "".join(
                 'echo "---- %s stdout ----"; echo "%s"; ' % (t, CALM * (t == calm))
                 for t in tests
@@ -823,7 +844,7 @@ def cases():
         )
         for what, programs in (
             ("fails alone too", fails(calm, second="exit 101")),
-            ("is not found again", fails(calm, second='echo "ok. 0 passed;"; exit 0')),
+            ("is not found again", fails(calm, second='echo "ok. 1 passed;"; exit 0')),
             ("fails beside another", fails(calm, other)),
             ("fails beside one that is not told", fails(calm, count=2)),
         ):
