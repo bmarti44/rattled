@@ -2,7 +2,7 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: `--pool ²` is called incorrectly, and no crash. `--share` runs a part of the programs,
-# with about as many seconds as any other. `--times` keeps the time of each build and test.
+# with about as many seconds as any other, and `needs` names the programs for it. `--times` keeps the time of each build and test.
 
 """Runs the workspace's test programs side by side instead of one after another.
 
@@ -851,6 +851,15 @@ def cases():
             r = subprocess.run([sys.executable, __file__, "needs", str(lst), "--share", "%d/2" % k], capture_output=True, text=True)
             each.append({pathlib.Path(p).name for p in r.stdout.splitlines()})
         expect("a share needs one that is cut also if it has no piece of it", all("one" in it for it in each) and each[0] | each[1] == {"one", "ok", "after"})
+        # (of three shares one starts neither this program nor its ignored test, and still asks it whether it has the test that the file names)
+        lst.write_text(json.dumps([stand_in("whole", '[ "$1" != --list ] || echo "t::w: test"'), ok, after]))
+        of_whole, each = pathlib.Path(d) / "whole.txt", []
+        of_whole.write_text("[p:whole]\nt::w\n")
+        for k in (1, 2, 3):
+            share = ["--share", "%d/3" % k, "--ignored", str(of_whole)]
+            r = subprocess.run([sys.executable, __file__, "needs", str(lst), *share], capture_output=True, text=True)
+            each.append({pathlib.Path(p).name for p in r.stdout.splitlines()})
+        expect("a share needs one whose ignored test is named also if it starts neither", all("whole" in it for it in each))
         # (this one has a harness of its own, which doesn't know --ignored)
         same = stand_in("same", '[ "$1" != --list ] || echo "t::a: test"')
         s, o = outcome([dict(same, name=large["name"]), ok])
