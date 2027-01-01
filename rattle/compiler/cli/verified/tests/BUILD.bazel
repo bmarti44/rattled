@@ -1,6 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: what the test reserves, since it runs the levels side by side.
+# Changed by the Rattled project: what the first test reserves, since it runs the levels side by side, and the second test.
 
 load(":sources.bzl", "with_sources_test")
 
@@ -14,4 +14,12 @@ with_sources_test(
         "manual",
         "resources:memory:5000",
     ],
+)
+
+with_sources_test(
+    name = "first_error_test",
+    size = "small",
+    program = "//compiler/cli/verified",
+    script = "first_error.sh",
+    tags = ["manual"],
 )
