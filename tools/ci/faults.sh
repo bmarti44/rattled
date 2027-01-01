@@ -209,7 +209,7 @@ part_build() {
   echo "== a build that fails, over an old program"
   echo 'fn main() -> u8 { 1 + ' > broken.rt
   for it in "" --unproved; do
-    echo old > program
+    printf '\177ELF, and old' > program
     # shellcheck disable=SC2086 # a word or none
     try rattle-run $it --output program broken.rt
     [ $status != 0 ] || wrong "it builds"
@@ -222,7 +222,7 @@ part_build() {
   took=$(awk -v all=$(($(date +%s%N) - start)) 'BEGIN { print all / 1e9 }')
   echo "a build takes $took s"
   for it in $(moments 40 "$took"); do
-    echo old > program
+    printf '\177ELF, and old' > program
     killed "$it" rattle-run --output program hello.rt
     new_or_none program "killed after $it s"
   done
