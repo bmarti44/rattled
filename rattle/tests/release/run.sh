@@ -567,6 +567,29 @@ rm -f without/stat
 refuses ": No such file or directory" env PATH="$PWD/without" rattle-run --unproved --output notes.txt includes.rs
 [ "$(cat notes.txt)" = kept ] || fails "notes.txt: it went, as nothing could look at it"
 echo kept > notes.txt
+# It can also go while the compiler runs, and somebody's file can come. On a Mac, the shell can't see every file either. A Mac can
+# have two kinds of `stat`, and only its own `mv` goes over such a file.
+rm without/link
+ln -sf /bin/mv without/mv
+cat > without/link << END
+#!/bin/bash
+rm without/stat
+echo mine > late
+[ "\$(uname -s)" != Darwin ] || /bin/chmod +a 'everyone deny readattr' late
+exec $(printf %q "$(command -v link)") "\$@"
+END
+chmod +x without/link
+for it in "$(command -v stat)" /usr/bin/stat; do
+  ln -s "$it" without/stat
+  refuses "something else has come to lie at late, so it stays" env PATH="$PWD/without" rattle-run --unproved --output late includes.rs
+  if [ -L without/stat ]; then fails "late: $it was there to the end"; fi
+  if [ "$(uname -s)" = Darwin ]; then
+    if [ -e late ]; then fails "late: the shell sees it, so this is no test of a file that it can't see"; fi
+    /bin/chmod -N late || true
+  fi
+  [ "$(cat late)" = mine ] || fails "late: it went, as $it had gone"
+  rm -f late without/stat
+done
 rm -r without
 # A link goes, and what it leads to stays.
 ln -s notes.txt lead

@@ -226,12 +226,15 @@ is_old() {
 }
 
 # look FILE: sets `seen` to what tells the file there from any other, or to nothing if none is there. If it can't tell, it fails
-# and says why. Of a missing `stat`, `env` says the same as `stat` of a missing file, so the shell has to find none either.
+# and says why. Of a missing `stat`, `env` says the same as `stat` of a missing file. But `stat` ends with 1 then, and `env` with
+# 127. The shell has to find none either.
 identity=(env LC_ALL=C stat -c '%d %i %s %y')
 "${identity[@]}" -- / > /dev/null 2>&1 || identity=(env LC_ALL=C stat -f '%d %i %z %Fm') # macOS has another one
 look() {
-  if seen=$("${identity[@]}" -- "$1" 2>&1) && [[ -n $seen ]]; then return; fi
-  if [[ $seen == *': No such file or directory' && ! -e $1 && ! -L $1 ]]; then seen=''; return; fi
+  local status=0
+  seen=$("${identity[@]}" -- "$1" 2>&1) || status=$?
+  if [[ $status == 0 && -n $seen ]]; then return; fi
+  if [[ $status == 1 && $seen == *': No such file or directory' && ! -e $1 && ! -L $1 ]]; then seen=''; return; fi
   echo "$seen" >&2
   return 1
 }
