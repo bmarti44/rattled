@@ -7,6 +7,7 @@ On Linux it also runs made-up steps through the same rule, to see what is left o
 import hashlib
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -25,6 +26,8 @@ import receipts  # noqa: E402
 LARGE = "//compiler/resolve:resolve"
 CORE = "//library/core:core"
 LOGIC = ("//bazel:checked_logic", "//bazel:checked_linux_logic")
+# Those of the compiler's own crates too. Each target that the rule makes counts, whatever its name is.
+LOGICS = (*LOGIC, "//compiler:front_logic", "//compiler:front_threads_logic")
 TARGETS = f"{LARGE} {LARGE}.tests {LARGE}_verdict //compiler/base/memo {CORE} {CORE}.tests //tests/library/whole {' '.join(LOGIC)}"
 
 
@@ -97,6 +100,20 @@ def check_receipts():
         print(f"checked={mode} has {len(steps)} steps that leave receipts")
     if reading("take", "bazel/checked[.]sh$", "--define=begun=/begun") != reading("take", "bazel/checked[.]sh$"):
         sys.exit("error: with checked=take, which compares nothing, a folder for receipts changes which steps use checked.sh")
+
+
+def check_logic():
+    """The folder of each checked logic has the ending by which receipts.py knows it, and its step leaves a receipt."""
+    command = [pinned.path("bazelisk"), "aquery", "--noshow_progress", "--output=text", "--include_commandline=false"]
+    command += ["--define=checked=note", "--define=begun=/begun"]
+    own, folders = "//bazel:all + //compiler:all", []
+    for which in (own, f'inputs("bazel/checked[.]sh$", {own})'):
+        text = subprocess.check_output([*command, f'mnemonic("RattleLogic", {which})'], cwd=RATTLE, text=True)
+        folders.append(sorted({it.partition("/bin/")[2] for it in re.findall(r"^  Outputs: \[([^,\]]*)\]$", text, re.MULTILINE)}))
+    logics = {f"{it[2:].replace(':', '/')}.logic" for it in LOGICS}
+    if folders[0] != folders[1] or not logics <= {*folders[0]} or not all(map(receipts.LOGIC.fullmatch, folders[0])):
+        sys.exit(f"error: receipts.py has to know each of these folders, and each needs a receipt: {folders}")
+    print(f"each checked logic has a folder that receipts.py knows, and leaves a receipt: {folders[0]}")
 
 
 RULE = """
@@ -276,6 +293,7 @@ if __name__ == "__main__":
         check(choice)
     check_shared()
     check_receipts()
+    check_logic()
     check_arrival()
     check_unread()
     if sys.platform == "linux":  # a Mac lacks the tools of checked.sh

@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: a verdict lists the folders of checked files that its proof rests
 # on and the settings of its crates, and what `unproved` may name, and antt-facade hears which files are from lemmas/, and
-# one step can make the executables of a test program's variants. Proof timings are optional.
+# one step can make the executables of a test program's variants. Proof timings are optional. A checked logic's folder is
+# NAME.logic.
 
 """The actions that prove a crate, which run beside those that compile it.
 
@@ -356,7 +357,8 @@ PROOF_ATTRIBUTES = CHECKED_ATTRIBUTES | {
 }
 
 def _checked_logic_impl(ctx):
-    logic, output = ctx.attr.logic[LogicInfo], ctx.actions.declare_directory(ctx.label.name)
+    # By this ending ../../tools/ci/receipts.py knows each folder that needs a receipt, whatever the target's name is.
+    logic, output = ctx.attr.logic[LogicInfo], ctx.actions.declare_directory(ctx.label.name + ".logic")
 
     # The output is antt's cache, so with a copy of the base's it checks only the other libraries.
     bases = [_checked(ctx.attr.base).checked] if ctx.attr.base else []

@@ -1048,6 +1048,22 @@ class BesideAnArchive(Run):
         with self.assertRaisesRegex(ValueError, f"{PLAIN}: a/a.theorem began with no key and didn't end"):
             self.report(PLAIN, "failure", shared="")
 
+    def test_a_job_that_lost_one_receipt_is_not_whole(self):
+        """Whatever its mode is. Once only the x86-64 parts looked for the receipt of each file without a key."""
+        os.chdir(self.root / PLAIN)
+        rattle, steps = Path("rattle"), ["a/a.theorem", "b/b.theorem"]
+        for step in steps:
+            (rattle / step).parent.mkdir()
+            (rattle / step).with_name("BUILD.bazel").touch()
+            it = leave(rattle, "made", step, configuration="k8-fastbuild")
+        self.report(PLAIN, shared="")
+        self.assertTrue(json.loads(self.file(PLAIN).read_text())["whole"])
+        for what in ("began", "made"):
+            (rattle / kept_proofs.BEGUN / f"{it.id}.{what}").unlink()
+        for shared in ("", "yes"):
+            with self.assertRaisesRegex(ValueError, f"{PLAIN}: bazel-out/k8-fastbuild/bin/b/b.theorem has no receipt"):
+                self.report(PLAIN, shared=shared)
+
     def test_a_job_that_left_no_receipts_is_never_whole(self):
         os.chdir(self.root / PLAIN)
         Path("rattle", kept_proofs.BEGUN).rmdir()
