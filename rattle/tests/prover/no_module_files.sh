@@ -195,5 +195,13 @@ case='an empty folder'
 "$RATTLE" "${theorem[@]}" "${checked[@]}" --no-module-files --output "$out" || wrong "it wasn't taken"
 cmp "$out" "$kept/with/out.theorem" || wrong "it gives another theorem"
 
+# A link by the name of the mark can lead to a file of somebody's own.
+rm -rf "$out"*
+mkdir "$out.cache"
+echo "my notes" > "$work/notes"
+ln -s "$work/notes" "$out.cache/$mark"
+refused 'a link by the name of the mark' "has files already" "${theorem[@]}" "${checked[@]}" --no-module-files --output "$out"
+[ "$(< "$work/notes")" = "my notes" ] || wrong "it wrote where the link leads"
+
 echo "$cases cases"
 [ $failed = 0 ]

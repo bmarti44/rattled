@@ -5,6 +5,8 @@
 //! start. A file shows what antt checked, so nobody may take such a folder for an empty one, or for that of a check
 //! that had no modules.
 
+use std::fs::File;
+use std::io::Write;
 use std::path::Path;
 
 use crate::check::Leaves;
@@ -38,10 +40,18 @@ pub(super) fn begin(project: &Project, own: &Path) -> Result<(), String> {
     }
     let (folder, cannot) = (own.display(), |error| format!("can't use {}: {error}", own.display()));
     std::fs::create_dir_all(own).map_err(cannot)?;
+    let mut is_marked = false;
     for entry in std::fs::read_dir(own).map_err(cannot)? {
-        if entry.map_err(cannot)?.file_name() != MARK {
+        let entry = entry.map_err(cannot)?;
+        if entry.file_name() != MARK || !entry.file_type().map_err(cannot)?.is_file() {
             return Err(format!("{folder} has files already, so a check with `--no-module-files` can't use it; empty it"));
         }
+        is_marked = true;
     }
-    std::fs::write(own.join(MARK), SAYS).map_err(cannot)
+    if is_marked {
+        return Ok(());
+    }
+    // Only a new file, since a link that comes meanwhile would have this write where it leads.
+    let mark = File::create_new(own.join(MARK));
+    mark.and_then(|mut it| it.write_all(SAYS.as_bytes())).map_err(cannot)
 }
