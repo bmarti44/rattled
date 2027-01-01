@@ -324,7 +324,7 @@ impl Run {
     fn noted(&self, attempt: Attempt) -> Result<Attempt, Vec<Error>> {
         if attempt.has_fault() {
             let cannot = |error| fail(format!("can't use {}: {error}", self.cache.display()));
-            std::fs::write(self.cache.join(FAULT), []).map_err(cannot)?;
+            left::put(&self.cache.join(FAULT), &[]).map_err(cannot)?;
         }
         Ok(attempt)
     }
@@ -516,7 +516,7 @@ fn finish(run: Run, attempt: Attempt) -> Result<Accepted, Vec<Error>> {
             let cannot = |error| fail(format!("can't use {}: {error}", cache.display()));
             let sum = std::fs::read(cache.join("carried/sum")).map_err(cannot)?;
             let all = with_own(&format!("the folders {}", sha256(&sum)), &sum, read()?);
-            std::fs::write(cache.join(IN_CACHE), all).map_err(cannot)?;
+            left::put(&cache.join(IN_CACHE), &all).map_err(cannot)?;
             filed::add(&cache, names).map_err(cannot)?;
             sum
         }

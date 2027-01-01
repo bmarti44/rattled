@@ -175,6 +175,23 @@ fn a_check_begins_over_all_that_the_last_one_left() {
     }
 }
 
+/// No check begins over a symbolic link, but a file there can have another name elsewhere.
+#[test]
+fn a_file_with_another_name_stays_as_it_is() {
+    let build = Build::new("named");
+    build.set_limit(1);
+    build.check_logic();
+    let notes = build.0.join("notes");
+    std::fs::write(&notes, "mine").unwrap();
+    for name in ["link-records", "filed-modules"] {
+        let place = build.0.join("checked").join(name);
+        std::fs::remove_file(&place).unwrap();
+        std::fs::hard_link(&notes, place).unwrap();
+    }
+    build.check_logic();
+    assert_eq!(std::fs::read(notes).unwrap(), b"mine");
+}
+
 #[test]
 fn rejects_a_theorem_about_an_older_folder() {
     let build = Build::new("older");

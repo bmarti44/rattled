@@ -7,11 +7,14 @@
 //! Whatever else lies there is somebody's own, such as a source beside an output. antt replaces the folder `carried` whole, and
 //! a check that begins again wants an empty cache, so no check uses a folder that has more than these.
 
+use std::fs::File;
 use std::io::Error;
 use std::io::ErrorKind;
 use std::io::Result;
+use std::io::Write;
 use std::path::Path;
 use std::path::PathBuf;
+use std::time::UNIX_EPOCH;
 
 #[derive(Clone, Copy)]
 enum Place {
@@ -149,6 +152,20 @@ pub(super) fn remove_from(cache: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Writes one of this crate's files there. It gets its name in one step, so no link and no other name of an old file leads the
+/// bytes elsewhere. Until then it is called as antt calls its own.
+pub(super) fn put(path: &Path, bytes: &[u8]) -> Result<()> {
+    let time = UNIX_EPOCH.elapsed().map_or(0, |it| it.as_nanos());
+    let mut new = path.as_os_str().to_owned();
+    new.push(format!(".tmp.{}.{time:x}", std::process::id()));
+    let mut file = File::create_new(&new)?;
+    let outcome = file.write_all(bytes).and_then(|()| std::fs::rename(&new, path));
+    if outcome.is_err() {
+        _ = std::fs::remove_file(new);
+    }
+    outcome
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -195,6 +212,29 @@ mod tests {
         for file in ["begun.0.partial", "libraries.12.partial"] {
             assert!(found(&dir, &dir.join(file)).is_ok());
         }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn what_a_link_leads_to_is_never_written() {
+        let dir = std::env::temp_dir().join(format!("antt-facade-{}-put", std::process::id()));
+        _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir(&dir).unwrap();
+        let (notes, file) = (dir.join("notes"), dir.join("fault"));
+        std::fs::write(&notes, "mine").unwrap();
+        let links: [fn(&Path, &Path) -> Result<()>; 2] =
+            [|from, to| std::fs::hard_link(from, to), |from, to| std::os::unix::fs::symlink(from, to)];
+        for link in links {
+            link(&notes, &file).unwrap();
+            put(&file, b"new").unwrap();
+            assert_eq!(std::fs::read(&notes).unwrap(), b"mine");
+            assert_eq!(std::fs::read(&file).unwrap(), b"new");
+            std::fs::remove_file(&file).unwrap();
+        }
+        // If it can't get its name, nothing is left of it.
+        std::fs::create_dir(&file).unwrap();
+        assert!(put(&file, b"new").is_err());
+        assert_eq!(dir.read_dir().unwrap().count(), 2);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
