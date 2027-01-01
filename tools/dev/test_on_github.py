@@ -16,6 +16,7 @@ from unittest import mock
 
 import merge
 import on_github
+from contexts import inside
 from on_github import tests as upstream
 
 WEIGHTS = {f"//{folder}:{name}_test": weight for folder in "abcdefg" for name, weight in (("x", 1), ("y", 10), ("z", 3))}
@@ -130,7 +131,7 @@ class OnGithub(unittest.TestCase):
         folders = [f"//p{i:03}" for i in range(400)]
         whole = [{compiler, f"{compiler}_verdict_test"} for compiler in upstream.COMPILERS]
         self.assertEqual([set(part) for part in self.grouped(folders, sharing=False)[:3]], whole)
-        for part, its in zip(self.grouped(folders)[:3], whole, strict=True):
+        for part, its in zip(self.grouped(folders)[: len(whole)], whole):
             self.assertLess(its, set(part))
 
     def test_the_folder_that_lets_nothing_run_beside_it_has_its_part(self):
@@ -649,7 +650,7 @@ class OnGithub(unittest.TestCase):
 
             instead = {"all_targets": lambda _, rules=rules: rules, "features": lambda: upstream.AVX512, "results": results}
             instead["compilers_below"] = lambda _: []
-            with self.subTest(why), tempfile.TemporaryDirectory() as folder, contextlib.chdir(folder):
+            with self.subTest(why), tempfile.TemporaryDirectory() as folder, inside(folder):
                 Path("found").mkdir()
                 Path("found/results-1-of-1.json").write_text(json.dumps(put_off))
                 older = {label: {"status": "PASSED"} for label in both}

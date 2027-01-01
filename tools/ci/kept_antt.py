@@ -38,6 +38,7 @@ import zipfile
 from pathlib import Path
 
 import earlier
+import shared_library
 
 CI = Path(__file__).resolve().parent
 RATTLE = CI.parents[1] / "rattle"
@@ -127,8 +128,7 @@ def written():
             if file.is_symlink():
                 raise ValueError(f"{file} is a link, which can't be kept")
             if file.is_file():  # Bazel may have a list of headers only in its memory
-                with file.open("rb") as stream:
-                    lines[str(file.relative_to(root))] = hashlib.file_digest(stream, "sha256").hexdigest()
+                lines[str(file.relative_to(root))] = shared_library.digest(file)
     text = "".join(f"{digest}  {path}\n" for path, digest in sorted(lines.items()))
     read(text)
     return text

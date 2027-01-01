@@ -456,7 +456,7 @@ def looked_at(name):
         share = json.loads(Path(f"share-{name}.json").read_text(encoding="utf-8"))
         found = [[*it] for it in steps]
         errors += [f"the receipt of {it[3]} isn't what it was before the tests" for it in share["early"] if it not in found]
-        steps = [it._replace(early=row in share["early"]) for it, row in zip(steps, found, strict=True)]
+        steps = [it._replace(early=row in share["early"]) for it, row in zip(steps, found)]
         errors += lacking(share, steps)
     except (OSError, ValueError, LookupError, TypeError) as why:
         errors.append(f"nothing says what its share was. {why!r}")

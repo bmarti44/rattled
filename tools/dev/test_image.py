@@ -194,7 +194,7 @@ class Image(unittest.TestCase):
                     before = [key(folder, kind) for kind in KINDS]
                     Path(folder, *links).write_text("two")  # into the file where it leads
                     commit(folder)
-                    for one, kind in zip(before, KINDS, strict=True):
+                    for one, kind in zip(before, KINDS):
                         self.assertNotEqual(key(folder, kind), one, kind)
 
     def test_another_recipe_changes_the_wide_hash_alone(self):

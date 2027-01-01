@@ -12,6 +12,8 @@ import zipfile
 from pathlib import Path
 from unittest import mock
 
+from contexts import enter
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/ci"))
 import pace  # noqa: E402
@@ -24,25 +26,23 @@ class Saved(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.addCleanup(os.chdir, Path.cwd())
         os.chdir(tmp.name)
-        self.enterContext(contextlib.redirect_stdout(io.StringIO()))
-        self.clock = self.enterContext(mock.patch.object(pace, "time"))
-        self.enterContext(
-            mock.patch.dict(os.environ, GITHUB_RUN_ID="39", GITHUB_RUN_ATTEMPT="1", GITHUB_ENV="env", GITHUB_SHA="a" * 40)
-        )
+        enter(self, contextlib.redirect_stdout(io.StringIO()))
+        self.clock = enter(self, mock.patch.object(pace, "time"))
+        enter(self, mock.patch.dict(os.environ, GITHUB_RUN_ID="39", GITHUB_RUN_ATTEMPT="1", GITHUB_ENV="env", GITHUB_SHA="a" * 40))
         jobs = []
         for p, rate in enumerate((0, 81, 127), 1):
             name = f"{pace.MARK}{rate}"
             step = {"name": name, "completed_at": "2027-01-01T10:00:09Z", "conclusion": "success"}
             jobs.append({"name": f"test ({p})", "started_at": "2027-01-01T10:00:00Z", "steps": [step] if rate else []})
         self.jobs = jobs
-        self.api = self.enterContext(mock.patch.object(pace.earlier, "listing", return_value=jobs))
+        self.api = enter(self, mock.patch.object(pace.earlier, "listing", return_value=jobs))
         pace.main("3", "publish")
         self.assertEqual(Path("env").read_text(), "PART_TIMES=0 81 127\n")
         self.api.assert_called_once_with("runs/39/attempts/1/jobs?per_page=100", "jobs")
         data = io.BytesIO()
         with zipfile.ZipFile(data, "w") as archive:
             archive.write(pace.FILE)
-        self.zip = self.enterContext(mock.patch.object(pace.earlier, "get", return_value=data.getvalue()))
+        self.zip = enter(self, mock.patch.object(pace.earlier, "get", return_value=data.getvalue()))
         self.item = {
             "name": pace.PLAN,
             "id": 42,

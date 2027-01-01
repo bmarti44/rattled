@@ -59,7 +59,9 @@ def record(antt, output, seed):
             if different:
                 pathlib.Path(output).with_name("differ.json").write_text(json.dumps(different, indent=1), encoding="ascii")
                 raise compare.Broken(f"AnTT disagrees with the processor at seed {seed}: {different[0]}")
-            for case, end in zip(batch, test.ends, strict=True):
+            if len(test.ends) != len(batch):
+                raise compare.Broken(f"AnTT gave {len(test.ends)} final states for {len(batch)} cases")
+            for case, end in zip(batch, test.ends):
                 print(line(case, end), file=saved)
     print(f"AnTT and the processor agree on {len(made)} cases in {len(KINDS)} groups")
 
@@ -93,11 +95,11 @@ def check(emulator, path):
     answers = result.stdout.splitlines()
     if len(answers) != len(rows):
         raise compare.Broken(f"Sail gave {len(answers)} answers for {len(rows)} cases in {path}")
-    for number, ((kind, before, expected), raw) in enumerate(zip(rows, answers, strict=True), 1):
+    for number, ((kind, before, expected), raw) in enumerate(zip(rows, answers), 1):
         got = [int(word, 16) for word in raw.split()]
         if len(got) != len(FIELDS):
             raise compare.Broken(f"incomplete Sail state for {path}, line {number}")
-        for reg, seen, wanted in zip(FIELDS, got, expected, strict=True):
+        for reg, seen, wanted in zip(FIELDS, got, expected):
             if seen != wanted:
                 where = f"{path}, line {number}, {kind} {before[0]:08x}"
                 sys.exit(f"{where}: {reg} is {seen:x} in Sail, {wanted:x} on the processor and in AnTT")

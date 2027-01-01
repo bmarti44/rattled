@@ -19,6 +19,7 @@ import zipfile
 from pathlib import Path
 from unittest import mock
 
+from contexts import enter
 from receipts_for_tests import forget, leave, row, sha
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -154,7 +155,7 @@ class Run(unittest.TestCase):
         self.kept = {}  # what an earlier run's archive has for a job's step, if it differs
         self.damaged = set()  # steps whose file came out of a good archive with other bytes
         self.by_loads = set()  # steps that got another key with the other loads on Linux, and that the table still has
-        self.enterContext(contextlib.redirect_stdout(self.said))
+        enter(self, contextlib.redirect_stdout(self.said))
         rattle = Path("rattle")
         environment = {"GITHUB_SHA": "c" * 40, "GITHUB_RUN_ID": "7", "GITHUB_RUN_NUMBER": "460", "GITHUB_RUN_ATTEMPT": "1"}
         environment |= {"GITHUB_OUTPUT": "outputs", "GITHUB_STEP_SUMMARY": "", "FOUND": ""}
@@ -167,7 +168,7 @@ class Run(unittest.TestCase):
             mock.patch.object(shares.time, "sleep"),
             mock.patch.dict(os.environ, environment),
         ):
-            self.enterContext(patch)
+            enter(self, patch)
         (self.root / "zstd").write_bytes(b"zstd")
         for name in [*pairs.JOBS, "last"]:
             for file in ("rattle/build/rattle", "rattle/bazel/checked.sh"):
@@ -1435,7 +1436,7 @@ class Workflow(Run):
         }
         runs, jobs = {}, {}
         for (kind, branch), *others in itertools.product(*ways.values()):
-            how = {"kind": kind, "branch": branch} | dict(zip([*ways][1:], others, strict=True))
+            how = {"kind": kind, "branch": branch} | dict(zip([*ways][1:], others))
             with self.subTest(**how):
                 run, job = self.way(**how)
                 self.assertEqual(runs.setdefault(run[0], run), run)

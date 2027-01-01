@@ -96,7 +96,7 @@ def parse(file):
     configuration, step, *hashes, modules, rest = file.read_text(encoding="utf-8").split("\n", 5)
     *lines, end = (line.partition("  ") for line in rest.split("\n"))
     key, archive, *digests = ({"-": ""}.get(digest, digest or "none") for digest in (*hashes, *(line[0] for line in lines)))
-    outputs = {line[2]: digest for line, digest in zip(lines, digests, strict=True)}
+    outputs = {line[2]: digest for line, digest in zip(lines, digests)}
     if any(end) or len(outputs) != len(lines):
         raise ValueError("it has no end, or one file twice")
     modules = {"-": ""}.get(modules, modules or "none")

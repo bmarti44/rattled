@@ -13,6 +13,8 @@ from itertools import chain
 from pathlib import Path
 from unittest import mock
 
+from contexts import enter
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/ci"))
 import balance  # noqa: E402
@@ -47,7 +49,7 @@ class Programs(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.path = Path(temp.name) / "prices.json"
-        self.enterContext(mock.patch.object(balance, "PRICES", self.path))
+        enter(self, mock.patch.object(balance, "PRICES", self.path))
         self.rules = {f"//p:{i}": rule("_binary") for i in range(90)}
         self.initial = [list(self.rules)[30 * i : 30 * i + 30] for i in range(3)]
         self.path.write_text(json.dumps({"fixed": [100] * 3, "classes": {"_binary": 100}, "units": {}}))

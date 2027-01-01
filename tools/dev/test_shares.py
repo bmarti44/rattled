@@ -16,10 +16,11 @@ import tempfile
 import unittest
 import zipfile
 from collections import Counter
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
+from contexts import enter
 from receipts_for_tests import forget, leave, row, say, sha
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -49,7 +50,7 @@ class Case(unittest.TestCase):
         self.rattle = Path("rattle")
         (self.rattle / kept_proofs.BEGUN).mkdir(parents=True)  # as `prove` leaves it
         self.said = io.StringIO()
-        self.enterContext(contextlib.redirect_stdout(self.said))
+        enter(self, contextlib.redirect_stdout(self.said))
         environment = {"GITHUB_SHA": "c" * 40, "GITHUB_RUN_ID": "7", "GITHUB_OUTPUT": "outputs", "GITHUB_STEP_SUMMARY": ""}
         for patch in (
             mock.patch.object(shares, "RATTLE", self.rattle),
@@ -57,7 +58,7 @@ class Case(unittest.TestCase):
             mock.patch.object(shares.time, "sleep"),
             mock.patch.dict(os.environ, environment),
         ):
-            self.enterContext(patch)
+            enter(self, patch)
 
     def record(self, step=STEP, key=KEY, data=b"proof", taken=False, configuration="k8-opt"):
         """A step that this job made, or took from what arrived."""
@@ -540,7 +541,7 @@ class Waiting(Case):
             for part, (began, handed, ended) in jobs.items():
                 status = "completed" if reached(ended) else "in_progress" if reached(began) else "queued"
                 step = {"name": shares.HANDING, "status": "completed" if reached(handed) else "queued"}
-                since = datetime.fromtimestamp(start + (began if reached(began) else 0) * 60, UTC)
+                since = datetime.fromtimestamp(start + (began if reached(began) else 0) * 60, timezone.utc)
                 found.append({"name": f"test ({part})", "status": status, "started_at": since.isoformat(), "steps": [step]})
             return found
 

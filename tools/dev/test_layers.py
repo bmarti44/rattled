@@ -16,6 +16,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
+from contexts import enter, inside
 from receipts_for_tests import leave, row, say, sha
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -31,13 +32,13 @@ KEY = sha(b"input")
 
 class Layers(unittest.TestCase):
     def setUp(self):
-        tmp = self.enterContext(tempfile.TemporaryDirectory())
-        self.enterContext(contextlib.chdir(tmp))
-        self.enterContext(contextlib.redirect_stdout(io.StringIO()))
-        self.enterContext(mock.patch.dict(os.environ, GITHUB_OUTPUT="out", GITHUB_RUN_NUMBER="54", GITHUB_RUN_ID="123"))
+        tmp = enter(self, tempfile.TemporaryDirectory())
+        enter(self, inside(tmp))
+        enter(self, contextlib.redirect_stdout(io.StringIO()))
+        enter(self, mock.patch.dict(os.environ, GITHUB_OUTPUT="out", GITHUB_RUN_NUMBER="54", GITHUB_RUN_ID="123"))
         self.root = Path(tmp, "rattle")
         self.taken = self.root / shares.TAKEN
-        self.enterContext(mock.patch.object(shares, "RATTLE", self.root))
+        enter(self, mock.patch.object(shares, "RATTLE", self.root))
         for name in ("build/rattle", "bazel/checked.sh"):
             file = self.root / name
             file.parent.mkdir(parents=True)
