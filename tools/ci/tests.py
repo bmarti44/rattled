@@ -281,6 +281,7 @@ def results(events, targets, ended):
     found = {label: {"status": "NO RESULT"} for label in targets}
     if ended:
         found["bazelisk test"] = {"status": f"EXIT CODE {ended}"}
+    of_itself = {}
     for event in all_events(events):
         if summary := event.get("testSummary"):
             seconds = round(int(summary.get("totalRunDurationMillis", 0)) / 1000, 1)
@@ -308,10 +309,13 @@ def results(events, targets, ended):
                         # Show the first overflow. Keep every failure in the combined log.
                         each["stack"] = head + stack_report(stack, 25 - len(head), 5)
                     each["log"] = before + head + (stack if len(stack) > 40 else lines[-40:])
+        elif result and event["id"]["testResult"]["label"] == SELF_TEST:
+            of_itself = result
         elif (action := event.get("action")) and not action.get("success"):
             label = event["id"]["actionCompleted"].get("label", "")
             lines = [line for line in lines_of(action.get("stderr")) if not TIMES.search(line)]
             found[f"the build of {label}"] = {"status": "FAILED", "log": lines[:40]}
+    keep_steps(found, of_itself)
     return found
 
 
@@ -344,14 +348,23 @@ def all_events(file):
                 return
 
 
-def keep_steps(found):
+def keep_steps(found, result):
     """The compiler's test of itself prints what each of its steps took. Bazel shows that only when the test is red."""
-    folder = RATTLE / "bazel-testlogs" / SELF_TEST.removeprefix("//").replace(":", "/")
-    if found.get(SELF_TEST, {}).get("status") == "PASSED":
-        with contextlib.suppress(OSError):
-            lines = (folder / "test.log").read_text(encoding="utf-8", errors="replace").splitlines()
-            found[SELF_TEST]["steps"] = lines[-60:]
-            print("\n".join([f"{SELF_TEST}:", *lines[-60:]]))
+    if found.get(SELF_TEST, {}).get("status") != "PASSED":
+        return
+    if result.get("cachedLocally") or result.get("executionInfo", {}).get("cachedRemotely"):
+        print(f"{SELF_TEST} passed before and didn't run again, so there is nothing new on what its steps take")
+        return
+    log = next((it for it in result.get("testActionOutput", []) if it["name"] == "test.log"), None)
+    try:
+        lines = lines_of(log)[-60:]
+    except OSError:
+        lines = []
+    if lines:
+        found[SELF_TEST]["steps"] = lines
+        print("\n".join([f"{SELF_TEST}:", *lines]))
+    else:
+        print(f"::warning::Can't read the log of {SELF_TEST}, which passed, so what its steps took isn't kept")
 
 
 def lines_of(output):
@@ -635,7 +648,6 @@ def main(part, parts, *words):
     limit = "225m" if mode == SHARING else "320m"
     ended = subprocess.run(["timeout", "--kill-after=2m", limit, *command], cwd=RATTLE).returncode
     found = results(events, targets, ended)
-    keep_steps(found)
     if variants:
         found[VARIANTS]["variants"] = variants
         with contextlib.suppress(OSError):  # it has the time of each program, for costs.py

@@ -3,6 +3,7 @@
 
 import contextlib
 import io
+import json
 import os
 import re
 import subprocess
@@ -203,20 +204,49 @@ class Steps(unittest.TestCase):
         self.assertIn(f'name = "{tests.SELF_TEST.partition(":")[2]}"', rules)
         self.assertEqual(tests.SELF_TEST.partition(":")[0], f"//{SCRIPT.parent.relative_to(tests.RATTLE)}")
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(tests, "RATTLE", Path(folder)):
-            log = Path(folder, "bazel-testlogs/compiler/cli/verified/tests/compiles_itself_test/test.log")
-            log.parent.mkdir(parents=True)
+            # An older run's log, in the place where Bazel usually has the newest one.
+            old = Path(folder, "bazel-testlogs/compiler/cli/verified/tests/compiles_itself_test/test.log")
+            old.parent.mkdir(parents=True)
+            old.write_text("before all levels:\n  99.9 s\n")
+            log, events = Path(folder, "its own.log"), Path(folder, "events.json")
             log.write_text("before all levels:\n  10.5 s\n")
-            for status, steps in {"PASSED": ["before all levels:", "  10.5 s"], "FAILED": None, "NO STATUS": None}.items():
-                found, printed = {tests.SELF_TEST: {"status": status}}, io.StringIO()
+
+            def event(label, status, file, **more):
+                output = [{"name": "test.xml", "uri": old.as_uri()}, {"name": "test.log", "uri": file.as_uri()}]
+                return json.dumps(
+                    {"id": {"testResult": {"label": label}}, "testResult": {"status": status, "testActionOutput": output, **more}}
+                )
+
+            def kept(status, *lines):
+                each = [(tests.SELF_TEST, status), ("//other:test", "PASSED")]
+                ends = [
+                    json.dumps({"id": {"testSummary": {"label": label}}, "testSummary": {"overallStatus": its}})
+                    for label, its in each
+                ]
+                events.write_text("".join(line + "\n" for line in (*lines, *ends)))
+                printed = io.StringIO()
                 with contextlib.redirect_stdout(printed):
-                    tests.keep_steps(found)
-                self.assertEqual(found[tests.SELF_TEST].get("steps"), steps, status)
-                self.assertEqual(printed.getvalue(), f"{tests.SELF_TEST}:\n" + log.read_text() if steps else "")
+                    found = tests.results(events, dict.fromkeys(dict(each), "PASSED"), 0)
+                self.assertEqual(found["//other:test"], {"status": "PASSED", "seconds": 0.0})
+                self.assertEqual(found[tests.SELF_TEST]["status"], status)
+                return found[tests.SELF_TEST].get("steps"), printed.getvalue()
+
+            passed = event(tests.SELF_TEST, "PASSED", log)
+            around = event(tests.SELF_TEST, "FAILED", old), passed, event("//other:test", "PASSED", old)
+            self.assertEqual(
+                kept("PASSED", *around), (["before all levels:", "  10.5 s"], f"{tests.SELF_TEST}:\n{log.read_text()}")
+            )
+            for status in ("FAILED", "NO STATUS"):
+                self.assertEqual(kept(status, passed), (None, ""))
+            for before in ({"cachedLocally": True}, {"executionInfo": {"cachedRemotely": True}}):
+                steps, said = kept("PASSED", event(tests.SELF_TEST, "PASSED", log, **before))
+                self.assertIsNone(steps)
+                self.assertRegex(said, f"^{tests.SELF_TEST} passed before and didn't run again.*\n$")
             log.unlink()
-            for found in ({tests.SELF_TEST: {"status": "PASSED"}}, {"//other:test": {"status": "PASSED"}}):
-                expected = {label: dict(its) for label, its in found.items()}
-                tests.keep_steps(found)
-                self.assertEqual(found, expected)
+            for lines in ([passed], [], [around[0], around[2]]):
+                steps, said = kept("PASSED", *lines)
+                self.assertIsNone(steps)
+                self.assertRegex(said, f"^::warning::Can't read the log of {tests.SELF_TEST}, which passed.*\n$")
 
 
 if __name__ == "__main__":
