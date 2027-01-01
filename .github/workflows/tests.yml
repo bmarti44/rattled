@@ -614,6 +614,7 @@ jobs:
           PART: ${{ matrix.part }}
           TESTED: ${{ steps.tested.outcome }}
           MODE: ${{ steps.tested.outputs.mode }}
+          FOUND: ${{ steps.theorems.outputs.found }}
         run: tools/ci/measure.py "compared-$PART" python3 tools/ci/target_proofs.py compare x86_64 compiler "$TESTED" "$MODE"
 
       - name: Stop reusing earlier results on a disagreement
@@ -1014,6 +1015,7 @@ jobs:
         if: ${{ !cancelled() && steps.earlier.outcome == 'success' && !steps.sharing.outputs.share }}
         env:
           TESTED: ${{ steps.prove.outcome }}
+          FOUND: ${{ steps.earlier.outputs.found }}
         run: python3 tools/ci/target_proofs.py compare ${{ matrix.target }} ${{ matrix.loads }} "$TESTED"
 
       # Also from a job that shared nothing, or the last job couldn't tell that from a lost report.
