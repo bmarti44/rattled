@@ -215,6 +215,11 @@ class Shares(unittest.TestCase):
             for it in accounts:
                 it["all"], it["here"] = {"": [0, self.starts["digest"]([])]}, {"": []}
 
+        def only_pieces(accounts):
+            """Each program is one that long-tests.txt cuts up."""
+            for it in accounts:
+                it["all"][""], it["here"][""] = [0, self.starts["digest"]([])], []
+
         def no_programs(accounts):
             for it in accounts:
                 del it["all"][""], it["here"][""]
@@ -237,6 +242,7 @@ class Shares(unittest.TestCase):
             with self.subTest(said):
                 self.assertIn(said, spoil(change))
         self.assertEqual(spoil(move("p:large", "t::5", (1,))), "")
+        self.assertEqual(spoil(only_pieces), "")
 
     def test_the_starts_fill_the_places_and_always_come_to_an_end(self):
         folder = ANTT / "tools/par-tests"
