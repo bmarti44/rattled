@@ -6,6 +6,7 @@
 # get checked, share the library's outputs, and more of them run at once on a large machine. For ARM64 most verdicts make MIR.
 # The build has checked the logic and the sliced library. Each edit has a copy of its own. An edited crate of the library
 # is proved with the build's own options, so that only what the edit touches is checked again. The log says what each step took.
+# A series of edits to one client can share its unchanged dependency, after two builds agree.
 
 # Checks that each broken variant fails for its own reason, and that a harmless edit beside it still proves.
 # Bazel can't run inside a test, so this runs the compiler's steps on a copy, as bazel/ would.
@@ -52,6 +53,7 @@ for test in $(find "$here" -path '*/proofs/Guarantee.antt'); do
     sed -i '/^mod Guarantee$/d' "$(dirname "$test")/Lib.antt"
 done
 edited=()
+fixed=
 theorem_options=()
 verdict_options=()
 # A verdict for ARM64 Linux refuses threads and some system calls, but only once it has checked every proof. With this it
@@ -183,7 +185,18 @@ proving_step() {
 
 build_crate() {
     local dependency=${depends_on[$1]:-} root=$(ls "$here/$1"/src/{lib,main}.rt 2> /dev/null)
-    [[ -z $dependency ]] || build_crate $dependency || return
+    if [[ -n $dependency ]]; then
+        if [[ $dependency == "$fixed" ]]; then
+            # The only other inputs are read-only links. own would replace them before an edit.
+            local file
+            for file in "$out"/core.{interface,codegen-interface,contracts,contracts.below,contracts.layouts}; do
+                [[ -L $file && -f $file ]] || { echo "changed input: $file" >&2; exit 1; }
+            done
+            diff -r "$work/original/$dependency" "$here/$dependency" >&2 || exit 1
+        else
+            build_crate $dependency || return
+        fi
+    fi
 
     local name=${1##*/} direct="$(library $1) ${dependency##*/}"
     local layouts=$(outputs codegen-interface --codegen-interface $direct)
@@ -202,6 +215,21 @@ build_crate() {
             proving_step theorem $1 ${sliced[$1]:-} $source $contracts --contracts "$out/$name.contracts" $proofs &&
             proving_step typing $1 ${sliced[$1]:-} $(outputs contracts --contracts $(below $1)) "$out/$name.theorem"
     fi
+}
+
+# For these two libraries the only input besides their own files is the build's core. Nothing edits it in either
+# program. Make the library first from scratch, then with the checked files, and compare every output clients read.
+fix_dependency() {
+    local file name=${1##*/}
+    [[ $(below "$1") == core && ! -e $out/$name.interface ]]
+    diff -r "$work/original/$1" "$here/$1"
+    build_crate "$1"
+    mkdir "$work/first"
+    local files=("$out/$name".{interface,codegen-interface,contracts,contracts.below,contracts.layouts,contracts.records,theorem,typing})
+    cp "${files[@]}" "$work/first"
+    build_crate "$1"
+    for file in "${files[@]}"; do cmp "$file" "$work/first/${file##*/}"; done
+    fixed=$1
 }
 
 build() {
@@ -971,6 +999,7 @@ check_operations() {
 
 # `through` is proved by hand, so each edit to its source makes the same edit to that proof.
 check_boxes() {
+    fix_dependency arena
     local source=boxes/src/main.rt proof=boxes/proofs/Through.antt
     local use=$(grep 'as \*mut T' "$here/$source") free='own.deallocate(block, size, align);'
     local using=$(sed -n '/-- Use/,/-- Free/p' "$here/$proof" | sed '$d')
@@ -1043,6 +1072,7 @@ check_boxes() {
     edit $source 'drop(labeled);' 'drop(arena); drop(labeled);'
     fails boxes 'a box that outlives its arena' 'moved while it is borrowed'
 
+    fixed= # From here on these cases edit arena itself.
     edit arena/tests/given/src/main.rt '(start, 4096)' '(start, 4097)'
     edit arena/tests/given/proofs/Lib.antt 'a_usize 4096' 'a_usize 4097'
     fails arena/tests/given 'an arena over more than its block' bytes_at 4096 4097

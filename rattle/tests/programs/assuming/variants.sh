@@ -1,11 +1,12 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: what is refused before a verdict, since a clause's variables need names of their own.
-# On ARM64 nothing calls such a program's proofs a verdict.
+# On ARM64 nothing calls such a program's proofs a verdict. Only the client changes between cases.
 
 # The cases of variants.sh for foreign functions.
 
 check_assuming() {
+    fix_dependency assuming/numbers
     local source=assuming/src/main.rt image=(--image "$here/assuming/assuming_image")
     local verdict_options=("${image[@]}" --axiom assuming::swap_bytes --axiom 'assuming::text::*' --axiom numbers)
 
