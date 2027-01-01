@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a definition with places goes to `given`.
+// Changed by the Rattled project: a definition with places goes to `given`, and a scope can be
+// asked for a definition.
 
 //! The definitions that a function's proof adds, and their names.
 
@@ -30,6 +31,12 @@ impl<'a> Builder<'a> {
     pub(crate) fn cite(&self, suffix: &str) -> Expr<'a> {
         self.exprs
             .global(&self.modules.needs, &format!("{}-{suffix}", self.name))
+    }
+
+    /// Whether this scope has a definition of that name.
+    pub(crate) fn has_definition(&self, suffix: &str) -> bool {
+        let name = self.own_name(&self.suffix_here(suffix));
+        self.declarations.iter().any(|it| it.name == name)
     }
 
     pub(crate) fn declaration_count(&self) -> usize {

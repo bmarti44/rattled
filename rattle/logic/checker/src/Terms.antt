@@ -1,7 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: a `u64` argument may be a variable (`any_literal`), and a proof can
--- describe all callees at once (`described_at_once`).
+-- Changed by the Rattled project: a `u64` argument may be a variable (`any_literal`), a proof can describe
+-- all callees at once (`described_at_once`) and look up the type depth once (`from_part_to`).
 
 -- Every name that a generated proof cites.
 mod Terms {𝓁} where
@@ -51,9 +51,9 @@ pub from RattleChecker.Generics.Cycles {𝓁} use callee_in_cycle
 pub from RattleChecker.Generics.Erasing {𝓁} use
     erased_generic, erased_method, erased_mut_slice, erased_part, erased_slice, through_static
 pub from RattleChecker.Generics.Evidence {𝓁} use
-    a_lower_method, a_partial_method, after_bounds, all_shown, and_as_asked, as_asked, by_evidence,
-    each_shown, for_each, from_generic_method, from_kept, from_method, from_part, from_rule,
-    keep_shown
+    IsWithinDepth, a_lower_method, a_partial_method, after_bounds, all_shown, and_as_asked,
+    as_asked, by_evidence, each_shown, for_each, from_generic_method, from_kept, from_method,
+    from_part, from_part_to, from_rule, keep_shown, within_known_depth
 pub from RattleChecker.Generics.Families {𝓁} use
     callable_of_family, family_callee, family_throughout, has_that_fact, method_is_given,
     method_of_family, own_fact, part_is_also

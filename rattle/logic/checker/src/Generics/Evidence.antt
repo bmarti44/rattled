@@ -1,12 +1,13 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: a proof can look up the type depth once (`from_part_to`).
 
 -- Showing a call's constraints, however deeply its impls nest.
 --
 -- The rules are constructors, so antt takes their constraint from the expected type. A function would have
 -- it as an implicit argument, which antt writes out, and it grows with the witness.
 mod Evidence {𝓁} where
-from Prim.Native.Nat use ℕ
+from Prim.Native.Nat use ℕ, ◌≤◌
 from RattleAssertions.Assertion {𝓁} use Resources
 from RattleChecker.Contracts {𝓁} use method_in
 from RattleChecker.Generics.GenericImpls {𝓁} use AreSame, HasHeight, Implementation, by_generic_impl
@@ -22,7 +23,7 @@ from RattleLanguage.Types use part_of
 from RattleOwnership.Lifetime use Lifetime, ◌⊑◌
 from RattleOwnership.Setting {𝓁} use
     Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
-from RattleSep.Statements.Known use known_part, known_parts
+from RattleSep.Statements.Known use Known, known_part, known_parts
 from RattleStatements.Goal {𝓁} use IsMet, MayRoam
 from RattleStatements.Proofs.Calls {𝓁} use met_above
 from RattleStatements.Proofs.Floors {𝓁} use same_floor
@@ -35,7 +36,7 @@ from RattleTyping.Relaxed {𝓁} use
     unrelaxed
 from std.List use List, [], map, ◌++◌, ◌∷◌
 from std.Option use some
-from std.Path use refl, ◌≡◌
+from std.Path use refl, subst, ◌≡◌
 
 -- The outermost comes first.
 abbrev pub relaxations_of : Constraint → List Relaxation
@@ -66,6 +67,24 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
   IsKnownPart G (relaxed _ c) = IsKnownPart G c
   IsKnownPart _ _ = ⊥
 
+  abbrev pub IsWithinDepth : ℕ → Type 0
+  IsWithinDepth depth = depth ≤ S.declarations.limits.max_type_depth
+
+  -- The depth stands behind nearly all of a function's uses, so a proof looks it up only once.
+  pub within_known_depth :
+      (G : Givens) (depth : ℕ) → AreSame (known_items G).depth depth → IsWithinDepth depth
+  within_known_depth G _ same = subst IsWithinDepth (same refl) (known_items G).has_depth
+
+  abbrev pub known_to : (G : Givens) (depth : ℕ) → IsWithinDepth depth → Known
+  known_to G depth within = record (known_items G) { depth = depth; has_depth = within }
+
+  -- `IsKnownPart`, but the depth is given.
+  abbrev pub IsPartTo : (G : Givens) (depth : ℕ) → IsWithinDepth depth → Constraint → Type 0
+  IsPartTo G depth within (part_is w index part) =
+      AreSame (part_of (known_part (known_to G depth within)) depth w index) (some part)
+  IsPartTo G depth within (relaxed _ c) = IsPartTo G depth within c
+  IsPartTo _ _ _ _ = ⊥
+
   pub part_is_met : (G : Givens) (floor : Floor) (c : Constraint)
       → IsKnownPart G c
       → IsMet G.basics G.budget.wanted.is_total floor c
@@ -77,6 +96,20 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
     satisfied = (part_is_met G (relax how floor) c has).satisfied;
   }
   part_is_met _ _ _ never = absurd never
+
+  pub part_to_is_met :
+      (G : Givens) (depth : ℕ) (within : IsWithinDepth depth) (floor : Floor) (c : Constraint)
+      → IsPartTo G depth within c
+      → IsMet G.basics G.budget.wanted.is_total floor c
+  part_to_is_met G depth within _ (part_is w index part) same = record {
+    satisfied =
+        by_fact
+          (within_depth w index (known_parts (known_to G depth within) w index part (same refl)));
+  }
+  part_to_is_met G depth within floor (relaxed how c) has = record {
+    satisfied = (part_to_is_met G depth within (relax how floor) c has).satisfied;
+  }
+  part_to_is_met _ _ _ _ _ never = absurd never
 
   -- Bounds that were shown outside a `for<'a>`, for use inside it.
   pub record Kept (G : Givens) : Type (𝓁 + 3) where
@@ -118,6 +151,8 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
   pub data Evidence (G : Givens) (α : Lifetime) (c : Constraint) : Type (𝓁 + 3) where
     from_rule : Shown G α [ c ] → Evidence G α c
     from_part : IsKnownPart G c → Evidence G α c
+    from_part_to :
+        (depth : ℕ) (within : IsWithinDepth depth) → IsPartTo G depth within c → Evidence G α c
     from_method : (f : FunctionContract) (g : f.Generics)
         → MethodUse G f
         → AreSame
@@ -147,6 +182,10 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
       {G : Givens} {α : Lifetime} {c : Constraint} → Evidence G α c → Shown G α [ c ]
   by_evidence (from_rule shown) = shown
   by_evidence {G} {c = c} (from_part has) = record { height = 0; met = (part_is_met G _ c has, tt) }
+  by_evidence {G} {c = c} (from_part_to depth within has) = record {
+    height = 0;
+    met = (part_to_is_met G depth within _ c has, tt);
+  }
   by_evidence {G} {α} {c} (from_method f g (a_lower_method used) same found roams bounds) =
       relaxed_method {G = G} {α = α} {c = c} f g (same refl) (found refl) used roams bounds
   by_evidence {G} {α} {c} (from_method f g (a_partial_method never used) same found roams bounds) =
