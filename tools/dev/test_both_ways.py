@@ -26,6 +26,7 @@ import shares  # noqa: E402
 import tests  # noqa: E402
 
 BIN = "bazel-out/k8-fastbuild/bin"
+CAN_BE_EMPTY = ("library/core/core.tests.theorem", "tests/run/run_io_harness.theorem", "tests/run/run_io_harness.verdict")
 CORE = "library/core/core.theorem"
 FIRST, LAST = "both, by the bytes first", "both, by the bytes last"
 
@@ -251,7 +252,8 @@ class BothWays(Marks):
     def test_these_need_not_be_compared_here(self):
         self.step("library/core/core.typing", record="1" * 64 + ".taken")
         self.step("compiler/types/types.theorem", record="2" * 64 + ".tar")
-        self.step("tests/run/run_io.theorem", content="")
+        for step in CAN_BE_EMPTY:
+            self.step(step, content="")
         self.step("compiler/cli/rattle/rattle.linked-theorem")
         self.mark("compiler/cli/rattle/rattle.linked-theorem", "today", f"why {both_ways.AXIOM}", "none")
         found, _, _, *wrong = self.looked_at("//compiler/types:types")
@@ -259,12 +261,33 @@ class BothWays(Marks):
         expected = {
             "taken": {"library/core/core.typing": ["1" * 64]},
             "once": {"compiler/types/types.theorem": ["2" * 64]},
-            "nothing": {"tests/run/run_io.theorem": [""]},
+            "nothing": {step: [""] for step in CAN_BE_EMPTY},
             "axiom": {"compiler/cli/rattle/rattle.linked-theorem": [""]},
         }
         self.assertEqual(found, expected)
         # Without another job that compares the rest, nothing was compared at all.
         self.assertIn("no step went both ways", self.looked_at()[3])
+
+    def test_an_empty_output_says_nothing_of_any_other_step(self):
+        """A sliced crate's typing step writes `passed`, and nobody reads that. So nobody else would miss its check."""
+        others = (
+            "library/global/global.typing",
+            "library/global/global.contracts",
+            "library/global/global.theorem",
+            "library/global/global.tests.contracts",
+            "library/global/global.tests.linked-theorem",
+            "tests/run/run_harness.theorem",
+            "tests/run/run_harness.verdict",
+            "tests/run/run_io.verdict",
+        )
+        for step in (*others, *CAN_BE_EMPTY):  # and nothing but that excuses these
+            with self.subTest(step):
+                self.setUp()
+                self.compared(CORE)
+                self.step(step, content="" if step in others else "proof")
+                found, _, _, *wrong = self.looked_at()
+                expected = [f"{step} ran, and no check of it left a mark"]
+                self.assertEqual((found, wrong), ({"both": {CORE: [""]}, "wrong": {step: [""]}}, [expected, [], []]))
 
     def test_a_question_with_two_answers_in_one_job_is_red_and_both_outputs_are_kept(self):
         """Nothing differed inside either step, and neither says so."""

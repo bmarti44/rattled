@@ -15,7 +15,8 @@ and is red if a step has no mark, or one that says that it wasn't compared. Only
   from scratch anyway, and the last job compares their files. So those of a process that asked both ways have to be those of one
   that knew only the usual way. A logic that all parts check is compared in the first part alone.
 - `axiom`: the target may use an axiom. What AnTT infers in an axiom's statement can differ from one check to the next.
-- `nothing`: there is nothing to prove, and the theorem is empty.
+- `nothing`: there is nothing to prove, and the output is empty. Only the theorem of a crate's tests can be so, and the theorem
+  and the verdict of the program that runs those with `io` clauses.
 
 A question's name stands for all that an answer can hang on, and a kept answer would go by it from one job to another. So if two
 steps of a run ask the same, in whichever jobs, both have to keep the same of AnTT's answer. If not, that is a difference like one
@@ -58,6 +59,9 @@ UNFINISHED = "a check of it began and didn't end"
 ASKING = ("Prove this part's share of what several parts need", "Test", "Prove this job's half", "Prove")
 JOB = re.compile(r"test \((\d+)\)|(macos-std)|arm64 \((\S+), (\w+) loads\)")
 KINDS = ("contracts", "typing", "linked-theorem", "theorem", "verdict", "logic")
+# rattle_test and the macro for a crate (../../rattle/bazel/rules.bzl) give these steps their names. The compiler looks for such
+# tests first and leaves an empty file if there are none. Any other step that leaves one has asked AnTT, or has gone wrong.
+NOTHING = re.compile(r".+(\.tests\.theorem|_io_harness\.(theorem|verdict))")
 # The first part of a run proves a whole compiler, which needs them all.
 LOGICS = ("//bazel:checked_linux_logic", "//bazel:checked_logic", *(f"//compiler:{it}logic" for it in ("", "backend_", "front_")))
 MARK = re.compile(r"(new|none|[0-9a-f]{64})\.[0-9a-f]{8}(\.ended)?")
@@ -260,7 +264,7 @@ def looked_at(rattle, checks, once, axioms):
             how = "taken"
         elif label in once:
             how = "once"
-        elif output.is_file() and not output.stat().st_size:
+        elif NOTHING.fullmatch(step) and output.is_file() and not output.stat().st_size:
             how = "nothing"
         else:
             how = "wrong"
