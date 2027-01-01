@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: it works on every target with 64 bits.
+// Changed by the Rattled project: it works on every target with 64 bits, and only a whole list marks a folder.
 
 //! Keeps all the steps of a build in one logic, since another could change what a name means.
 //!
@@ -97,10 +97,12 @@ impl KnownLogic {
         file.starts_with(&self.list)
     }
 
-    /// Whether this list starts with a file's.
+    /// Whether a file is a whole list without contents, which this one starts with.
     #[never_panics]
     pub fn adds_to(&self, file: &[u8]) -> bool {
-        matches!(split(file), Some((list, _)) if self.list.starts_with(list.as_bytes()))
+        matches!(split(file), Some((list, contents)) if contents.is_empty()
+            && list.as_bytes().last() == Some(&b'\n')
+            && self.list.starts_with(list.as_bytes()))
     }
 
     /// Returns a file's contents, unless it was made with an axiom or a library that this logic lacks or
