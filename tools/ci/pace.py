@@ -7,8 +7,10 @@ the job list can never change the division. No label or test result comes from t
 
 import json
 import os
+import subprocess
 import sys
 import tempfile
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -78,7 +80,14 @@ def times(parts):
 
 
 def saved(run, parts, *, allow_fixed=False):
-    items = earlier.listing(f"runs/{run}/artifacts?name={PLAN}&per_page=100", "artifacts")
+    # The upload can have finished a little before GitHub lists it. Only retry the artifact,
+    # never the observation that determined its contents.
+    for delay in (0, 1, 2, 4):
+        if delay:
+            time.sleep(delay)
+        items = earlier.listing(f"runs/{run}/artifacts?name={PLAN}&per_page=100", "artifacts")
+        if items:
+            break
     if len(items) != 1:
         raise ValueError("need exactly one division from attempt one. If lost, start a new run")
     item = items[0]
@@ -100,7 +109,7 @@ def store(run, values):
         json.dump(decision, file)
 
 
-def main(arg, role="inspect"):
+def main(arg, role=None):
     if arg == "host":
         print(f"time={relative(measure.processor())}")
         return
@@ -109,8 +118,12 @@ def main(arg, role="inspect"):
     if role == "fixed" and os.environ["GITHUB_RUN_ATTEMPT"] == "1":
         return store(run, "fixed")
     publish = role == "publish" and os.environ["GITHUB_RUN_ATTEMPT"] == "1"
-    if publish or role == "inspect":
-        readings = roster(earlier.listing(f"runs/{run}/attempts/1/jobs?per_page=100", "jobs"), parts)
+    if publish:
+        try:
+            readings = roster(earlier.listing(f"runs/{run}/attempts/1/jobs?per_page=100", "jobs"), parts)
+        except (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError) as error:
+            print(f"Keeping the original folders. Could not read processor times. {error}")
+            readings = {}
     elif role in ("publish", "use"):
         readings = saved(run, parts)
     elif role == "restore" and os.environ["GITHUB_RUN_ATTEMPT"] != "1":

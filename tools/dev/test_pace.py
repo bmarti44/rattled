@@ -30,17 +30,19 @@ class Readings(unittest.TestCase):
         self.assertEqual(pace.relative("AMD EPYC 9V45 96-Core Processor"), 81)
         self.assertEqual(pace.relative("unknown, 7763 MHz"), 100)
 
-    def test_every_attempt_recomputes_from_the_same_readings_in_order_of_part(self):
+    def test_first_attempt_records_the_readings_in_order_of_part(self):
         jobs = [job(2, 127, "00:02:00"), {"name": "another job"}, job(1, 81)]
         with tempfile.TemporaryDirectory() as directory:
             file = Path(directory) / "env"
             with (
-                mock.patch.dict(os.environ, GITHUB_ENV=str(file), GITHUB_RUN_ID="123", GITHUB_RUN_ATTEMPT="3"),
+                contextlib.chdir(directory),
+                mock.patch.dict(os.environ, GITHUB_ENV=str(file), GITHUB_RUN_ID="123", GITHUB_RUN_ATTEMPT="1", GITHUB_SHA="c" * 40),
                 mock.patch.object(pace.earlier, "listing", return_value=jobs) as asked,
                 contextlib.redirect_stdout(io.StringIO()),
             ):
-                pace.main("2")
+                pace.main("2", "publish")
                 asked.assert_called_once_with("runs/123/attempts/1/jobs?per_page=100", "jobs")
+                self.assertEqual(json.loads(Path(pace.FILE).read_text())["times"], "81 127")
                 self.assertEqual(file.read_text(), "PART_TIMES=81 127\n")
                 self.assertEqual(pace.roster(reversed(jobs), 2), {1: 81, 2: 127})
 
