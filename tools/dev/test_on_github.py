@@ -358,6 +358,8 @@ class OnGithub(unittest.TestCase):
                 Path("results-1-of-1.json").unlink()
         self.main("//a:x_test")
         self.assertTrue({*upstream.EVERYTHING}.isdisjoint(self.ran.call_args[0][0]))  # a trial's machine is small
+        self.main("//a:x_test", upstream.SHARING)
+        self.assertNotIn(upstream.TOGETHER, self.ran.call_args[0][0])  # nobody compares a trial's shared verdict steps
 
     def test_a_machine_that_needs_the_memory_for_the_build(self):
         with (
