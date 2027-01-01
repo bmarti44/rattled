@@ -73,9 +73,10 @@ class Image(unittest.TestCase):
             link.symlink_to("../../../third_party/x/linked.rs")
             commit(folder, **{"antt/third_party/x/linked.rs": "one", "antt/crates/a/src/lib.rs": "one"})
             self.assertEqual(key(folder, "image"), key(folder, "wide"))  # nothing says what the image is made from
+            # The finished compiler serves again by the hash with no name. What the image is made from counts there wherever it is.
             commit(folder, **{LIST: f"# a comment\n\nantt/crates/a/src\nx/facade/src  facade/src\nantt/.cargo  -\n{LIST}  -\n"})
-            seen = {kind: {key(folder, kind)} for kind in ("image", "wide")}
-            self.assertFalse(seen["image"] & seen["wide"])
+            seen = {kind: {key(folder, kind)} for kind in ("image", "wide", "")}
+            self.assertFalse(seen["image"] & (seen["wide"] | seen[""]))
             for number, (name, exact) in enumerate(
                 (
                     ("antt/crates/a/src/lib.rs", True),
@@ -94,7 +95,7 @@ class Image(unittest.TestCase):
             ):
                 text = Path(folder, LIST).read_text() + "\n" if name == LIST else str(number)
                 commit(folder, **{name: text})
-                for kind, changes in (("image", exact), ("wide", True)):
+                for kind, changes in (("image", exact), ("wide", True), ("", True)):
                     self.assertEqual(key(folder, kind) not in seen[kind], changes, f"{kind}: {name}")
                     seen[kind].add(key(folder, kind))
             before = key(folder, "image"), key(folder, "wide")
@@ -123,6 +124,8 @@ class Image(unittest.TestCase):
         kept = [(source, place) for source, place in (it if len(it) == 2 else it * 2 for it in lines) if place != "-"]
         places = {place: source for source, place in kept}
         self.assertEqual(len(places), len(kept))
+        # Of the folders that could have sources, ./dev merge asks for a run of all tests only if one of these changes.
+        self.assertEqual([it[0] for it in lines if not it[0].startswith((".cargo", "antt/", "rattle/"))], [])
         for source in places.values():
             self.assertTrue((ROOT / source).exists(), source)
 

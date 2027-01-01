@@ -7,11 +7,12 @@
 # that checks a kept image makes it again whenever this one has changed (get-compiler). With `antt` it is what Bazel builds
 # AnTT from. That stand-alone program has neither the compiler's Rust facade nor its bootstrap. The same inputs give the same
 # compiler, byte for byte, so one serves every such commit. It reads only git's objects, so uncommitted changes don't
-# count, and neither do the user's settings of git. It leaves out what the bootstrap doesn't read. Some of AnTT's own
-# sources name files in its tests folders, so those count, and so does what a link leads to, wherever that is. The
-# get-compiler beside this script counts too, and earlier.py which it uses, or a change to how it builds would be tested
-# with a compiler that it didn't build. The file rattle/bootstrap/seed doesn't, as the compiler comes out the same from any
-# seed. So the commit that pins a seed needs no other compiler than the commit that the seed was made from.
+# count, and neither do the user's settings of git. It leaves out what the bootstrap doesn't read, but for what image/sources
+# lists, which the compiler's hash and the wide one count wherever it is. Some of AnTT's own sources name files in its tests
+# folders, so those count, and so does what a link leads to, wherever that is. The get-compiler beside this script counts
+# too, and earlier.py which it uses, or a change to how it builds would be tested with a compiler that it didn't build. The
+# file rattle/bootstrap/seed doesn't, as the compiler comes out the same from any seed. So the commit that pins a seed needs
+# no other compiler than the commit that the seed was made from.
 
 set -euo pipefail
 
@@ -56,7 +57,7 @@ hashed() {
 
 # A commit from before that list has only the wide hash.
 image=
-if [ "$kind" = image ] || [ "$kind" = wide ]; then
+if [ "$kind" != antt ]; then
   if sources=$(git cat-file blob HEAD:rattle/bootstrap/image/sources 2> /dev/null); then
     listed=$(awk '!/^#/ && NF { print $1 }' <<< "$sources" | xargs git -c core.quotePath=false ls-tree -r HEAD --)
     image=$(hashed "$listed" true)
