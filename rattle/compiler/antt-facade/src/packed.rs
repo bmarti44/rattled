@@ -175,11 +175,6 @@ pub(crate) struct Tree<'a> {
 }
 
 impl Tree<'_> {
-    /// Positions in preorder, including repeated uses of a shared term.
-    pub(crate) fn node_count(&self) -> usize {
-        self.ends.len()
-    }
-
     /// It is `Term::Missing` if some nodes are left over.
     pub(crate) fn root(&self) -> Subterm<'_> {
         let count = self.ends.len();
@@ -198,6 +193,11 @@ pub(crate) struct Subterm<'a> {
 }
 
 impl<'a> Subterm<'a> {
+    /// The positions of the whole tree that it is in, including repeated uses of a shared term.
+    pub(crate) fn positions_of_tree(self) -> usize {
+        self.tree.ends.len()
+    }
+
     /// Without its children. It is `Term::Missing` past the last node.
     pub(crate) fn node(self) -> &'a Term {
         self.tree.packed.node_at(self.start)
