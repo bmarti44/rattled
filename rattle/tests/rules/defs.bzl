@@ -1,6 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: overflow_checks_test and proved_mir_test are new.
+# Changed by the Rattled project: overflow_checks_test, proved_mir_test and crate_theorem_test are new.
 
 """Tests of which proofs a build would run, and of AnTT's flags. They read the action graph, and build nothing."""
 
@@ -108,3 +108,24 @@ _proved_mir_test = rule(
 def proved_mir_test(**kwargs):
     """Checks that a rule can find the MIR of `crate` that its proof is about, which the proved program `target` uses."""
     _proved_mir_test(**dict(kwargs, size = "small"))
+
+def _crate_theorem_test_impl(ctx):
+    target = ctx.attr.target
+    groups = target[OutputGroupInfo] if OutputGroupInfo in target else None
+    asked = getattr(groups, "crate_theorem", depset()).to_list()
+    right = [file.basename for file in asked] == [ctx.attr.theorem]
+    return _script(ctx, [] if right else ["with --output_groups=crate_theorem makes %s, and not %s" % (asked or "nothing", ctx.attr.theorem)])
+
+_crate_theorem_test = rule(
+    implementation = _crate_theorem_test_impl,
+    # As above, so that the target's validations don't run.
+    attrs = {
+        "target": attr.label(cfg = "exec"),
+        "theorem": attr.string(mandatory = True),
+    },
+    test = True,
+)
+
+def crate_theorem_test(**kwargs):
+    """Checks that `--output_groups=crate_theorem` makes just this theorem for `target`. Bazel says nothing if a target has no such group."""
+    _crate_theorem_test(**dict(kwargs, size = "small"))

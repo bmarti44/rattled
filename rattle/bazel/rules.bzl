@@ -6,7 +6,7 @@
 # a program for another target than x86-64 needs a compiler for that one, macOS has foreign code in a library, a test
 # program's variants share its proof and can share the step for its verdict, --output_groups=own_proofs gives a crate's own
 # theorems, or what it is compiled to if nothing proves it, and a program can do without `core`. For a proved
-# library or binary, --output_groups=crate_theorem asks for just the named crate's theorem.
+# library, program or test, --output_groups=crate_theorem asks for just its crate's theorem.
 
 """Rules for the crates that this compiler builds.
 
@@ -437,6 +437,11 @@ def _binary_impl(ctx):
         groups["verdict"] = depset(transitive = [files, rests_on])
     return more + [crate, program, DefaultInfo(executable = published, files = files), OutputGroupInfo(_validation = program.checks, listed = depset(listed), mir = crate.mir, **groups)]
 
+def _its_theorem(ctx):
+    """The output group `crate_theorem` of a target whose crate is another one. Bazel makes nothing and ends with 0 if a target lacks a group."""
+    crate = ctx.attr.crate
+    return {"crate_theorem": depset([crate[ProofInfo].theorem])} if ProofInfo in crate else {}
+
 def _test_impl(ctx):
     crate = _compiled_in(_mode(ctx), ctx.attr.crate[CrateInfo])
     files = [ctx.file._runner, ctx.executable.harness, ctx.executable.io_harness, crate.test_list]
@@ -446,7 +451,7 @@ def _test_impl(ctx):
     ctx.actions.write(script, '#!/bin/sh\nexec %s "$@"\n' % command, is_executable = True)
     # On a Mac a harness may have a library.
     libraries = [harness[DefaultInfo].default_runfiles for harness in (ctx.attr.harness, ctx.attr.io_harness)]
-    return [DefaultInfo(executable = script, runfiles = ctx.runfiles(files + ctx.files.data).merge_all(libraries))]
+    return [DefaultInfo(executable = script, runfiles = ctx.runfiles(files + ctx.files.data).merge_all(libraries)), OutputGroupInfo(**_its_theorem(ctx))]
 
 def _dev_impl(ctx):
     return [dev_script(ctx, _interfaces_for_proofs(ctx), _for_constants(ctx, _UNCHECKED))]
@@ -463,7 +468,7 @@ def _hosted_binary_impl(ctx):
     crate = _compiled_in(_mode(ctx), ctx.attr.crate[CrateInfo])
     executable = _link(ctx, "link", "unproved", _unproved_objects(ctx, crate), *_image(ctx))
     runfiles = ctx.runfiles(ctx.files.library)
-    return [crate, DefaultInfo(executable = _publish(ctx, executable), runfiles = runfiles), OutputGroupInfo(mir = crate.mir)]
+    return [crate, DefaultInfo(executable = _publish(ctx, executable), runfiles = runfiles), OutputGroupInfo(mir = crate.mir, **_its_theorem(ctx))]
 
 def _check_axioms(ctx):
     """Foreign code can run with no import, as a constructor does."""
@@ -482,7 +487,7 @@ def _conditional_binary_impl(ctx):
     executable, rests_on = prove_and_compile(ctx, proof, options, _hints(ctx, crate), images + _profile(ctx), [listed])
     published = _publish(ctx, executable)
     files = depset([published, listed])
-    return [crate, DefaultInfo(executable = published, files = files), OutputGroupInfo(_validation = proof.checks, mir = crate.mir, verdict = depset(transitive = [files, rests_on]))]
+    return [crate, DefaultInfo(executable = published, files = files), OutputGroupInfo(_validation = proof.checks, mir = crate.mir, verdict = depset(transitive = [files, rests_on]), **_its_theorem(ctx))]
 
 _IMAGE = {
     "image": attr.label(doc = "The executable with a program's foreign code.", executable = True, cfg = "target"),
