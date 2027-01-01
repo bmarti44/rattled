@@ -65,8 +65,9 @@ def _has_key(ctx, mode, extension):
         ctx.label.repo_name == Label("//:checked").repo_name and
         ctx.label.package.startswith("compiler/")
     )
-    # Only the x86 test parts set shared. Three of the dependencies of std have no theorem in the table.
-    if mode == "run" and "shared" in ctx.var:
+    # Only offer the additional inputs in a job that leaves receipts. Without a comparison, shared alone
+    # still means precisely the crates named by the caller.
+    if mode == "run" and "shared" in ctx.var and "begun" in ctx.var:
         if extension == None and ctx.label == Label("//bazel:checked_logic"):
             return True
         if extension == "contracts" and ctx.label.name in ["os", "access", "global"] and _is_released(ctx.label):
