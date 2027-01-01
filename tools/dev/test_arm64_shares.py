@@ -471,7 +471,7 @@ class Shared(Run):
         again, taken = self.tenth(ORDERED)
         for name in (PLAIN, ORDERED):
             made = self.said_of(name, "made")[again[0]]
-            other = made._replace(key=sha(b"another key"), archive=sha(b"equal in both"))
+            other = made._replace(id="another1", key=sha(b"another key"), archive=sha(b"equal in both"))
             self.instead(name, again[0], made, other)
         self.compare()
         self.instead(ORDERED, again[0], other)
@@ -903,8 +903,8 @@ class BesideAnArchive(Run):
                 self.instead(other, which, row("began", "a/a.theorem", "e" * 64), *began)
                 took = f"but part {name} took it from an earlier run"
                 self.refused(f"part {other} began {which} and didn't end it, {took}", notice=True)
-                self.instead(other, which, began[0], whole=True)  # nobody proved that
-                self.refused("no report of aarch64-macos")
+                self.instead(other, which, began[0], whole=True)  # nobody proved that, but it can't be whole, as it says
+                self.refused(f"^3 faults in the reports. loads-{other}.json: part {other} has no whole report")
                 self.start_again()
 
     def test_a_proof_that_the_commit_breaks_leaves_no_notice(self):

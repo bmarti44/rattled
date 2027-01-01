@@ -445,6 +445,16 @@ class SharedLibrary(unittest.TestCase):
         self.assertIn("unreadable copy of library/a/a.theorem", Path("library-1.json").read_text())
         self.differ(f"part 1 began {self.step} and didn't end it, but part 1 was offered it with the same key {'7' * 64}")
 
+    def test_a_record_that_nobody_can_read_hides_no_other(self):
+        """The part still leaves its report, and the last job compares all the rest."""
+        self.fresh(4)
+        self.clear()
+        self.leave("made", data=b"fresh")
+        path = self.small(b"other")
+        with mock.patch.object(os.path, "getsize", side_effect=OSError("the disk is broken")):
+            self.collect(1, "unreadable folder. OSError.*the disk is broken")
+        self.differ(f"part 4 made {path}, but part 1 made another file")
+
     def test_incomplete_fresh_build_can_show_a_disagreement_but_cannot_supply_a_library(self):
         self.leave("made", data=b"fresh")
         self.small()
