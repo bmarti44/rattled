@@ -39,6 +39,12 @@ def event(folder, said, shard, run=1, attempt=1, status="PASSED"):
     }
 
 
+def summary(runs=1, shards=4, status="PASSED"):
+    """Bazel's word for all runs and shards together, with the number of each."""
+    said = {"overallStatus": status, "runCount": runs, "shardCount": shards, "totalRunDurationMillis": "1200"}
+    return {"id": {"testSummary": {"label": LABEL}}, "testSummary": said}
+
+
 def passed_events(folder, share="1/1"):
-    """All of them for a share. Bazel has an event for the whole test besides."""
-    return [event(folder, said, shard) for shard, said in enumerate(logs(share), 1)]
+    """All events of a share that passed."""
+    return [*(event(folder, said, shard) for shard, said in enumerate(logs(share), 1)), summary()]

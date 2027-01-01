@@ -10,6 +10,7 @@ Bazel can run the whole test several times (--runs_per_test), and no run complet
 that failed, and then the last attempt counts.
 """
 
+import os
 import re
 from collections import Counter
 from pathlib import Path
@@ -24,6 +25,12 @@ def programs():
     others = re.findall(r'^source "\$scripts/(.*)"$', text, re.MULTILINE)
     texts = [text, *((SCRIPTS / name).read_text(encoding="utf-8") for name in others)]
     return [name for each in texts for name in re.findall(r"^check_(\w+)\(\) ", each, re.MULTILINE)]
+
+
+def asked_for(options):
+    """The share or the programs that Bazel's options name, as variants.sh gets them. Without any it checks the whole."""
+    named = [word.split("=", 2) for word in options if word.split("=", 2)[:2] == ["--test_env", "VARIANTS"]]
+    return (named[-1][2] if named and named[-1][2:] else os.environ.get("VARIANTS") if named else "") or "1/1"
 
 
 def said(lines):
@@ -54,8 +61,12 @@ def that_count(shards):
     return {(it["run"], it["shard"]): it["says"] for it in sorted(shards, key=lambda it: it["attempt"])}
 
 
-def wrong_with(shards):
-    """What is wrong with the shards of one share, in a test that passed."""
+def wrong_with(shards, runs=0, of=0, wanted=""):
+    """What is wrong with the shards of one share, in a test that passed.
+
+    Bazel says how many `runs` there were and `of` how many shards, and its options which share was `wanted`. Where only the
+    results are left, their reader doesn't know these three. Programs that were named are also the share's name.
+    """
     found = that_count(shards)
     if not found:
         return ["no shard has a log"]
@@ -65,9 +76,12 @@ def wrong_with(shards):
     wrong = [f"shard {shard} of run {run} is there {n} times" for (run, shard, _), n in sorted(times.items()) if n > 1]
     if len({(says["share"], says["of"]) for says in found.values()}) > 1:
         return [*wrong, "the shards are of different shares, or of different numbers of shards"]
-    share, of = next((says["share"], says["of"]) for says in found.values())
-    finished = {}
-    for run in range(1, max(run for run, _ in found) + 1):
+    share, its_of = next((says["share"], says["of"]) for says in found.values())
+    if (wanted or share, of or its_of) != (share, its_of):
+        return [*wrong, f"these are the shards of {share} in {its_of}, and not of {wanted or share} in {of or its_of}"]
+    of, finished = its_of, {}
+    names = programs() if wanted == "1/1" else [] if "/" in share else share.split()
+    for run in range(1, max([runs, *(run for run, _ in found)]) + 1):
         its = {shard: says for (number, shard), says in found.items() if number == run}
         wrong += [f"shard {shard} of {of} didn't run in run {run}" for shard in range(1, of + 1) if shard not in its]
         for shard, says in sorted(its.items()):
@@ -79,6 +93,9 @@ def wrong_with(shards):
         wrong += [f"{program} ran in {n} shards of run {run}" for program, n in sorted(finished[run].items()) if n > 1]
         if finished[run] != finished[1]:
             wrong.append(f"run {run} finished other programs than run 1")
+        wrong += [f"{program} didn't run in run {run}" for program in sorted({*names} - finished[run].keys())]
+        if names:
+            wrong += [f"{program} ran in run {run}, and wasn't asked for" for program in sorted(finished[run].keys() - {*names})]
     return wrong
 
 

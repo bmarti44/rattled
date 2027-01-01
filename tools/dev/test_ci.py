@@ -984,6 +984,25 @@ class Scripts(unittest.TestCase):
                 self.assertTrue(all(f"x/y: {side}: //a:b" in said.getvalue() for side in chances))
                 self.assertIn("1 skipped\n    x/y: too large" if "skipped" in listed else "0 skipped", said.getvalue())
 
+    def test_another_projects_test_with_the_label_of_variants_test(self):
+        """It says nothing of shards, and Bazel's word for it is all there is."""
+        labels = {"//tests/programs:variants_test": "PASSED", "//a:b_test": "PASSED"}
+
+        def side(folder, status):
+            words = zip(labels, (status, "PASSED"))
+            events = [{"id": {"testSummary": {"label": label}}, "testSummary": {"overallStatus": word}} for label, word in words]
+            Path(folder, "events").write_text("\n".join(map(json.dumps, events)))
+            return projects.results(Path(folder, "events"), labels, 0)
+
+        for ours, same in (("PASSED", True), ("FAILED", False)):
+            with tempfile.TemporaryDirectory() as folder, mock.patch.object(projects, "HERE", Path(folder)):
+                Path(folder, "projects.json").write_text(json.dumps([{"repository": "x/y"}]))
+                both = {"repository": "x/y", "upstream": side(folder, "PASSED"), "ours": side(folder, ours)}
+                Path(folder, "0.json").write_text(json.dumps(both))
+                with contextlib.redirect_stdout(io.StringIO()) as said:
+                    self.assertIs(projects.compare(folder), same, said.getvalue())
+                self.assertEqual("only upstream: //tests/programs:variants_test" in said.getvalue(), not same)
+
     def test_both_compilers_build_a_project_with_its_patch(self):
         patches = {projects.patch_of(project).name for project in projects.listed() if "patched" in project}
         self.assertEqual({file.name for file in (projects.HERE / "patches").iterdir()}, patches)

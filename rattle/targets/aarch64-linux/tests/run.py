@@ -47,7 +47,7 @@ from tempfile import mkdtemp
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[3] / "tools/ci"))
 import variant_shards  # noqa: E402
-from tests import OTHER_TARGETS, RATTLE, WEIGHT, all_events, get_gdb, is_good, lines_of, part_of, query, report, results, value  # noqa: E402
+from tests import OTHER_TARGETS, RATTLE, WEIGHT, all_events, get_gdb, is_good, lines_of, own_results, part_of, query, report, value  # noqa: E402
 
 ON_MACOS = sys.platform == "darwin"
 # The tests' scripts need these, which a Mac lacks. Homebrew's are for the tests alone, which get them from SHELL.
@@ -186,7 +186,7 @@ def test(labels, *options):
     profile = Path(f"profile-{next(NUMBER)}.gz").resolve()  # where the time went, for chrome://tracing
     command.append(f"--profile={profile}")
     ended = run([*command, f"--target_pattern_file={names}", f"--build_event_json_file={events}"], cwd=RATTLE).returncode
-    found = outcomes(events, labels, ended)
+    found = outcomes(events, labels, ended, options)
     SPENT.update({label: found[label].get("seconds", 0) for label in labels})
     for package, took in long_proofs(profile):
         if first := next((label for label in sorted(labels) if label.startswith(f"{package}:")), None):
@@ -194,9 +194,9 @@ def test(labels, *options):
     return found
 
 
-def outcomes(events, labels, ended):
+def outcomes(events, labels, ended, options=()):
     """How often each test actually ran, and which failed actions prevented a test from being built."""
-    found = results(events, dict.fromkeys(labels, "PASSED"), ended)
+    found = own_results(events, dict.fromkeys(labels, "PASSED"), ended, options)
     # An owner can have several failing actions. Only the exact child in the event graph explains a missing result.
     failed, children = {}, {}
     for event in all_events(events):

@@ -45,8 +45,16 @@ class Shards(unittest.TestCase):
 
     def test_only_a_named_program_may_leave_shards_empty(self):
         self.assertEqual(self.wrong(*four(_3="")), ["shard 3 of run 1 finished no program"])
-        for share, good in (("hello", True), ("assuming boxes", True), ("1/1", False), ("17/18", False)):
-            shards = [((1, shard, 1), line(share, shard, 4, *["hello"] * (shard == 1))) for shard in range(1, 5)]
+        for share, its, good in (
+            ("hello", ["hello"], True),
+            ("assuming boxes", ["assuming", "boxes"], True),
+            ("assuming boxes", ["hello"], False),
+            ("assuming boxes", ["assuming"], False),
+            ("hello", [], False),
+            ("1/1", ["hello"], False),
+            ("17/18", ["hello"], False),
+        ):
+            shards = [((1, shard, 1), line(share, shard, 4, *its * (shard == 1))) for shard in range(1, 5)]
             self.assertEqual(not self.wrong(*shards), good, share)
 
     def test_a_shard_has_to_say_what_it_finished(self):
@@ -67,6 +75,20 @@ class Shards(unittest.TestCase):
         self.assertEqual(self.wrong(first, again, ((1, 2, 1), "killed"), third, fourth), [])
         self.assertEqual(self.wrong(first, second, again, fourth), ["shard 3 of 4 didn't run in run 1"])
         self.assertEqual(len(self.wrong(first, second, ((1, 2, 2), "killed"), third, fourth)), 1)
+
+    def test_what_bazel_and_its_options_say_has_to_be_there(self):
+        shards = ran(*four())
+        for (runs, of, wanted), wrong in (
+            ((1, 4, "2/4"), []),
+            ((2, 4, "2/4"), [*(f"shard {shard} of 4 didn't run in run 2" for shard in range(1, 5))]),
+            ((1, 5, "2/4"), ["these are the shards of 2/4 in 4, and not of 2/4 in 5"]),
+            ((1, 4, "3/4"), ["these are the shards of 2/4 in 4, and not of 3/4 in 4"]),
+        ):
+            self.assertEqual(variant_shards.wrong_with(shards, runs, of, wanted)[: len(wrong) or None], wrong)
+        whole = kept()
+        self.assertEqual(variant_shards.wrong_with(whole, 1, 4, "1/1"), [])
+        lost = whole[2]["says"]["programs"].pop()
+        self.assertEqual(variant_shards.wrong_with(whole, 1, 4, "1/1"), [f"{lost} didn't run in run 1"])
 
     def test_no_run_completes_another(self):
         self.assertEqual(self.wrong(*four(), *four(run=2)), [])
