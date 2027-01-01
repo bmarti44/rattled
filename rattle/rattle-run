@@ -151,20 +151,13 @@ elif [ -d "$program" ]; then
 fi
 [ -f "$root" ] || { echo "error: there is no file $root" >&2; exit 2; }
 keep_source "$root"
-# On a Mac, helper.RT is usually the same file as helper.rt. Only the file system knows all such pairs: helper.rſ can be helper.rs.
-# So refuse the endings in any case, and also every other name of a source that lies there.
-of_source='\.([Rr][TtSs]|[Aa][Nn][Tt][Tt])$'
+# On a Mac, helper.RT is usually the same file as helper.rt, and helper.rſ the same as helper.rs.
+of_source='\.([Rr]([TtSs]|ſ)|[Aa][Nn][Tt][Tt])$'
 for file in "${outputs[@]}"; do
   if [[ $file == */ || $file =~ $of_source || -e $file && ! -f $file ]]; then
     echo "error: $file isn't an ordinary file, or has the name of a source" >&2
     exit 2
   fi
-  [ -e "$file" ] || continue
-  beside=
-  [[ $file != */* ]] || beside=${file%/*}/
-  for it in "$beside"*.* "$beside".*.*; do
-    if [[ $it =~ $of_source ]]; then keep_source "$it"; fi
-  done
 done
 
 # Neither the output nor a session's previous program may replace the compiler. Check before even leaving a marker.
@@ -206,12 +199,12 @@ keep_installation() {
 # A session's FILE is its own. Otherwise a program without proofs could lie where another session told of proofs. Each first
 # leaves its file and then looks for others, so of two that start at once, none or one goes on. A build that runs once
 # also claims the output, or a session could start between its check and the last rename.
-claims='' held='' work='' probe='' staging='' numbered='' candidate=''
+claims='' work='' probe='' staging='' numbered='' candidate=''
 
 # Whether FILE is an old program, and may go. A source can name any file below its root's folder, as in include_str!("notes.txt").
 # Only the compiler finds that out, and by then FILE is gone. So look at the file itself: a program begins with these bytes on
 # Linux, or on a Mac. A link may go too, since what it leads to stays. The compiler does the same for its own outputs (find_old in
-# compiler/cli/src/disk.rt).
+# compiler/cli/src/outputs.rt).
 is_old() {
   local start
   if [[ -L $1 || -f $1 && ! -s $1 ]]; then return 0; fi
@@ -220,54 +213,12 @@ is_old() {
   [[ $start == 7f454c46 || $start == cffaedfe ]]
 }
 
-# Gives the file FROM the name TO, unless something lies there. Neither name begins with a dash.
-name_new() {
-  if link "$1" "$2" 2> /dev/null; then
-    rm -f -- "$1"
-    return
-  fi
-  # Some file systems have no links. Then an empty file holds the name until the move.
-  [[ ! -e $2 && ! -L $2 ]] && (set -C; : > "$2") 2> /dev/null && mv -f -- "$1" "$2"
-}
-
-# Call these two inside the output's folder. This one fails if something else lies at the name again.
-put_back() {
-  if [[ -f $held/file && ! -L $held/file ]]; then
-    name_new "$held/file" "./${output##*/}"
-  else
-    [[ ! -e ./${output##*/} && ! -L ./${output##*/} ]] && mv -n -- "$held/file" "./${output##*/}"
-  fi
-}
-# The name alone can lead to another file at each look. So move the old FILE to where nobody else puts one, and look there.
-take_away() {
-  local file=./${output##*/} at
-  [[ -e $file || -L $file ]] || return 0
-  # Another build may have removed it.
-  mv -- "$file" "$held/file" 2> /dev/null || [[ ! -e $file && ! -L $file ]] || {
-    echo "error: can't remove $output" >&2
-    return 2
-  }
-  [[ -e $held/file || -L $held/file ]] || return 0
-  if is_old "$held/file"; then
-    rm -f -- "$held/file"
-    return
-  fi
-  at='so it stays'
-  put_back || at="and now lies at ${parent%/}/$held/file"
-  echo "error: $output has just changed and isn't a program, $at. Give --output another name" >&2
-  return 2
-}
 clean_up() {
   local it
   [ -z "$work" ] || rm -rf -- "${work:?}"
   [[ -n $claims ]] || return 0
   (
     CDPATH='' cd -P -- "$parent" 2> /dev/null || exit 0
-    if [[ -n $held && -d $held && ! -L $held ]]; then
-      # Something has ended this between the move and the look.
-      [[ ! -e $held/file && ! -L $held/file ]] || put_back || true
-      rmdir -- "$held" 2> /dev/null || true
-    fi
     [[ -d $claims && ! -L $claims ]] || exit 0
     [[ -z $probe || ! -f $claims/$probe || -L $claims/$probe ]] || rm -f -- "$claims/$probe"
     [[ -z $numbered || ! -f $claims/$numbered || -L $claims/$numbered ]] || rm -f -- "$claims/$numbered"
@@ -375,17 +326,14 @@ if [ -n "$output" ]; then
     if [[ -n $numbered && -f $claims/$candidate ]]; then claim "${parent%/}/$numbered" numbered; fi
   )
   # A session's previous program is the compiler's to remove.
-  for file in "$output" ${watch:+"$output.partial"}; do
+  for file in ${watch:+"$output.partial"} "$output"; do
     if [[ -e $file || -L $file ]] && ! is_old "$file"; then
       echo "error: $file is there and isn't a program, so it stays. Give --output another name" >&2
       exit 2
     fi
   done
   # Once the output name is valid, a failed build must never leave the previous program there.
-  held=$(CDPATH='' cd -P -- "$parent" && mktemp -d -- ".rattle-run.XXXXXX")
-  (CDPATH='' cd -P -- "$parent" && take_away) || exit
-  (CDPATH='' cd -P -- "$parent" && rmdir -- "$held")
-  held=''
+  rm -f -- "${output:?}"
 fi
 # Even a broken compiler link must leave no previous program at a valid output path.
 if [[ -z $rattle || ! -f $rattle ]]; then
@@ -490,7 +438,7 @@ if [ -n "$proved" ]; then
 fi
 read -ra library < "$release/crates"
 of_library=$release/library
-# The last step names the finished file in its own folder. A session does that itself.
+# The last step renames the finished file in its own folder. A session does that itself.
 if [ -z "$watch" ]; then
   if [ -n "$output" ]; then
     work=$(mktemp -d -- "${parent%/}/.rattle-run.XXXXXX")
@@ -620,13 +568,14 @@ if [ -n "$output" ]; then
   from=$work/$name to=$output
   [[ $from == /* ]] || from=./$from
   [[ $to == /* ]] || to=./$to
-  name_new "$from" "$to" && exit
-  if [[ -e $output || -L $output ]]; then
+  # Nothing ever loses its name to a link. But some file systems have none, and another build may have been faster.
+  link "$from" "$to" 2> /dev/null && exit
+  if [[ -L $to ]] || { [[ -e $to ]] && ! is_old "$to"; }; then
     echo "error: something else has come to lie at $output, so it stays, and the program isn't written. Give --output another name" >&2
-  else
-    echo "error: can't write $output" >&2
+    exit 2
   fi
-  exit 2
+  mv -f -- "$from" "$to"
+  exit
 fi
 
 # The shell would add a line of its own if a signal ends the program.
