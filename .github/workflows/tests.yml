@@ -880,7 +880,9 @@ jobs:
     if: ${{ !inputs.targets }}
     needs: [compiler, compile-antt]
     permissions:
-      actions: read # for the processor times alone
+      # Only the step that reads the processors needs it, and only in a run that shares proofs. But a job has one list of
+      # permissions, which takes no condition, and no other step gets the token.
+      actions: read
       contents: read
     runs-on: ubuntu-24.04 # also if there is a machine, which takes no more jobs
     timeout-minutes: 120
