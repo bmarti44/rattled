@@ -91,7 +91,7 @@ fn begin_logic(known: &KnownLogic, folder: &str) -> Result<(), String> {
     };
     let is_used = entry.map_err(|error| disk::cannot("read", folder, &error))?.is_some();
     if is_used && !matches!(disk::read(&begun), Ok(list) if known.adds_to(&list)) {
-        return Err(format!("error: {folder} was made from other files; empty it"));
+        return Err(format!("error: {folder} was made from other files, or isn't a checked logic; give another folder"));
     }
     std::fs::create_dir_all(folder).map_err(|error| disk::cannot("create", folder, &error))?;
     disk::write_over(&begun, &[&known.stamp(&[])], old.as_ref()).map(|_| ())
@@ -468,7 +468,9 @@ fn repeat(
         let cache = cache_of(arguments);
         if !records.only_compares() && !antt::empty_cache(&cache) {
             records.cancel_repeat();
-            return Err(format!("error: can't empty {cache} to check again; remove it"));
+            return Err(format!(
+                "error: can't empty {cache} to check again. It may be a link or have files of yours. If so, give another output"
+            ));
         }
         // The attempt before has ended its pool's threads.
         let pool = Pool::new(pool.threads());
