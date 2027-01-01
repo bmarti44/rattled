@@ -128,6 +128,29 @@ class Learn(unittest.TestCase):
         self.assertIn("20 of 20 tasks: Error: no such option --fast", self.run_it())
         self.assertLess(tracemalloc.get_traced_memory()[1], 12_000_000)
 
+    def most_memory(self, expected):
+        tracemalloc.start()
+        self.addCleanup(tracemalloc.stop)
+        self.assertIn(expected, self.run_it())
+        return tracemalloc.get_traced_memory()[1]
+
+    def test_many_long_commands_of_one_task(self):
+        """Of a command that has ended, only what it says about the lessons stays in memory."""
+        self.claude(FAILURE)
+        self.codex(FAILURE)
+        for log in self.home.glob(".c*/*/**/*.jsonl"):
+            first, *steps = log.read_text().partition('\n{"cut')[0].splitlines()
+            steps = [re.sub(r'"(a|b)"', f'"{number}"', step) for number in range(100) for step in steps]
+            steps = [step.replace("./dev check", f"./dev check {number:0100000}") for number, step in enumerate(steps)]
+            log.write_text("\n".join([first, *steps]))
+        self.assertLess(self.most_memory("2 of 2 tasks: Error: no such option --fast"), 2_000_000)
+
+    def test_one_very_long_line(self):
+        """It is read and then parsed, and its output taken apart. That makes three times its length, and no more."""
+        for read in (self.claude, self.codex):
+            read(f"{FAILURE}\n" + "x" * 8_000_000)
+        self.assertLess(self.most_memory("2 of 2 tasks: Error: no such option --fast"), 26_000_000)
+
     def test_a_log_that_grows_while_it_is_read(self):
         """Only what was there at the start counts, or a session that writes fast would never let this end."""
         log = self.home / "log.jsonl"

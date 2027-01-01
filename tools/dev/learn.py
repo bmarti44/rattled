@@ -59,9 +59,11 @@ def lines(log, *words):
             left -= len(whole)
             if begun and not any(word in whole for word in words):
                 continue
-            for line in whole.decode(errors="replace").splitlines():
+            # One line can have many MB, so each form of it goes as soon as the next one is there.
+            whole = whole.decode(errors="replace").splitlines()[::-1]
+            while whole:
                 with contextlib.suppress(ValueError):  # the last line of a session that is still going on
-                    yield json.loads(line)
+                    yield json.loads(whole.pop())
                     begun = True
 
 
@@ -74,8 +76,9 @@ def inside(root):
     return re.compile(re.escape(root) + r"(?![\w.-])")
 
 
-def claude(log, root):
-    """Each command of a task with its output and time, if it was about this repository."""
+def claude(log, root, about):
+    """What `about` says of each command of a task, with its output and time, if it was about this repository. A long task has
+    many commands, and some have a whole file in them, so nothing else of them is kept."""
     commands = {}
     for entry in lines(log, '"tool_use"', '"tool_result"'):
         content = (entry.get("message") or {}).get("content")
@@ -83,14 +86,15 @@ def claude(log, root):
             continue  # a copy of what was sent to the model, which repeats every message
         for part in content if isinstance(content, list) else []:
             if part.get("type") == "tool_use":
-                commands[part["id"]] = json.dumps(part.get("input"), ensure_ascii=False)
+                command = json.dumps(part.get("input"), ensure_ascii=False)
+                commands[part["id"]] = bool(inside(root).search(command)), about(command)
             elif part.get("type") == "tool_result":
-                command = commands.get(part.get("tool_use_id"), "")
-                if inside(root).search(command) or inside(root).match(entry.get("cwd") or ""):
+                ours, command = commands.get(part.get("tool_use_id")) or (False, about(""))
+                if ours or inside(root).match(entry.get("cwd") or ""):
                     yield command, text(part.get("content")), moment(entry["timestamp"])
 
 
-def codex(log, root):
+def codex(log, root, about):
     commands, here = {}, False
     for entry in lines(log, '"session_meta"', "_call"):
         payload = entry.get("payload") or {}
@@ -99,9 +103,10 @@ def codex(log, root):
         if not here:
             return
         if payload.get("type") in ("function_call", "custom_tool_call"):
-            commands[payload.get("call_id")] = str(payload.get("arguments") or payload.get("input") or "")
+            commands[payload.get("call_id")] = about(str(payload.get("arguments") or payload.get("input") or ""))
         elif payload.get("type") in ("function_call_output", "custom_tool_call_output"):
-            yield commands.get(payload.get("call_id"), ""), plain(text(payload.get("output"))), moment(entry["timestamp"])
+            command = commands.get(payload.get("call_id")) or about("")
+            yield command, plain(text(payload.get("output"))), moment(entry["timestamp"])
 
 
 def plain(output):
@@ -125,21 +130,29 @@ def tasks(home, root, lessons):
         (re.compile(it["could"]), re.compile(it["failure"], re.MULTILINE), moment(it["since"]) if it.get("since") else None)
         for it in lessons
     ]
+
+    def about(command):
+        """Whether it can show a failure that didn't happen, and the numbers of the lessons that it could fail."""
+        return bool(OWN.search(command)), tuple(number for number, (could, *_) in enumerate(known) if could.search(command))
+
+    def met(steps):
+        """That of one task, or nothing if it had no step. It holds only one output at a time, and none once it has ended."""
+        tried, failed, new, number_of_steps = set(), set(), set(), 0
+        for (own, could), output, time in steps:
+            if own:
+                continue
+            number_of_steps += 1
+            able = [number for number in could if not known[number][2] or time >= known[number][2]]
+            tried.update(able)
+            failed.update(number for number in able if number not in failed and known[number][1].search(output))
+            new.update(kind(it) for it in FAILURE.findall(output) if not any(known[number][1].search(it) for number in could))
+        return (tried, failed, new) if number_of_steps else None
+
     found = {}
     for reader, pattern in ((claude, ".claude/projects/**/*.jsonl"), (codex, ".codex/sessions/**/*.jsonl")):
         for log in home.glob(pattern):
-            tried, failed, new, steps = set(), set(), set(), 0
-            for command, output, time in reader(log, root):
-                if OWN.search(command):
-                    continue
-                steps += 1
-                about = [(number, *rest) for number, (could, *rest) in enumerate(known) if could.search(command)]
-                able = [(number, failure) for number, failure, since in about if not since or time >= since]
-                tried.update(number for number, _ in able)
-                failed.update(number for number, failure in able if number not in failed and failure.search(output))
-                new.update(kind(it) for it in FAILURE.findall(output) if not any(failure.search(it) for _, failure, _ in about))
-            if steps:
-                found[log.stem] = tried, failed, new
+            if one := met(reader(log, root, about)):
+                found[log.stem] = one
     return found
 
 
