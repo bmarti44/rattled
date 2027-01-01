@@ -223,6 +223,10 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Start sampling the machine
+        if: ${{ !inputs.machine }}
+        run: python3 -B tools/ci/samples.py start || echo "No samples this time"
+
       - name: Say early if this takes longer than a merge should wait
         if: ${{ inputs.machine }}
         continue-on-error: true # it is only a note
@@ -312,6 +316,20 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+      - name: Stop sampling the machine
+        if: ${{ !cancelled() && !inputs.machine }}
+        run: python3 -B tools/ci/samples.py stop || echo "Samples unavailable"
+
+      - name: Keep the processor samples
+        if: ${{ !cancelled() && !inputs.machine }}
+        continue-on-error: true # diagnostics only
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: costs-compiler
+          path: costs-samples.json.gz
+          overwrite: true
+          if-no-files-found: ignore
+
   # AnTT as Bazel compiles it, for all jobs that need it. It is beside the job above, which takes longer after a change of
   # AnTT. So nothing waits for this one then, and otherwise it only downloads what an earlier run made. A step that fails here
   # just leaves each job to compile its own. If the upload failed, these still have to match the list, which goes on as an
@@ -334,6 +352,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Start sampling the machine
+        run: python3 -B tools/ci/samples.py start || echo "No samples this time"
+
       # A release's evidence comes from main or from a tag, and there it is compiled in this run. So it is if somebody starts
       # all jobs again, since the earlier one may be why the first attempt failed.
       - name: Look for one that an earlier run compiled
@@ -349,16 +370,6 @@ jobs:
         continue-on-error: true
         timeout-minutes: 40
         run: tools/ci/measure.py antt-made tools/ci/kept_antt.py make
-
-      - name: Keep what that cost
-        if: ${{ !cancelled() && steps.made.outcome != 'skipped' }}
-        continue-on-error: true # it is only for the report of what cost the most
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: costs-compile-antt
-          path: costs-antt-made.json.gz
-          overwrite: true
-          if-no-files-found: ignore
 
       # Later runs find it by its name, which has a hash of the sources. The jobs of this run take it from there too.
       - name: Keep the AnTT that this run built
@@ -385,6 +396,22 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+      - name: Stop sampling the machine
+        if: ${{ !cancelled() }}
+        run: python3 -B tools/ci/samples.py stop || echo "Samples unavailable"
+
+      - name: Keep what that cost
+        if: ${{ !cancelled() }}
+        continue-on-error: true # it is only for the report of what cost the most
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: costs-compile-antt
+          path: |
+            costs-antt-made.json.gz
+            costs-samples.json.gz
+          overwrite: true
+          if-no-files-found: ignore
+
   # Makes the compiler again from what is published and the commit alone. It never runs beside the tests, which run
   # what an earlier run made and may become root on their machine.
   same-compiler:
@@ -410,6 +437,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           LAST: ${{ needs.compiler.outputs.built_with }}
         run: |
+          python3 -B tools/ci/samples.py start || echo "No samples this time"
           git worktree add --quiet --detach "$RUNNER_TEMP/again"
           exec tools/ci/get-compiler "$RUNNER_TEMP/again" compare "$LAST"
 
@@ -422,6 +450,15 @@ jobs:
             exit 1
           }
           echo "Made again, the compiler has the same bytes" | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 -B tools/ci/samples.py stop || echo "Samples unavailable"
+
+      # Only after the independent rebuild and comparison both succeeded.
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: costs-same-compiler
+          path: costs-samples.json.gz
+          overwrite: true
+          if-no-files-found: ignore
 
   test:
     if: ${{ !inputs.targets }}
@@ -444,6 +481,10 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Start sampling the machine
+        if: ${{ !inputs.machine }}
+        run: python3 -B tools/ci/samples.py start || echo "No samples this time"
 
       # Parts 1 to 3 prove a whole compiler and used at most 15 GB of memory and swap. If one is started again alone, it takes
       # nothing from other parts and needs the disk instead: part 2 filled all 82 GB beside 32 GB of swap in run 52930074350.
@@ -632,6 +673,10 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+      - name: Stop sampling the machine
+        if: ${{ !cancelled() && !inputs.machine }}
+        run: python3 -B tools/ci/samples.py stop ${{ matrix.part }} || echo "Samples unavailable"
+
       - name: Keep the results
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -649,6 +694,7 @@ jobs:
             profile-share-${{ matrix.part }}.gz
             profile-${{ matrix.part }}.gz
             proofs-${{ matrix.part }}.json.gz
+            costs-samples-${{ matrix.part }}.json.gz
             costs-antt-${{ matrix.part }}.json.gz
             costs-prove-${{ matrix.part }}.json.gz
             costs-part-${{ matrix.part }}.json.gz
@@ -707,6 +753,10 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Start sampling the machine
+        if: ${{ !inputs.machine }}
+        run: python3 -B tools/ci/samples.py start || echo "No samples this time"
+
       - name: Get Lean's installer
         run: |
           curl -fsSL --retry 3 "$ELAN" -o elan.tar.gz
@@ -756,6 +806,10 @@ jobs:
           cat "$RUNNER_TEMP/log"
           exit "$(< "$RUNNER_TEMP/status")"
 
+      - name: Stop sampling the machine
+        if: ${{ !cancelled() && !inputs.machine }}
+        run: python3 -B tools/ci/samples.py stop || echo "Samples unavailable"
+
       - name: Keep what used the processors
         if: ${{ !cancelled() }}
         continue-on-error: true # it is only for the report of what cost the most
@@ -785,6 +839,7 @@ jobs:
       - name: Make AnTT again
         run: |
           unset GH_TOKEN
+          python3 -B tools/ci/samples.py start || echo "No samples this time"
           cd rattle
           bazelisk build --noshow_progress @antt_src//:antt
 
@@ -840,6 +895,10 @@ jobs:
             //compiler/cli/sparse/tests/whole_file:whole_file.proved
             //tests/runner/headers:headers_test_harness //tests/runner/headers:headers_test_io_harness)
           tools/ci/measure.py macos-std tools/ci/tests.py 1 1 "${macos[@]}" "${targets[@]}"
+
+      - name: Stop sampling the machine
+        if: ${{ !cancelled() }}
+        run: python3 -B tools/ci/samples.py stop || echo "Samples unavailable"
 
       - name: Keep the results
         if: always()
@@ -907,6 +966,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Start sampling the machine
+        run: python3 -B tools/ci/samples.py start || echo "No samples this time"
 
       - run: tools/ci/make-room 32
 
@@ -1072,6 +1134,10 @@ jobs:
           retention-days: 2
           if-no-files-found: error
 
+      - name: Stop sampling the machine
+        if: ${{ !cancelled() }}
+        run: python3 -B tools/ci/samples.py stop || echo "Samples unavailable"
+
       - name: Keep the results
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -1111,6 +1177,9 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0 # to compare with main
+
+      - name: Start sampling the machine
+        run: python3 -B tools/ci/samples.py start || echo "No samples this time"
 
       - name: Require AnTT's gate to have run if it had to
         id: gate
@@ -1227,6 +1296,10 @@ jobs:
         run: |
           tools/ci/measure.py rest tools/ci/tests.py rest found
           echo "Every test of upstream's passed at $GITHUB_SHA"
+
+      - name: Stop sampling the machine
+        if: ${{ !cancelled() }}
+        run: python3 -B tools/ci/samples.py stop || echo "Samples unavailable"
 
       # A report for whoever makes the run faster. Nothing that goes wrong here can make this job red. So it doesn't upload
       # costs.json, as that could fail. The same commands write it again from what the jobs kept (docs/BUILD_TIMES.md).

@@ -107,7 +107,7 @@ def profile(file, commands, github):
 def collect(folders, jobs, github, problems, called):
     found = {}
     for folder in folders:
-        for file in sorted(folder.glob("samples*.json.gz")):
+        for file in sorted(folder.glob("costs-samples*.json.gz")):
             name = called(folder.name)
             try:
                 if name in found:

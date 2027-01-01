@@ -262,7 +262,7 @@ def watch(stop, output, proc=Path("/proc")):
         file.write('], "cpu": ' + str(round(spent(), 3)) + "}")
 
 
-def main(action):
+def main(action, part=""):
     folder = Path(os.environ["RUNNER_TEMP"]) / "processor-samples"
     stop, result = folder / "stop", folder / "samples.json.gz"
     if action == "start":
@@ -289,12 +289,15 @@ def main(action):
             raise
         work.rename(result)
     elif action == "stop":
+        if part and not part.isdecimal():
+            raise ValueError("expected a part number")
         stop.touch()
         for _ in range(300):
             if (folder / "failed").exists():
                 break
             if result.exists():
-                shutil.copyfile(result, "samples.json.gz")
+                suffix = "-" + part if part else ""
+                shutil.copyfile(result, f"costs-samples{suffix}.json.gz")
                 return
             time.sleep(0.1)
         raise TimeoutError("No samples arrived")
