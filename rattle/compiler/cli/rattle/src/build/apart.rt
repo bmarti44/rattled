@@ -32,7 +32,7 @@ pub fn run(arguments: &Arguments<'_>, starter: &Starter, answered: Option<Sessio
     let turns = Turns::new();
     loop {
         if !waits {
-            session.build(arguments, starter, Wish::Build, None)?;
+            session.build(arguments, starter, Wish::Build, None, true)?;
             session.answer(arguments)?;
             // The build is over, so nothing here needs memory for a while.
             std::alloc::release_kept();
@@ -56,7 +56,7 @@ pub struct Session {
     /// How many bytes of memory the last process has held at most.
     needs: u64,
     /// The program the in-memory build takes over when this process has answered.
-    pub(super) published: Option<FileStamp>,
+    pub(super) published: Option<Own>,
     last: Reply,
     /// Why the last process retried, if it did. That is no part of the reply, since the session itself never does.
     retried: Option<String>,
@@ -110,7 +110,7 @@ impl Session {
     #[unconfined]
     pub fn begin(arguments: &Arguments<'_>, starter: &Starter) -> Result<Option<Session>, String> {
         let mut session = Session::new();
-        if !matches!(session.build(arguments, starter, Wish::First, None), Ok(End::Built)) {
+        if !matches!(session.build(arguments, starter, Wish::First, None, true), Ok(End::Built)) {
             return Ok(None);
         }
         session.answer(arguments)?;
@@ -139,7 +139,7 @@ impl Session {
                 return true;
             };
             // Whatever goes wrong with a process, the session can still answer by itself.
-            if !matches!(self.build(arguments, starter, Wish::Build, Some(memory)), Ok(End::Built)) {
+            if !matches!(self.build(arguments, starter, Wish::Build, Some(memory), true), Ok(End::Built)) {
                 return true;
             }
             if let Err(error) = self.answer(arguments) {
@@ -165,7 +165,7 @@ impl Session {
         &mut self,
         arguments: &Arguments<'_>,
         starter: &Starter,
-        published: Option<FileStamp>,
+        published: Option<Own>,
     ) -> Result<(), String> {
         if self.owes_reply || self.published == published {
             return Ok(());
@@ -175,13 +175,13 @@ impl Session {
             return Ok(());
         }
         let mut earlier = std::mem::replace(self, Self::new());
-        self.published = earlier.published;
+        self.published = earlier.published.take();
         self.reasons = std::mem::replace(&mut earlier.reasons, Vec::new());
         // If the process can't start, or ends early, keep waiting on all the earlier inputs.
         let mut found = Found::new();
         earlier.watch.add_to(&mut found);
         self.watch.take(found, true);
-        self.build(arguments, starter, Wish::Build, None)?;
+        self.build(arguments, starter, Wish::Build, None, false)?;
         if !earlier.has_said(&self.last) {
             self.answer(arguments)?;
         }
@@ -193,10 +193,7 @@ impl Session {
     #[never_panics]
     #[unconfined]
     pub fn may_take_over(&self, path: &str) -> bool {
-        match fs::symlink_metadata(path) {
-            Ok(file) => self.published.is_some_and(|it| it.matches(&file)),
-            Err(error) => error.kind() == std::io::ErrorKind::NotFound,
-        }
+        self.published.as_ref().is_some_and(|it| it.is_there()) || Own::at(path).is_none()
     }
 
     /// Nobody needs an answer about a text that is gone, and an error is one too. So this builds until there is one about
@@ -209,6 +206,7 @@ impl Session {
         starter: &Starter,
         wish: Wish,
         warming: Option<&Memory>,
+        mut is_asked: bool,
     ) -> Result<End, String> {
         let mut was_late = false;
         loop {
@@ -217,7 +215,9 @@ impl Session {
                 return Ok(End::IsEarly);
             }
             let began = if was_late { milliseconds() } else { 0 };
-            let end = self.build_once(arguments, starter, wish)?;
+            let end = self.build_once(arguments, starter, wish, is_asked)?;
+            // Only an edit brings another turn.
+            is_asked = true;
             if end == End::IsEarly
                 || !arguments.watches
                 || !self.may_take_over(arguments.output)
@@ -236,12 +236,18 @@ impl Session {
 
     #[never_panics]
     #[unconfined]
-    fn build_once(&mut self, arguments: &Arguments<'_>, starter: &Starter, wish: Wish) -> Result<End, String> {
+    fn build_once(
+        &mut self,
+        arguments: &Arguments<'_>,
+        starter: &Starter,
+        wish: Wish,
+        is_asked: bool,
+    ) -> Result<End, String> {
         let mut found = Found::new();
         self.retried = None;
-        // Somebody can have made it unreadable, so don't ask what it is.
-        let known = self.published.take().map_or(Ok(()), |it| Own::new(arguments.output, it).take_away());
-        if let Err(error) = known.and(arguments.clear_outputs()) {
+        // Somebody can have made our own unreadable, so don't ask what it is. What came after it may go only for a request.
+        let known = self.published.take().map_or(Ok(()), |it| it.take_away());
+        if let Err(error) = known.and_then(|()| if is_asked { arguments.clear_outputs() } else { Ok(()) }) {
             self.fail(&error);
             return Ok(End::Built);
         }
@@ -304,14 +310,10 @@ impl Session {
         let partial = disk::numbered_path(path, number);
         let program = Own::new(&partial, file);
         if publish {
-            if !program.is_there() {
-                self.fail(&format!("error: the program at {partial} changed before it could be named"));
-                return;
-            }
             // Not over anything written to the output while this process ran, even by another build.
-            match program.move_to(path) {
-                Ok(_) => self.published = Some(file),
-                Err(error) => self.fail(&disk::cannot("write", path, &error)),
+            match program.name(path, None) {
+                Ok(named) => self.published = Some(named),
+                Err(error) => self.fail(&error),
             }
         }
         let _ = program.take_away();

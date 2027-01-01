@@ -11,7 +11,7 @@ use crate::{axioms, bodies, config, proved};
 use backend::Program;
 use cli::arguments::Arguments;
 use cli::steps::{image_error, link_error, open_image};
-use cli::{disk, messages};
+use cli::{disk, messages, outputs};
 use codegen::Unlinked;
 use hosted::Boundary;
 use layout::{ItemMap, Types};
@@ -36,11 +36,7 @@ pub fn write_executable(
     let list = axioms::list(verdict.imports(), logic_axioms);
     disk::note(list.trim_end())?;
     let list = disk::write_each(&disk::axioms_beside(arguments.output), &[list.as_bytes()])?;
-    if let Err(message) = disk::write_joined(arguments.output, &bytes) {
-        list.take_away()?;
-        return Err(message);
-    }
-    Ok(())
+    disk::write_joined(arguments.output, &bytes).map_err(|message| outputs::without(&[list], message))
 }
 
 #[never_panics]

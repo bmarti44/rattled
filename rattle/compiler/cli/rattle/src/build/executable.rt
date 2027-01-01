@@ -5,7 +5,6 @@
 
 //! The executable of an incremental build, which each link patches if it can.
 
-use super::stamp::Stamp;
 use cli::apart::FileStamp;
 use cli::arguments::Arguments;
 use cli::outputs::{self, Form, Own};
@@ -16,9 +15,9 @@ use executable_file::IS_LINKERS;
 use link::{Patch, Update};
 use object::Object;
 use pool::Pool;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File, Metadata, OpenOptions};
 use std::io;
-use std::os::unix::fs::FileExt;
+use std::os::unix::fs::{FileExt, MetadataExt};
 use std::sync::Arc;
 
 #[derive(Drop)]
@@ -26,10 +25,10 @@ pub struct Executable {
     path: String,
     /// Its name during a build, and after one that fails.
     partial: String,
-    /// What this session has left at the output, even if the file can't be patched.
-    pub(super) published: Option<FileStamp>,
+    /// What this session has left at the output, or the process that it takes over from, even if the file can't be patched.
+    pub(super) published: Option<Own>,
     /// What the last link left.
-    last: Option<(Program, Stamp)>,
+    last: Option<(Program, FileStamp)>,
     /// What this session has left at the partial name.
     aside: Option<Own>,
     /// None of these needs an image.
@@ -49,38 +48,45 @@ impl Executable {
         }
     }
 
-    /// Call this first, so that the old executable can't pass for that of a build that fails or crashes.
+    /// Call this first for a build that somebody asks for, so that the old executable can't pass for that of one that fails or
+    /// crashes.
     #[never_panics]
     #[unconfined]
-    pub fn set_aside(&mut self) -> Result<(), String> {
-        disk::take_lists_away(&self.path)?;
-        // Somebody can have made it unreadable, so don't ask what it is.
-        let known = self.published.take().map(|it| Own::new(&self.path, it));
-        let old = match known {
-            Some(it) if it.is_there() => it,
-            _ => match outputs::find_old(&self.path, Form::Machine) {
-                Ok(Some(it)) => it,
-                Ok(None) => return Ok(()),
-                Err(error) => return Err(format!("error: can't move {}:\n{error}", self.path)),
-            },
+    pub fn set_aside(&mut self, arguments: &Arguments<'_>) -> Result<(), String> {
+        arguments.clear_lists()?;
+        // Somebody can have made our own unreadable, so don't ask what it is.
+        if !self.published.as_ref().is_some_and(|it| it.is_there()) {
+            self.published = outputs::find_old(&self.path, Form::Machine)
+                .map_err(|error| format!("error: can't move {}:\n{error}", self.path))?;
+        }
+        self.set_known_aside()
+    }
+
+    /// Only what the last build left goes. Call this if a build that nobody asked for has failed.
+    #[never_panics]
+    #[unconfined]
+    pub fn set_known_aside(&mut self) -> Result<(), String> {
+        let Some(old) = self.published.take() else {
+            return Ok(());
         };
+        if !old.is_there() {
+            return Ok(());
+        }
         self.clean_up()?;
-        match old.move_to(&self.partial) {
+        // For instance, a directory may be in the way. Don't leave a stale program by its last name.
+        match old.name(&self.partial, None) {
             Ok(aside) => {
                 self.aside = Some(aside);
                 Ok(())
             }
-            // For instance, a directory may be in the way. Don't leave a stale program by its last name.
             Err(error) => {
-                let message = disk::cannot("move", &self.path, &error);
-                match old.take_away() {
-                    Ok(()) => Err(message),
-                    Err(other) => Err(format!("{message}\n{other}")),
-                }
+                let why = error.strip_prefix("error: ").unwrap_or(&error);
+                Err(outputs::without(&[old], format!("error: can't move {}: {why}", self.path)))
             }
         }
     }
 
+    /// A program that nobody has asked for takes the place of the one that is known, and of nothing else.
     #[never_panics]
     #[unconfined]
     pub fn link(
@@ -88,6 +94,7 @@ impl Executable {
         objects: Vec<Arc<Object>>,
         arguments: &Arguments<'_>,
         pool: &Pool,
+        is_asked: bool,
     ) -> Result<(), String> {
         self.check_needs_no_image(&objects)?;
 
@@ -97,7 +104,7 @@ impl Executable {
                 None => Program::new(arguments.crate_name, arguments.limits, arguments.runtime()),
             };
             let written = match program.link_shared(objects, pool) {
-                Ok(update) => self.write(&update)?,
+                Ok(update) => self.write(&update, is_asked)?,
                 Err(error) => return Err(steps::link_error(arguments, &error)),
             };
             (Some(program), written)
@@ -105,16 +112,11 @@ impl Executable {
             // A Mac needs a new file, with a signature over every page. It can't use the room for patches.
             let inputs = link::unshare(&objects).into_iter().map(|it| Input::Loaded(it)).collect();
             let program = steps::link_reached(arguments, inputs, pool)?;
-            (None, self.write(&Update::Whole(program))?)
+            (None, self.write(&Update::Whole(program), is_asked)?)
         };
 
-        self.published = Some(written.stamp());
-        let file = fs::symlink_metadata(&self.path);
-        if file.as_ref().is_ok_and(|it| written.stamp().matches(it))
-            && let (Some(program), Some(stamp)) = (patchable, Stamp::of(file))
-        {
-            self.last = Some((program, stamp));
-        }
+        self.last = patchable.map(|it| (it, written.stamp()));
+        self.published = Some(written);
         Ok(())
     }
 
@@ -140,23 +142,37 @@ impl Executable {
     #[unconfined]
     fn take_patchable(&mut self) -> Option<Program> {
         let (program, stamp) = self.last.take()?;
-        if Stamp::of(fs::symlink_metadata(&self.partial))? == stamp && self.open().is_ok() {
+        if self.aside.as_ref().is_some_and(|it| it.stamp() == stamp) && self.open().is_ok() {
             Some(program)
         } else {
             None
         }
     }
 
+    /// Whether nobody has written to it since. With another name, it is somebody else's too.
+    #[never_panics]
+    fn is_aside(&self, file: &Metadata) -> bool {
+        self.aside.as_ref().is_some_and(|it| it.stamp().matches(file)) && file.nlink() == 1
+    }
+
+    /// Opens what this session has set aside, if that is as it was.
     #[never_panics]
     #[unconfined]
     fn open(&self) -> io::Result<File> {
-        OpenOptions::new().write(true).open(&self.partial)
+        // The first look keeps this from a pipe, and the second one is about what is open.
+        if self.is_aside(&fs::symlink_metadata(&self.partial)?) {
+            let file = OpenOptions::new().write(true).open(&self.partial)?;
+            if self.is_aside(&file.metadata()?) {
+                return Ok(file);
+            }
+        }
+        Err(io::Error::from(io::ErrorKind::AlreadyExists))
     }
 
     #[never_panics]
     #[unconfined]
-    fn write(&mut self, update: &Update) -> Result<Own, String> {
-        match update {
+    fn write(&mut self, update: &Update, is_asked: bool) -> Result<Own, String> {
+        let new = match update {
             Update::Whole(bytes) => {
                 self.clean_up()?;
                 // A directory can occupy this name without being an old file. Don't hand out a
@@ -164,13 +180,16 @@ impl Executable {
                 if fs::symlink_metadata(&self.partial).is_ok() {
                     return Err(format!("error: this session needs {} for its previous program", self.partial));
                 }
-                disk::write_for_target(&self.path, bytes, false)
+                disk::write_beside(&self.path, bytes)?.0
             }
-            Update::Patches(patches) => {
-                let patched = self.patch(patches).map_err(|error| disk::cannot("write", &self.path, &error))?;
-                patched.publish(&self.path)
-            }
-        }
+            Update::Patches(patches) => self.patch(patches).map_err(|error| disk::cannot("write", &self.path, &error))?,
+        };
+        let named = if is_asked {
+            new.publish(&self.path)
+        } else {
+            new.name(&self.path, self.published.as_ref())
+        };
+        named.map_err(|message| outputs::without(&[new], message))
     }
 
     #[never_panics]
