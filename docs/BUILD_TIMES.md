@@ -134,14 +134,13 @@ These trials answer an author. Using the published compiler leaves changes to th
 - Making the proofs and keeping them took 1,192 seconds. Building again took 104. All 176 files matched.
 - Inserting a comment before the list in `resolve/proofs/Lib.antt` made the compiler prove `resolve` again. It took the theorem of `typeck` from disk. The build took 446 seconds, against 1,131 starting from nothing after the same edit. All 176 files matched again.
 
-## The full run and the merge check
+## The full run
 
-Compare each job from runner start to finish. Report the wait for a runner separately. For the whole build, follow the longest chain of dependent jobs and count each job's running time once. The historical totals below also show how long the author waited from dispatch, including queues. The [merge rules](WORKING.md#fast) depend on the kind of run.
+Compare each job from runner start to finish. Report the wait for a runner separately. For the whole build, follow the longest chain of dependent jobs and count each job's running time once. The historical totals below also show how long the author waited from dispatch, including queues.
 
 | Run | What finished | Elapsed |
 |---|---|---:|
-| [Large machine with GitHub runners](https://github.com/bmarti44/rattled/actions/runs/52594148863) | `before a merge` | 17 min 45 s |
-| Same run | `all tests` | 63 min 20 s |
+| [Large machine with GitHub runners](https://github.com/bmarti44/rattled/actions/runs/52594148863) | `all tests` | 63 min 20 s |
 | [Ordinary GitHub machines, 0.3 candidate](https://github.com/bmarti44/rattled/actions/runs/52696929288) | `all tests`, 5,154 tests passed and 5,058 other targets built | 3 h 00 min 43 s |
 
 The 20-minute goal applies to the full run. The release has additional work, including independent builds, native tests, packaging, rechecks and installation. These measurements give no release time.
@@ -287,7 +286,7 @@ The last job of a [full run](WORKING.md#fast) ranks everything that ran, over al
 To get all of it as `costs.json`, for a comparison with another run, or to rank a run whose last job didn't get that far, run
 
 ```sh
-gh run download RUN --dir costs --pattern first --pattern 'part-*' --pattern 'arm64-*' --pattern macos-std --pattern 'costs-*'
+gh run download RUN --dir costs --pattern 'part-*' --pattern 'arm64-*' --pattern macos-std --pattern 'costs-*'
 gh api --paginate "repos/bmarti44/rattled/actions/runs/RUN/jobs?per_page=100" --jq '.jobs[]' > jobs.jsonl
 python3 tools/ci/costs.py costs jobs.jsonl
 ```
