@@ -18,8 +18,8 @@ has the same id. If it was refused, died or was stopped, there is only the first
 A step without a key has no archive. In one run it still has the same inputs in each job with the same options.
 
 `read` and `faults` check all this once, and give one `Step` for each execution. `report` writes these down for the last job.
-There `reports` reads them, and `compare` has the rules that hold for all: the same key or path has the same file, and nobody
-proved what another one began and didn't end. shares.py, shared_library.py and arm64_shares.py add only what they ask besides.
+There `reports` reads them, and `compare` has the rules that hold for all: one key or path has the same files, and nobody proved
+what another one began and didn't end. shares.py, shared_library.py and arm64_shares.py add only what they ask besides.
 Each of these goes on after a fault, so that it hides no difference.
 """
 
@@ -241,11 +241,12 @@ def disagree(why, notice=STOP):
 
 
 def compare(reports, by_path=True, notice=STOP):
-    """Compares all that is readable. Archives with one key have to be equal, whoever made, took or was offered them. So do the
-    files at one path: of all jobs, if they have the same commit, compiler and options (`by_path`), or else of each job alone.
-    And nobody may have proved what another one began and didn't end, or what the same one didn't end at first.
+    """Compares all that is readable. What has one key has to have the same archive and files, in whatever configuration, and
+    whoever made, took or was offered it. So do the files at one path, with any key or none: of all jobs, if they have the same
+    commit, compiler and options (`by_path`), or else of each job alone. And nobody may have proved what another one began and
+    didn't end, or what the same one didn't end at first. test_receipts.py goes through each pair.
 
-    Gives the paths of the files that two jobs or more made.
+    Gives each file that two jobs or more made, and its key if it has one.
     """
     files, makers, steps = {}, {}, []
 
@@ -258,22 +259,25 @@ def compare(reports, by_path=True, notice=STOP):
     for part, data in reports.items():
         took, which = "took {}" if data["shared"] else "took {} from an earlier run", "" if by_path else part
         for step, key, digest in data["offered"]:
-            see(step, key, "", digest, part, "was offered {}")
+            see(step, key, "archive", digest, part, "was offered {}")
         for it in data["steps"]:
             steps.append((part, which, it))
             if it.what == "began":
                 continue
             did = "made {}" if it.what == "made" else took
             if it.key:
-                see(it.step, it.key, "", it.archive, part, did)
+                see(it.step, it.key, "archive", it.archive, part, did)
             for path, digest in it.outputs.items():
-                see(it.place(path), "", which, digest, part, did)
+                place = it.place(path), "", which
+                file = (path, it.key, "") if it.key else place
+                see(*file, digest, part, did)
+                see(*place, digest, part, did)
                 if it.what == "made":
-                    makers.setdefault((it.place(path), which), set()).add(part)
+                    makers.setdefault(file, set()).add(part)
     for part, which, it in steps:
-        for name, key, whose in ((it.step, it.key, ""), (it.place(), "", which)):
+        for name, key, whose in ((it.step, it.key, "archive"), (it.place(), "", which)):
             if it.what == "began" and (name, key, whose) in files:
                 _, other, did = files[name, key, whose]
                 why = f"part {part} began {name} and didn't end it, but part {other} {did.format('it')}"
                 disagree(f"{why} with the same key {key}" if key else why, notice)
-    return {path for (path, _), parts in makers.items() if len(parts) > 1}
+    return {(path, key) for (path, key, _), parts in makers.items() if len(parts) > 1}

@@ -150,6 +150,7 @@ class Run(unittest.TestCase):
         self.root = Path(folder.name).resolve()
         self.said, self.artifacts, self.wrong, self.unended = io.StringIO(), {}, {}, set()
         self.kept = {}  # what an earlier run's archive has for a job's step, if it differs
+        self.damaged = set()  # steps whose file came out of a good archive with other bytes
         self.by_loads = set()  # steps that got another key with the other loads on Linux, and that the table still has
         self.enterContext(contextlib.redirect_stdout(self.said))
         rattle = Path("rattle")
@@ -196,7 +197,8 @@ class Run(unittest.TestCase):
                 what, data = "taken", arrived.read_bytes()
             elif (name, step) in self.unended:
                 what = "began"
-            leave(rattle, what, step, key, data, configuration="k8-fastbuild")
+            files = {step: b"damaged"} if what == "taken" and (name, step) in self.damaged else None
+            leave(rattle, what, step, key, data, files=files, configuration="k8-fastbuild")
 
     def prove(self, name):
         """Bazel makes this job's half and all contracts, before any test runs."""
@@ -385,6 +387,14 @@ class Shared(Run):
         self.compare()
         self.assertEqual(self.said_of(ORDERED, "taken")[step].archive, sha(b"wrong"))
 
+    def test_a_file_that_was_damaged_as_it_was_unpacked_is_seen_even_outside_the_tenth(self):
+        """The archive is the same in both jobs. Once only its hash was compared."""
+        [step, *_] = [it for it in self.tenth(ORDERED)[1] if it.endswith(".theorem")]
+        self.damaged.add((ORDERED, step))
+        self.all_four()
+        self.assertEqual(self.said_of(ORDERED, "taken")[step].archive, self.said_of(PLAIN, "made")[step].archive)
+        self.refused(f"part {PLAIN} made {step}, but part {ORDERED} took another file with the same key", notice=True)
+
     def test_a_file_that_changed_after_it_was_made_is_seen_even_outside_the_tenth(self):
         _, [step, *_] = self.tenth(ORDERED)
         for name in pairs.JOBS:
@@ -506,7 +516,8 @@ class Shared(Run):
             else:
                 self.report(name)
         self.refused(f"part {PLAIN} made {step}, but part {ORDERED} made another file with the same key", notice=True)
-        self.instead(PLAIN, step, self.said_of(PLAIN, "made")[step]._replace(archive=sha(step.encode())))
+        good = self.said_of(PLAIN, "made")[step]._replace(archive=sha(step.encode()), outputs={step: sha(step.encode())})
+        self.instead(PLAIN, step, good)
         self.refused(f"loads-{ORDERED}.json: part {ORDERED} has no whole report")
         with self.assertRaisesRegex(ValueError, "nothing says what it was offered"):
             self.report(ORDERED)

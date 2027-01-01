@@ -6,6 +6,7 @@ These hold for each kind of job. test_shares.py, test_shared_library.py and test
 check_kept.py looks at real receipts.
 """
 
+import itertools
 import json
 import os
 import shutil
@@ -14,11 +15,18 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from receipts_for_tests import leave, receipts, row, say, sha, write
+from receipts_for_tests import leave, paths, receipts, row, say, sha, write
 
 KEY, OTHER, STEP, TYPING = "a" * 64, "b" * 64, "library/core/core.theorem", "library/std/std.typing"
 LOGIC, CONTRACTS = "bazel/checked_logic.logic", "library/core/core.contracts"
 BIN = "bazel-out/k8-opt/bin"
+# What the comparison says of two executions of one step: if both ended and left the same, other bytes of a file, or only another
+# archive, and if one of them began and didn't end, or neither did. What a job was offered counts as one that ended.
+PAIRS = {
+    "one key": ("green", "notice", "notice", "notice", "red"),
+    "one path of jobs with the same options, but not one key": ("green", "notice", "green", "notice", "red"),
+    "neither": ("green", "green", "green", "red", "red"),
+}
 
 
 class Case(unittest.TestCase):
@@ -358,9 +366,66 @@ class Compare(Case):
         self.assertRegex("\n".join(errors), words)
         self.assertFalse(Path(f"{receipts.STOP}.txt").exists())
 
-    def test_equal_files_pass(self):
-        self.assertEqual(self.compare(), ({self.small.place(next(iter(self.small.outputs))), self.made.place()}, []))
-        self.assertEqual(self.compare(by_path=False), (set(), []))
+    def test_each_pair_of_executions(self):
+        """Each cell of the table, with all that may differ besides: how each ended, which one is first, whether one job had both,
+        and the configuration. None of that changes what the table says."""
+        Path("steps-3.json").unlink()
+        seen, notice = set(), Path(f"{receipts.STOP}.txt")
+        for whats, keys, step, place, job, by_path, differs in itertools.product(
+            itertools.product(("made", "taken", "offered", "began"), repeat=2),
+            ((KEY, KEY), (KEY, OTHER), (KEY, ""), ("", KEY), ("", "")),
+            (CONTRACTS, "library/std/std.contracts"),
+            ("k8-opt", "k8-fastbuild"),
+            (1, 2),
+            (True, False),
+            ("nothing", "", ".records", "archive"),
+        ):
+            ended = [what != "began" for what in whats]
+            if any(what in ("taken", "offered") and not key for what, key in zip(whats, keys)):
+                continue  # only what has a key is ever taken
+            if differs != "nothing" and not (all(ended) and (all(keys) if differs == "archive" else "offered" not in whats)):
+                continue  # one of them has no such thing
+            packed, files = b"other" if differs == "archive" else b"packed", dict.fromkeys(paths(step), b"proof")
+            if step + differs in files:
+                files[step + differs] = b"other"
+            jobs = {1: ([], []), 2: ([], [])}  # the steps of each, and what it was offered
+            for part, what, it in (
+                (1, whats[0], row(whats[0], CONTRACTS, keys[0], b"packed", files=dict.fromkeys(paths(CONTRACTS), b"proof"))),
+                (job, whats[1], row(whats[1], step, keys[1], packed, files=files, configuration=place)),
+            ):
+                steps, offered = jobs[part]
+                offered.append([it.step, it.key, it.archive]) if what == "offered" else steps.append(it)
+            for part, (steps, offered) in jobs.items():
+                self.say(part, *steps, offered=offered, whole=all(it.what != "began" for it in steps))
+            if step == CONTRACTS and keys[0] and keys[0] == keys[1]:
+                which = "one key"
+            elif step == CONTRACTS and place == "k8-opt" and "offered" not in whats and (by_path or job == 1):
+                which = "one path of jobs with the same options, but not one key"
+            else:
+                which = "neither"
+            column = {"nothing": 0, "archive": 2}.get(differs, 1) if all(ended) else 3 if any(ended) else 4
+            try:
+                says = "red" if self.compare(by_path)[1] else "green"
+            except ValueError as why:
+                says, second = "notice", job if all(ended) else "[12]"
+                self.assertRegex(str(why), f"^part {second} .*{CONTRACTS}.*, but part [12] .* (it|another file)")
+            with self.subTest(whats=whats, keys=keys, step=step, place=place, job=job, by_path=by_path, differs=differs):
+                self.assertEqual(says, PAIRS[which][column], which)
+                self.assertEqual(notice.exists(), says == "notice")
+            notice.unlink(missing_ok=True)
+            seen.add((which, column))
+        self.assertEqual(seen, {*itertools.product(PAIRS, range(5))})
+
+    def test_what_two_jobs_made_is_what_was_compared(self):
+        """With one key in any configuration, and without one at one path. What was taken has no maker here."""
+        self.say(2, self.made._replace(configuration="bazel-out/k8-fastbuild/bin"))
+        self.assertEqual(self.compare(), ({(self.small.place(), ""), (STEP, KEY)}, []))
+        self.assertEqual(self.compare(by_path=False), ({(STEP, KEY)}, []))
+        self.say(2, small=False)
+        self.assertEqual(self.compare()[0], {(self.small.place(), "")})
+        self.say(2, row("made", STEP), small=False)
+        self.say(3, row("made", STEP, OTHER), small=False)
+        self.assertEqual(self.compare(), (set(), []))
 
     def test_different_archives_with_one_key(self):
         same, later = f"another file with the same key {KEY}", "from an earlier run"
@@ -384,45 +449,6 @@ class Compare(Case):
             self.assertEqual(self.compare(by_path=False)[1], [])
             self.differ(f"part 2 took {BIN}/{which} from an earlier run, but part 1 took another file from an earlier run")
 
-    def test_different_files_at_one_path(self):
-        """Most steps have no key. These jobs have the same commit, compiler and options."""
-        [path], other = self.small.outputs, self.small._replace(outputs=dict.fromkeys(self.small.outputs, sha(b"other")))
-        self.say(3, other, small=False)
-        self.differ(f"part 3 made {BIN}/{path}, but part 1 made another file")
-        self.assertEqual(self.compare(by_path=False)[1], [], "the two ARM64 jobs of a system differ in an option")
-        self.say(3, other._replace(configuration="bazel-out/k8-fastbuild/bin"), small=False)
-        self.assertEqual(self.compare()[1], [])
-
-    def test_what_was_taken_is_compared_at_its_path(self):
-        """With one that was made without a key, with one of another key, or with one of its own archive, which was damaged as it
-        was unpacked. A take never counts for a second maker."""
-        good, other = {STEP: b"proof"}, {STEP: b"other"}
-        self.say(2, small=False)
-        for who, first, second in (
-            ("made", row("made", STEP), row("taken", STEP, KEY, b"packed", files=other)),
-            ("took", row("taken", STEP, OTHER, b"another", files=good), row("taken", STEP, KEY, b"packed", files=other)),
-            ("made", row("made", STEP, KEY, b"packed", files=good), row("taken", STEP, KEY, b"packed", files=other)),
-        ):
-            with self.subTest(first=first, second=second):
-                self.say(1, first)
-                self.say(3, second)
-                self.differ(f"part 3 took {BIN}/{STEP}, but part 1 {who} another file")
-                self.say(3, second._replace(outputs=first.outputs))
-                self.assertEqual(self.compare()[0], {self.small.place()})
-
-    def test_jobs_that_differ_in_an_option_are_compared_by_path_each_alone(self):
-        """The two ARM64 jobs of a system. One of them still has one question at each path."""
-        made = row("made", STEP)
-        self.say(3, made, row("made", STEP, data=b"other"))
-        self.differ(f"part 3 made {BIN}/{STEP}, but part 3 made another file", by_path=False)
-        self.say(3, made, row("taken", STEP, OTHER, b"other"), shared=False)
-        self.differ(f"part 3 took {BIN}/{STEP} from an earlier run, but part 3 made another file", by_path=False)
-        self.say(3, made, row("began", STEP, OTHER), whole=False)
-        self.differ(f"part 3 began {BIN}/{STEP} and didn't end it, but part 3 made it", by_path=False)
-        self.say(3, made)
-        self.say(1, row("began", STEP), whole=False)
-        self.assertEqual(self.compare(by_path=False), (set(), ["steps-1.json: part 1 has no whole report"]))
-
     def test_a_step_that_one_job_proved_and_another_did_not_end(self):
         """It was refused, died or was stopped. Who took it knows that somebody had proved it."""
         began = row("began", STEP, KEY)
@@ -440,26 +466,6 @@ class Compare(Case):
             self.say(3)
             self.unread("^steps-1.json: part 1 has no whole report$")
 
-    def test_a_step_without_a_key_that_another_job_made_or_took(self):
-        """One job takes the library and another one makes it without a key. If that one is refused, only the path tells."""
-        other = ("made", ""), ("made", KEY), ("taken", KEY)
-        for what, key in other:
-            self.say(1, row("began", STEP), whole=False)
-            self.say(2)
-            self.say(3, row(what, STEP, key), shared=False)
-            took = "made it" if what == "made" else "took it from an earlier run"
-            self.differ(f"part 1 began {BIN}/{STEP} and didn't end it, but part 3 {took}")
-            self.unread_without_paths()
-
-    def unread_without_paths(self):
-        self.assertEqual(self.compare(by_path=False)[1], ["steps-1.json: part 1 has no whole report"])
-
-    def test_a_job_that_proved_it_only_at_a_second_attempt(self):
-        self.say(1, row("began", STEP, KEY), self.made, whole=False)
-        self.say(2)
-        self.say(3)
-        self.differ(f"part 1 began {STEP} and didn't end it, but part 1 made it with the same key {KEY}")
-
     def test_each_step_that_did_not_end_is_looked_at(self):
         """One that nobody proved comes first, and with it another key. Otherwise a proof that the commit breaks could hide it."""
         steps = [row("began", *it) for it in (("a/a.theorem", OTHER), (STEP, OTHER), (STEP, KEY), (STEP, "c" * 64))]
@@ -467,12 +473,6 @@ class Compare(Case):
         self.differ(f"part 1 began {STEP} and didn't end it, but part 2 made it with the same key {KEY}", by_path=False)
         # These jobs ask the same at one path. So if the keys differ, such as by the compressor, the answers still may not.
         self.differ(f"part 1 began {BIN}/{STEP} and didn't end it, but part 2 made it")
-
-    def test_what_a_job_was_offered_counts_though_its_maker_left_no_report(self):
-        Path("steps-1.json").unlink()
-        self.say(2)
-        self.say(3, self.taken, offered=[[STEP, KEY, sha(b"other")]])
-        self.differ(f"part 3 took {STEP}, but part 3 was offered another file with the same key {KEY}")
 
     def test_the_notice_keeps_what_another_comparison_wrote(self):
         Path(f"{receipts.STOP}.txt").write_text("the library's\n")
