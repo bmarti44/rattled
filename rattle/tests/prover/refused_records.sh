@@ -88,7 +88,7 @@ edited 'a line in a function' '// first' $'// first\n    // more' 'low sure' 'su
 edited 'a line below' '// end' $'// more\n// end' 'low'
 
 # What a refused attempt has left in the cache may not be there in the next one. An ordinary check empties nothing.
-left=$work/session/app.theorem.cache/left-over
+left=$work/session/app.theorem.cache/Left.oantt
 echo left > "$left"
 again=''
 misplaced=', and --misplace changed nothing'

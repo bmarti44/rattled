@@ -141,8 +141,8 @@ fn an_emptied_cache_has_nothing_of_the_attempt_before() {
     let path = cache.to_str().unwrap();
     assert!(antt_facade::empty_cache(path) && !cache.exists());
     check(&[("wrong", "Type 0")], &cache);
-    std::fs::create_dir_all(cache.join("run-0/deeper")).unwrap();
-    std::fs::write(cache.join("run-0/deeper/left"), "left").unwrap();
+    std::fs::create_dir_all(cache.join("run-0/long")).unwrap();
+    std::fs::write(cache.join(format!("run-0/long/{}.oantt", "0a".repeat(32))), "left").unwrap();
     assert!(pieces_in(&cache).len() > 1);
 
     assert!(antt_facade::empty_cache(path));
