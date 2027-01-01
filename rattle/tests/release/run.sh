@@ -511,6 +511,28 @@ for it in "${spelled[@]}" also_other; do
   refuses "$it isn't an ordinary file, or has the name of a source" timeout 60 rattle-run --unproved --watch --output "$it" hello.rt
 done
 rm also_other
+# Nor over what isn't a program. A source may include it or have a module there, which only the compiler could tell.
+echo kept | tee notes.txt > taken.partial
+echo 'pub const TEXT: &str = include_str!("notes.txt");' > part.inc
+cp part.inc part.before
+printf '#[path = "part.inc"]\nmod part;\nfn main() -> u8 { part::TEXT.len() as u8 }\n' > includes.rs
+runs 5 "" "$note" rattle-run --unproved includes.rs
+named=(notes.txt ./part.inc)
+if [ -e NOTES.txt ]; then named+=(NOTES.txt); fi
+for it in "${named[@]}"; do
+  refuses "$it is there and isn't a program" rattle-run --output "$it" includes.rs
+  refuses "$it is there and isn't a program" rattle-run --unproved --output "$it" includes.rs
+  refuses "$it is there and isn't a program" timeout 60 rattle-run --unproved --watch --output "$it" includes.rs
+done
+refuses "taken.partial is there and isn't a program" timeout 60 rattle-run --unproved --watch --output taken includes.rs
+if [ "$(cat notes.txt taken.partial)" != "$(printf 'kept\nkept')" ] || ! cmp part.inc part.before; then
+  fails "it removed a file that isn't a program"
+fi
+if compgen -G '.rattle-run.*'; then fails "a refused output left a claim"; fi
+# An empty file has nothing to lose, such as one that mktemp made. Then it's a program, which may go.
+: > replaced
+for it in 1 2; do rattle-run --unproved --output replaced includes.rs > out 2> err || fails "replaced: build $it"; done
+runs 5 "" "" ./replaced
 ln -s "$PWD/release/build/release/library" installed
 for it in release/rattle-run release/build/rattle release/build/release/new release/build/release/library/new installed/new; do
   refuses "choose an output outside the installed compiler and library" rattle-run --output "$it" hello.rt

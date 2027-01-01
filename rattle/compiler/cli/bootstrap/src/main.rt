@@ -29,6 +29,7 @@ fn main() -> ExitCode {
 #[unconfined]
 fn run(words: &[String]) -> Result<(), String> {
     let arguments = Arguments::parse(words)?;
+    arguments.check_old_outputs()?;
     disk::remove_old_output(arguments.output)?;
     cli::compile(&arguments, &Pool::new(arguments.threads.unwrap_or(1)))
 }
