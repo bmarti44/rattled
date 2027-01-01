@@ -70,14 +70,19 @@ def pages(path, only=""):
     return json.loads(run("gh", "api", "--paginate", "--slurp", f"{path}?per_page=100{only}"))
 
 
+def listing(path, field, only=""):
+    """All of such a list. It stops if there aren't as many as GitHub says, since the missing one can be the one that failed."""
+    listed = pages(path, only)
+    found = [it for page in listed for it in page[field]]
+    if {page["total_count"] for page in listed} != {len(found)} or len({it["id"] for it in found}) != len(found):
+        raise SystemExit(f"FAIL GitHub's list {path} isn't whole\n  Try again")
+    return found
+
+
 def jobs_of(one):
-    """The jobs of a run in the attempt that `one` tells of. It stops if GitHub's list isn't whole, since that can lack the very
-    job that failed, or if the run has gone on since `one`, since then the list is of another time."""
+    """The jobs of a run in the attempt that `one` tells of. It stops if the run has gone on since `one`."""
     path = f"repos/{REPOSITORY}/actions/runs/{one['id']}"
-    listed = pages(f"{path}/attempts/{one['run_attempt']}/jobs")
-    jobs = [job for page in listed for job in page["jobs"]]
-    if {page["total_count"] for page in listed} != {len(jobs)} or len({job["id"] for job in jobs}) != len(jobs):
-        raise SystemExit(f"FAIL GitHub's list of the jobs of run {one['id']} isn't whole\n  Try again")
+    jobs = listing(f"{path}/attempts/{one['run_attempt']}/jobs", "jobs")
     now = json.loads(run("gh", "api", path))
     if any(now[it] != one[it] for it in ("run_attempt", "status", "conclusion")):
         raise SystemExit(f"FAIL run {one['id']} has changed while this read it\n  Try again")
@@ -86,7 +91,7 @@ def jobs_of(one):
 
 @functools.cache
 def runs_of(commit):
-    return [one for page in pages(f"repos/{REPOSITORY}/actions/runs", f"&head_sha={commit}") for one in page["workflow_runs"]]
+    return listing(f"repos/{REPOSITORY}/actions/runs", "workflow_runs", f"&head_sha={commit}")
 
 
 def is_green(one, jobs):
@@ -239,7 +244,7 @@ def judge(commit, change):
     # Only the owner's account and its agents can speak for a change.
     comments = [c["body"] for page in pages(f"{about}/comments") for c in page if c["author_association"] == "OWNER"]
     # As pairs, since jobs of two workflows can share a name.
-    checks = [(c["name"], c["conclusion"]) for page in pages(f"{about}/check-runs") for c in page["check_runs"]]
+    checks = [(c["name"], c["conclusion"]) for c in listing(f"{about}/check-runs", "check_runs")]
     waiting = []
     for workflow in AFTER if any(file.startswith(TESTED) for file in files) else ():
         for last in last_ended(workflow, main):
