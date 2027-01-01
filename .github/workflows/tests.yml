@@ -499,9 +499,11 @@ jobs:
           PARTS: ${{ strategy.job-total }}
         run: python3 tools/ci/shares.py give "$PART" "$PARTS"
 
-      # Never overwritten, since a second attempt hands nothing over.
+      # Never overwritten, since a second attempt hands nothing over. If this fails, the others take them from another part, or
+      # make them too. That costs only time.
       - name: Hand them to the other parts
         if: ${{ steps.given.outputs.given }}
+        continue-on-error: true
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: steps-${{ matrix.part }}
