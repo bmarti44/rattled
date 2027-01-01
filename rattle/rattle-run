@@ -207,12 +207,25 @@ claims='' work='' probe='' staging='' numbered='' candidate=''
 # Linux, or on a Mac. A link may go too, since what it leads to stays. The compiler does the same for its own outputs (find_old in
 # compiler/cli/src/outputs.rt).
 is_old() {
-  local start
-  # On a Mac, an empty file can have a second fork with something in it.
-  if [[ -L $1 || -f $1 && ! -s $1 && ! -s $1/..namedfork/rsrc ]]; then return 0; fi
+  local start fork=$1/..namedfork/rsrc LC_ALL=C
+  # On a Mac, an empty file can have a second fork with something in it. A path of 1024 bytes or more can't show that.
+  if [[ -L $1 || -f $1 && ! -s $1 && ! -s $fork && ${#fork} -lt 1024 ]]; then return 0; fi
   [[ -f $1 && -r $1 ]] || return 1
   start=$(head -c 4 < "$1" | od -An -tx1 | tr -d ' \n') || return 1
   [[ $start == 7f454c46 || $start == cffaedfe ]]
+}
+
+# Whether FILE is such a program, and still the one that was looked at, or nothing. Then `seen` is empty. If that can't be told,
+# it says why, and FILE stays.
+identity=(env LC_ALL=C stat -c '%d %i %s %y')
+stat --version > /dev/null 2>&1 || identity=(env LC_ALL=C stat -f '%d %i %z %Fm') # macOS has another one
+may_go() {
+  if ! seen=$("${identity[@]}" -- "$1" 2>&1); then
+    [[ $seen == *': No such file or directory' ]] || { echo "$seen" >&2; return 1; }
+    seen=''
+    return
+  fi
+  is_old "$1" && [[ $("${identity[@]}" -- "$1" 2> /dev/null) == "$seen" ]]
 }
 
 clean_up() {
@@ -329,13 +342,13 @@ if [ -n "$output" ]; then
   )
   # A session's previous program is the compiler's to remove.
   for file in ${watch:+"$output.partial"} "$output"; do
-    if [[ -e $file || -L $file ]] && ! is_old "$file"; then
+    if ! may_go "$file"; then
       echo "error: $file is there and isn't a program, so it stays. Give --output another name" >&2
       exit 2
     fi
   done
   # Once the output name is valid, a failed build must never leave the previous program there.
-  rm -f -- "${output:?}"
+  [ -z "$seen" ] || rm -f -- "${output:?}"
 fi
 # Even a broken compiler link must leave no previous program at a valid output path.
 if [[ -z $rattle || ! -f $rattle ]]; then
@@ -572,7 +585,7 @@ if [ -n "$output" ]; then
   [[ $to == /* ]] || to=./$to
   # Nothing ever loses its name to a link. But some file systems have none, and another build may have been faster.
   link "$from" "$to" 2> /dev/null && exit
-  if [[ -L $to ]] || { [[ -e $to ]] && ! is_old "$to"; }; then
+  if [[ -L $to ]] || ! may_go "$to"; then
     echo "error: something else has come to lie at $output, so it stays, and the program isn't written. Give --output another name" >&2
     exit 2
   fi

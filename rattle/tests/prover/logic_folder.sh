@@ -51,6 +51,20 @@ refused 'a part of a line'
 { cat "$mark" && echo 'my notes'; } > "$work/other/begun"
 refused 'notes after a mark'
 
+# A folder that can't be listed isn't empty.
+for files in 'begun libraries' libraries; do
+  mkdir "$work/closed"
+  for it in $files; do echo 'my notes' > "$work/closed/$it"; done
+  chmod 300 "$work/closed"
+  fails timeout 60 "${begins[@]}" "$work/closed" || { echo "it goes on in a folder that it can't list"; exit 1; }
+  chmod 700 "$work/closed"
+  for it in $files; do
+    grep -qx 'my notes' "$work/closed/$it" || { echo "my notes in $it are gone from a folder that it can't list"; exit 1; }
+  done
+  [ "$(ls "$work/closed" | wc -l)" -eq "$(wc -w <<< "$files")" ] || { echo "it left a file in a folder that it can't list"; exit 1; }
+  rm -r "$work/closed"
+done
+
 # What a link leads to stays, whether it is a symbolic one or another name of the same file.
 for kind in symbolic hard; do
   cp "$mark" "$work/copy"
