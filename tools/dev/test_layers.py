@@ -66,7 +66,8 @@ class Layers(unittest.TestCase):
             command = build.call_args.args[0]
             self.assertTrue(build.call_args.kwargs["check"])
             self.assertEqual([word for word in command if word.startswith("//")], ["//library/std:std"])
-            for word in ("--output_groups=crate_contracts", "--define=proof_times=on", shares.MODE, shares.tests.shared()):
+            profile = f"--profile={Path('profile-layers.gz').resolve()}"  # beside what measure.py writes, for the same report
+            for word in ("--output_groups=crate_contracts", "--define=proof_times=on", shares.MODE, shares.tests.shared(), profile):
                 self.assertIn(word, command)
             self.assertEqual(set(json.loads(self.outputs()["fresh"])), set(STEPS))
             self.assertTrue(self.outputs()["name"].endswith("-timed"))
