@@ -159,6 +159,23 @@ class ReportTest(unittest.TestCase):
             kept, _ = self.report(jobs)
             self.assertEqual(kept["jobs"][0]["longest"], "Take, 7", late)
 
+    def test_what_an_earlier_attempt_kept_is_left_out(self):
+        """The job ran from the 960th second to the 1200th. Of an artifact all is from one attempt."""
+        at = {"steps": [], "started_at": "1970-01-01T00:16:00Z", "completed_at": "1970-01-01T00:20:00Z"}
+        job = [{"name": "all tests", "conclusion": "success", **at}]
+        said = "costs-all-tests isn't counted: it is from another time than its job, so an earlier attempt kept it"
+        for began, counts in ((956, True), (1204, True), (954, False), (1206, False), (600, False)):
+            for name, start in (("large", 1000), ("rest", began)):
+                ledger = book(name=name, began=start, programs={name: [1, 30]})
+                self.keep(f"costs-all-tests/costs-{name}.json.gz", ledger)
+            self.keep("costs-all-tests/times-rest.log.gz", b"damaged")
+            kept, _ = self.report(job)
+            self.assertEqual((kept["seconds"], kept["commands"]), (60, [2, 2]) if counts else (0, [0, 0]), began)
+            self.assertEqual([it for it in kept["problems"] if "isn't counted" in it], [said] * (not counts))
+            self.assertEqual([(row["job"], row["measured"]) for row in kept["jobs"]], [("all tests", counts)])
+            self.assertEqual([it for it in kept["problems"] if "times-rest" in it] != [], counts, "nor does the rest of it count")
+            self.assertEqual(self.report()[0]["seconds"], 60, "without GitHub's word on its time nobody can say")
+
     def test_what_is_missing_is_named(self):
         self.keep("part-1/costs-part-1.json.gz", book(programs={"a": [1, 9]}, failed_looks=[3, "OSError('planted')"]))
         at = {"steps": [], "started_at": "1970-01-01T00:16:00Z", "completed_at": "1970-01-01T00:20:00Z"}

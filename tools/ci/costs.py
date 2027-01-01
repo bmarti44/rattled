@@ -21,6 +21,7 @@ beside each other, so the sum of their minutes says what they cost and not how l
 
 import gzip
 import json
+import math
 import os
 import re
 import sys
@@ -379,10 +380,15 @@ def report(folder, jobs_file=None):
     problems, github = [], {}
     if jobs_file:
         github = of_github(jobs_file, problems)
-    folders = sorted(it for it in folder.iterdir() if it.is_dir()) if folder.is_dir() else []
-    jobs = defaultdict(list)
-    for it in folders:
-        if commands := job(it, problems):
+    folders, jobs = [], defaultdict(list)
+    for it in sorted(it for it in folder.iterdir() if it.is_dir()) if folder.is_dir() else ():
+        commands, (start, end, _) = job(it, problems), github.get(called(it.name), (0, math.inf, ()))
+        # If a job that was started again keeps nothing, GitHub still has what it kept before. The two clocks can differ a little.
+        if any(not start - 5 <= command.began <= end + 5 for command in commands):
+            problems.append(f"{it.name} isn't counted: it is from another time than its job, so an earlier attempt kept it")
+            continue
+        folders.append(it)
+        if commands:
             jobs[called(it.name)] += commands
     commands = [it for each in jobs.values() for it in each]
     items, others = ranking(jobs), Counter()
