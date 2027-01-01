@@ -868,7 +868,7 @@ class Workflow(unittest.TestCase):
             re.findall(r"(?ms)^  ([a-z0-9-]+):\n(.*?)(?=^  (?:# .*\n  )*[a-z0-9-]+:\n|\Z)", self.text.partition("\njobs:\n")[2])
         )
         self.assertLessEqual({"compiler", "test", "all-tests"}, set(jobs))
-        self.assertEqual(jobs["all-tests"].count("needs.compiler.outputs.sharing"), 4)
+        self.assertEqual(jobs["all-tests"].count("needs.compiler.outputs.sharing"), 2)  # for the x86-64 parts alone
         gate = (ROOT / ".github/workflows/antt.yml").read_text(encoding="utf-8")
         head, _, its_jobs = gate.partition("\njobs:\n")
         its_jobs = dict(re.findall(r"(?ms)^  ([a-z]+):\n(.*?)(?=^  [a-z]+:\n|\Z)", its_jobs))

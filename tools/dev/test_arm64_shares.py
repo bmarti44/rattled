@@ -5,6 +5,7 @@
 import ast
 import contextlib
 import io
+import itertools
 import json
 import os
 import re
@@ -32,6 +33,7 @@ import target_proofs as proofs  # noqa: E402
 
 ASSEMBLER = "//compiler/backend/x86/assembler:assembler"
 SOURCE = "//compiler/cli/source-hash:compiler_source"
+COMPARES = "Require equal files for equal keys, and that a tenth of what they took from each other came out the same twice"
 
 
 def label_of(word, package=""):
@@ -1048,6 +1050,41 @@ class BesideAnArchive(Run):
                 self.refused(f"part {name} began {self.both[0]} and didn't end it, {made}", notice=True)
                 self.start_again()
 
+    def shares_nothing(self, name):
+        """Its run hands nothing over, and it found no archive. It makes all and packs that for later runs."""
+        os.chdir(self.root / name)
+        Path("rattle", kept_proofs.KEPT).mkdir()
+        self.build(name, self.all_steps(name))
+        proofs.compare(*name.rsplit("-", 1), "success")
+        self.report(name, shared="")
+
+    def made_again(self, name):
+        """As the one above, started again. It looks for no archive and leaves none."""
+        os.chdir(self.root / name)
+        with mock.patch.dict(os.environ, GITHUB_RUN_ATTEMPT="2"):
+            self.build(name, self.all_steps(name))
+            self.report(name, shared="")
+
+    def test_jobs_that_share_nothing_are_compared_all_the_same(self):
+        """As on a large machine, or after a disagreement. Once a green run could pack two different proofs of one key."""
+        step, key = self.both[4], self.key(self.both[4], PLAIN)
+        self.wrong = {(PLAIN, step): b"wrong"}
+        ways = (self.shares_nothing, self.made_again, self.lookup_failed)
+        for one, other in itertools.combinations_with_replacement(ways, 2):
+            with self.subTest(one=one.__name__, other=other.__name__):
+                one(PLAIN)
+                other(ORDERED)
+                self.assertFalse([*self.root.rglob("disagreement-*")], "each job sees only its own")
+                self.refused(f"part {PLAIN} made {step}, but part {ORDERED} made another file with the same key {key}", notice=True)
+                self.start_again()
+        self.wrong = {}
+        for name in pairs.JOBS:
+            self.shares_nothing(name)
+            self.assertEqual(len([*Path("rattle", proofs.FOLDER).iterdir()]), len(self.all_steps(name)))
+        said = len(self.said.getvalue())
+        self.compare()
+        self.assertEqual(self.said.getvalue()[said:], "")
+
     def test_two_files_for_one_key_in_an_archive_and_from_here(self):
         """Two configurations can have the same step and key. Neither file may take the place of the other."""
         self.found(PLAIN, took=self.both[3:9])
@@ -1230,8 +1267,8 @@ class Workflow(Run):
         return text.partition(f"      - name: {name}\n")[2].partition("\n      - ")[0]
 
     def condition(self, name, text=None):
-        [found] = re.findall(r"(?m)^        if: \$\{\{ (.*) \}\}$", self.step(name, text))
-        return found
+        [found] = re.findall(r"(?ms)^        if: (?:>-\n +)?\$\{\{ (.*?) \}\}$", self.step(name, text))
+        return " ".join(found.split())
 
     def test_the_script_knows_the_jobs_and_their_names(self):
         self.assertEqual({f"{target}-{loads}" for target, loads in self.matrix}, {*pairs.JOBS})
@@ -1293,8 +1330,8 @@ class Workflow(Run):
             self.assertEqual(self.sharing(), (1, ""))
             (checked / left).unlink()
 
-    def test_each_job_of_such_a_run_reports_and_the_last_one_always_compares(self):
-        always = "!cancelled() && needs.compiler.outputs.sharing"
+    def test_each_job_of_a_branch_reports_and_the_last_one_always_compares(self):
+        always = "!cancelled() && env.REPORTS"
         reporting = self.step("Record which steps this job made and which it took")
         self.assertEqual(self.condition("Record which steps this job made and which it took"), always)
         # Without the word a job says that it shared nothing. Then the last job has nothing to compare, and is green.
@@ -1303,16 +1340,108 @@ class Workflow(Run):
         self.assertEqual(self.condition("Keep that for the last job"), always)
         self.assertIn("\n          overwrite: true", self.step("Keep that for the last job"))
         self.assertNotIn("overwrite", self.step(pairs.HANDING))
-        checked = "!cancelled() && steps.checkout.outcome == 'success' && needs.compiler.outputs.sharing"
+        branch = "github.ref_type == 'branch' && github.ref_name != 'main'"
+        self.assertEqual(self.jobs.count(f"\n      REPORTS: ${{{{ {branch} && 'yes' || '' }}}}\n"), 1)
+        checked = f"!cancelled() && steps.checkout.outcome == 'success' && {branch}"
         for name in (
             "Get what the ARM64 jobs made and took",
-            "Require that a tenth of what they took from each other came out the same twice",
+            COMPARES,
         ):
             self.assertEqual(self.condition(name, self.last), checked)
             self.assertNotIn("continue-on-error", self.step(name, self.last))
         self.assertIn("\n          pattern: loads-*\n          path: loads\n", self.last)
         self.assertIn("run: python3 tools/ci/arm64_shares.py compare loads", self.last)
         self.assertRegex(self.last, r"(?m)^    needs: .*\barm64\b")
+
+    def value(self, text, known):
+        """What GitHub makes of an expression. There a name that is wrong is an empty word, and here an error."""
+        text = re.sub(r"[a-z]+(?:\.\w+)+|[a-z]+\(\)", lambda word: repr(known[word[0]]), text)
+        return eval(re.sub(r"!(?!=)", "not ", text.replace("&&", "and").replace("||", "or")), {})
+
+    def runs(self, name, known, text=None):
+        return bool(self.value(self.condition(name, text), known))
+
+    def way(self, *, kind, branch, machine, allowed, attempt, lookup, zstd):
+        """Which comparisons run, in the words of the tables, for a run and one of its ARM64 jobs, by the workflow's own lines."""
+        known = {"github.ref_type": kind, "github.ref_name": branch, "github.run_attempt": 1, "inputs.machine": machine}
+        known |= {"cancelled()": False, "needs.test.result": "success"}
+        share = self.runs("Have the test jobs hand each other proofs, unless two differed lately", known, self.text)
+        sharing = "yes" if share and allowed else ""
+        known |= {"needs.compiler.outputs.sharing": sharing, "github.run_attempt": attempt}
+        # The job for ARM64.
+        [reports] = re.findall(r"\n      REPORTS: \$\{\{ (.*) \}\}\n", self.jobs)
+        known["env.REPORTS"] = reports = self.value(reports, known)
+        outcome = "skipped"
+        if self.runs("Look for this compiler's target proofs in a full run that reached main", known):
+            outcome = "success" if zstd and lookup != "fails" else "failure"
+        found = "5" * 64 if outcome == "success" and lookup == "finds one" else ""
+        known |= {"steps.earlier.outcome": outcome, "steps.earlier.outputs.found": found}
+        share = ""
+        if self.runs("Share with the job with the other loads, unless an earlier run has the proofs", known):
+            share = self.sharing(zstd=zstd, earlier=outcome)[1].strip().removeprefix("share=")
+        known["steps.sharing.outputs.share"] = share
+        _, whole = self.asked(LINUX, "plain", SHARED=share, EARLIER=outcome, REPORTS=reports, ZSTD=zstd)
+        [mode] = [word.rpartition("=")[2] for word in whole if "checked=" in word]
+        itself = self.runs("Compare the target proofs made again", known)
+        reports = ("Record which steps this job made and which it took", "Keep that for the last job")
+        reported = [self.runs(step, known) for step in reports]
+        # The last job, if all others are green and if one is red.
+        steps = {
+            "Require a fresh match for each library step taken": "`shared_library.py`",
+            "Require two equal copies made in this run for each step taken": "`shares.py`",
+            COMPARES: "`arm64_shares.py`",
+        }
+        ends = []
+        for known["success()"] in (True, False):
+            known["steps.checkout.outcome"] = "success" if self.runs("Get the commit", known, self.last) else "skipped"
+            ends.append([script for step, script in steps.items() if self.runs(step, known, self.last)])
+            reported.append(self.runs("Get what the ARM64 jobs made and took", known, self.last))
+        self.assertEqual(*ends)
+        *parts, last = ends[0] or ["none"]
+        arm64 = last == steps[COMPARES]
+        parts += [] if arm64 else [last]
+        self.assertEqual({*reported}, {arm64}, "a report that nobody makes, keeps, gets or compares")
+        run = {"main": "`main`", "work": "A branch", "v1": "A tag"}[branch]
+        if branch == "work":
+            run += ", on a large machine" if machine else ", and the parts share" if sharing else ", and they share nothing"
+        elif kind == "tag" or machine:
+            run = "A tag, or `main` on a large machine"
+        run = (run, *(parts or ["none"]), last if arm64 else "none")
+        if not arm64:
+            self.assertEqual((mode, itself), ("off", False), "it keeps or takes proofs that nobody compares")
+            return run, None
+        its = "and the parts share" if sharing else "and they share nothing"
+        job = {"skipped": f"Started again, {its}", "failure": "Its search failed"}.get(outcome, f"Found none, {its}")
+        job = "Has no `zstd`" if not zstd else "Found an earlier archive" if found else job
+        by = "by key, with the rules on makers and the tenth" if share else "by key"
+        by = by if mode in ("targets", "run") else "nothing, since its steps have no key. The run warns of it"
+        return run, (job, f"`{mode}`", "`target_proofs.py`" if itself else "none", by)
+
+    def test_the_tables_of_the_threat_model_say_which_comparison_runs(self):
+        """For each way that a full run and a job can go. Once two ARM64 jobs could pack what nobody compared."""
+        text = (ROOT / "rattle/docs/THREAT_MODEL.md").read_text(encoding="utf-8")
+        text = text.partition("\n#### Which comparison of proofs runs in Tests\n")[2].partition("\n[`./dev merge")[0]
+        tables = re.findall(r"(?:\|.*\n)+", re.sub(r"\[(.*?)\]\(.*?\)", r"\1", text))
+        told = [[tuple(line.strip("| ").split(" | ")) for line in table.splitlines()[2:]] for table in tables]
+        os.chdir(self.root / PLAIN)
+        Path("rattle", kept_proofs.KEPT).mkdir()
+        ways = {
+            "kind, branch": (("branch", "work"), ("branch", "main"), ("tag", "v1")),
+            "machine": ("", "large"),
+            "allowed": (True, False),
+            "attempt": (1, 2),
+            "lookup": ("finds one", "finds none", "fails"),
+            "zstd": ("yes", ""),
+        }
+        runs, jobs = {}, {}
+        for (kind, branch), *others in itertools.product(*ways.values()):
+            how = {"kind": kind, "branch": branch} | dict(zip([*ways][1:], others, strict=True))
+            with self.subTest(**how):
+                run, job = self.way(**how)
+                self.assertEqual(runs.setdefault(run[0], run), run)
+                if job:
+                    self.assertEqual(jobs.setdefault(job[0], job), job)
+        self.assertEqual([sorted(table) for table in told], [sorted(table.values()) for table in (runs, jobs)])
 
     def test_no_test_runs_before_the_steps_are_handed_over(self):
         order = [self.jobs.index(f"arm64_shares.py {action} ") for action in ("prove", "give", "take", "report")]
@@ -1334,7 +1463,7 @@ class Workflow(Run):
         script = fill(self.step("Prove").partition("        run: |\n")[2]).replace("${{ matrix.targets }}", "//a:a_test")
         said = "measure() { printf '%s\\n' \"$@\"; }\ncommand() { [[ $* = '-v zstd' && $ZSTD ]]; }\n"
         said += script.replace("tools/ci/measure.py", "measure")
-        clean = {"PATH": os.environ["PATH"], "EARLIER": "success", "SHARED": "", "SHARING": "yes", "ZSTD": "yes"} | variables
+        clean = {"PATH": os.environ["PATH"], "EARLIER": "success", "SHARED": "", "REPORTS": "yes", "ZSTD": "yes"} | variables
         ran = REALLY_RUN(["bash", "-euc", said], env=clean, capture_output=True, text=True, check=True).stdout.split()
         self.assertEqual(ran[:4], ["arm64", "tools/ci/tests.py", "1", "1"])
         [line] = re.findall(r"run: tools/ci/measure\.py arm64-half python3 (.*arm64_shares\.py prove .*)", self.jobs)
@@ -1365,20 +1494,19 @@ class Workflow(Run):
                 self.assertEqual({word for word in command if "define" in word}, words)
                 self.assertIn(f"--sandbox_writable_path={marks}", command)
             self.assertIn("--cache_test_results=no", whole)
-            for sharing, earlier_one, zstd, mode in (
+            for reports, earlier_one, zstd, mode in (
                 ("yes", "success", "yes", "targets"),
-                ("", "success", "yes", "targets"),
                 ("yes", "failure", "yes", "run"),
                 ("yes", "cancelled", "yes", "run"),
+                ("yes", "skipped", "yes", "run"),
                 ("yes", "failure", "", "note"),  # the lookup needs zstd too
-                ("", "failure", "yes", "off"),
                 ("", "skipped", "yes", "off"),
+                ("", "skipped", "", "off"),
             ):
-                _, whole = self.asked(target, loads, SHARING=sharing, EARLIER=earlier_one, ZSTD=zstd)
+                _, whole = self.asked(target, loads, REPORTS=reports, EARLIER=earlier_one, ZSTD=zstd)
                 self.assertEqual([word for word in whole if "checked=" in word], [f"--define=checked={mode}"], earlier_one)
                 self.assertEqual(f"--define=begun={marks}" in whole, mode != "off")
         # A variable that is misspelt there is empty.
-        self.assertIn("\n          SHARING: ${{ needs.compiler.outputs.sharing }}\n", self.step("Prove"))
         self.assertIn("\n          EARLIER: ${{ steps.earlier.outcome }}\n", self.step("Prove"))
         self.assertIn("\n          SHARED: ${{ steps.sharing.outputs.share }}\n", self.step("Prove"))
 

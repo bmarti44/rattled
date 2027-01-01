@@ -814,7 +814,8 @@ exit "$4"
         self.assertLess(final.index(instead), final.index("tools/ci/tests.py rest found"))
         gate = final.index("Fail unless each job that this one needs has passed")
         self.assertLess(gate, final.index(compare))
-        when = "success() || (!inputs.machine && github.ref_type == 'branch' && needs.test.result != 'skipped')"
+        # Also on a large machine, since the ARM64 jobs of that run can take proofs too.
+        when = "success() || (github.ref_type == 'branch' && needs.test.result != 'skipped')"
         self.assertEqual(final[gate : final.index(compare)].count(when), 1)
         self.assertIn("Get the commit\n        id: checkout", final)
         self.assertIn("Get the results\n        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}", final)

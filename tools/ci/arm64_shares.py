@@ -25,9 +25,11 @@ A job does this only if the parts of the run share too (shares.py), and if it fo
 file, this one makes the steps itself. An archive for later runs has what the job made and what it took from the other. Both are
 of the same run, and only a green one can supply another.
 
-A job that found an archive reports what it made and took all the same, and so does one whose search for an archive failed. What
-came out of an archive never counts as a copy of this run. But the last job compares it with every other copy of the same step
-and key, as it does all that these jobs made, took or were offered (receipts.py).
+All four report what they made and took in each run on a branch but main, also if they share nothing, as on a large machine, if
+a job found an archive, if its search for one failed, or if it was started again. The last job compares every copy of the same
+step and key that they made, took or were offered (receipts.py). What came out of an archive never counts as a copy of this run.
+Only what is said above of makers and of the tenth is about jobs that share. ../../rattle/docs/THREAT_MODEL.md has a table of
+which comparison runs when.
 """
 
 import json
