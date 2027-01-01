@@ -115,12 +115,12 @@ def digest(names):
     return hashlib.sha256(json.dumps(sorted(names)).encode()).hexdigest()
 
 
-def missing(accounts):
-    """What is wrong with the accounts of all shares: nothing if each program and test was given to exactly one."""
+def missing(accounts, parts):
+    """What is wrong with the accounts of so many shares: nothing if each program and test was given to exactly one."""
     if not accounts:
         return ["there is no account"]
-    parts, everything = accounts[0]["share"][1], accounts[0]["all"]
-    wrong = []
+    everything = accounts[0]["all"]
+    wrong = [] if everything.get("", [0])[0] else ["no test program was to run"]
     if sorted(a["share"] for a in accounts) != [[part, parts] for part in range(1, parts + 1)]:
         wrong.append(f"these aren't the shares 1 to {parts}: " + ", ".join("{}/{}".format(*a["share"]) for a in accounts))
     if any(a["all"] != everything for a in accounts):
