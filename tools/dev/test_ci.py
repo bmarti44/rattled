@@ -2086,41 +2086,18 @@ esac
         ]
         self.assertIn(asked, looking)
 
-    def test_only_a_branch_run_leaves_out_module_files(self):
-        """And every command of its proof steps says so, since that is in their keys."""
-        for asked, more in (("needed", ["--define=module_files=needed"]), ("", []), ("all", [])):
-            with mock.patch.dict(os.environ, MODULE_FILES=asked, PROOF_TIMES=""):
-                self.assertEqual(kept_proofs.of_steps(), more)
-            with mock.patch.dict(os.environ, MODULE_FILES=asked, PROOF_TIMES="on"):
-                self.assertEqual(kept_proofs.of_steps(), ["--define=proof_times=on", *more])
-        for script in ("tests", "shares", "target_proofs"):
+    def test_only_parts_that_share_leave_out_module_files(self):
+        """And they ask for it in shares.py alone, which has another part make the files. Trials, main and releases have all."""
+        said = subprocess.check_output(
+            ["git", "grep", "-l", "define=unfiled", "--", ".github", "tools", "rattle"], cwd=CI.parents[1]
+        )
+        self.assertEqual(
+            said.decode().split(),
+            ["tools/ci/shares.py", "tools/dev/check_kept.py", "tools/dev/test_ci.py", "tools/dev/test_shares.py"],
+        )
+        for script in ("shares", "tests"):
             text = (CI / f"{script}.py").read_text(encoding="utf-8")
-            self.assertEqual((text.count("kept_proofs.of_steps()"), text.count("kept_proofs.timed()")), (1, 0), script)
-
-        condition = "${{ github.ref_type == 'branch' && github.ref_name != 'main' && 'needed' || '' }}"
-        workflows = CI.parents[1] / ".github/workflows"
-        for file in workflows.glob("*.yml"):
-            text = file.read_text(encoding="utf-8")
-            self.assertNotIn("module_files", text, file)
-            self.assertEqual(text.count("MODULE_FILES"), 2 if file.name == "tests.yml" else 0, file)
-        text = (workflows / "tests.yml").read_text(encoding="utf-8")
-        for job in ("test", "arm64"):
-            head = text.split(f"\n  {job}:\n")[1].split("\n    steps:\n")[0]
-            self.assertIn(f"\n      MODULE_FILES: {condition}", head, job)
-            self.assertIn("if: ${{ !inputs.targets }}", head, job)  # so a trial has all files, unless its targets say otherwise
-
-    def test_some_crates_of_the_compiler_always_have_module_files(self):
-        """Or nothing before a release would have AnTT read back the files of the compiler's modules."""
-        rattle = CI.parents[1] / "rattle"
-        text = (rattle / "bazel/proofs.bzl").read_text(encoding="utf-8")
-        always = re.findall(r'"(//[^"]+)"', text.partition("\n_ALWAYS_WITH_FILES = [\n")[2].partition("\n]\n")[0])
-        self.assertGreaterEqual(len(always), 4)
-        shared = json.loads((CI / "shares.json").read_text(encoding="utf-8"))
-        for label in always:
-            package, name = label.removeprefix("//").split(":")
-            self.assertTrue(package.startswith("compiler/"), label)
-            self.assertIn(f'name = "{name}"', (rattle / package / "BUILD.bazel").read_text(encoding="utf-8"))
-            self.assertTrue(any(label in group for group in shared), f"{label} isn't proved twice in a run that shares")
+            self.assertEqual(text.count("unfiled(part, parts)"), {"shares": 2, "tests": 1}[script])
 
     def test_whoever_reads_module_files_looks_whether_there_are_any(self):
         rattle = CI.parents[1] / "rattle"

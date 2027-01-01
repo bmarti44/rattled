@@ -24,26 +24,26 @@ def paths(name):
     return [name, *(name + more for more in (".below", ".layouts", ".records") if name.endswith(".contracts"))]
 
 
-def row(what, name, key="", data=b"proof", *, files=None, configuration="k8-opt", early=False):
+def row(what, name, key="", data=b"proof", *, files=None, configuration="k8-opt", early=False, modules=""):
     """As `receipts.read` gives it. `data` is the archive, and what each of its files holds if `files` doesn't say that."""
     files = files or dict.fromkeys(paths(name), data)
     outputs = {path: sha(content) if what != "began" else "" for path, content in files.items()}
     archive = sha(data) if key and what != "began" else ""
-    return receipts.Step(f"{next(NUMBERS):08}", what, f"bazel-out/{configuration}/bin", name, key, archive, outputs, early)
+    return receipts.Step(f"{next(NUMBERS):08}", what, f"bazel-out/{configuration}/bin", name, key, archive, outputs, early, modules)
 
 
 def write(rattle, it, what=""):
     """Its receipt, or another one of the same step."""
-    hashes = [it.key, it.archive if what != "began" else ""]
+    hashes = [it.key, *((it.archive, it.modules) if what != "began" else ("", ""))]
     lines = [f"{digest if what != 'began' and digest else '-'}  {path}" for path, digest in it.outputs.items()]
     file = rattle / receipts.BEGUN / f"{it.id}.{what or it.what}"
     file.parent.mkdir(parents=True, exist_ok=True)
     file.write_text("\n".join([it.configuration, it.step, *(digest or "-" for digest in hashes), *lines]) + "\n", encoding="utf-8")
 
 
-def leave(rattle, what, name, key="", data=b"proof", *, files=None, configuration="k8-opt", kind="record"):
+def leave(rattle, what, name, key="", data=b"proof", *, files=None, configuration="k8-opt", kind="record", modules=""):
     """All that the step leaves: its files, its record if it has a key, and its receipts. One that was made also began."""
-    it = row(what, name, key, data, files=files, configuration=configuration)
+    it = row(what, name, key, data, files=files, configuration=configuration, modules=modules)
     if key:
         record = rattle / it.place(f"{name}.{kind}")
         shutil.rmtree(record, ignore_errors=True)

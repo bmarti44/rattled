@@ -33,7 +33,7 @@ for crate in $listed; do
   for step in $steps; do
     [ -d "$own.$step.cache" ] || { echo "error: no $step of $crate in $bin, so nothing shows that it was proved" >&2; exit 1; }
     [ ! -e "$own.$step.cache/no-module-files" ] || {
-      echo "error: the $step of $crate left no module files in $bin, so no kernel can check it again. Build it without --define module_files=needed" >&2
+      echo "error: the $step of $crate left no module files in $bin, so no kernel can check it again. Build it without --define unfiled" >&2
       exit 1
     }
     # antt-core reads only the files right in it and in its `long`.
