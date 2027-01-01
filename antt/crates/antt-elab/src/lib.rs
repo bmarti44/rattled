@@ -36,6 +36,9 @@
     reason = "a signature that leaves out the `'t` of a name's table (`names::Brand`) is given a new one there, and then nothing holds the name to its table"
 )]
 
+/// For a trial: who wants to hear which declaration this thread is about to check.
+pub static TELLS: std::sync::OnceLock<fn(&str)> = std::sync::OnceLock::new();
+
 mod appended;
 pub mod artifact;
 pub mod ast;

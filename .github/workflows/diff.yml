@@ -1,13 +1,9 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
 name: Diff
 
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
 
 permissions:
   contents: read
@@ -17,36 +13,89 @@ defaults:
     shell: bash
 
 jobs:
-  diff:
+  compiler:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 100
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
+          fetch-depth: 2
+      - run: bash trial/job.sh check
+      - name: See whether the profiler tells the truth
+        run: bash trial/job.sh self-test
+      - name: Make room
+        run: |
+          source tools/ci/make-room 8
+          wait "$!"
+      - name: Build this commit's compiler
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
+        run: bash trial/job.sh compiler
+      - name: Hand it to the other jobs
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: difference
-          path: difference
+          name: trial-compiler
+          path: arms
+          retention-days: 3
+          if-no-files-found: error
+      - name: Keep the results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: trial-built
+          path: results
+          retention-days: 7
+          if-no-files-found: ignore
+
+  steps:
+    needs: compiler
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        crate: [proof_terms, simplify, resolve]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - run: bash trial/job.sh check
+      - name: Make room
+        run: |
+          source tools/ci/make-room 20
+          wait "$!"
+      - name: Get the compiler
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: trial-compiler
+          path: arms
+      - run: bash trial/job.sh take
+      - name: Make the theorem as a build does
+        run: bash trial/job.sh build ${{ matrix.crate }}
+      - name: Run its step with the profile
+        run: bash trial/job.sh run ${{ matrix.crate }} profiled
+      - name: Keep the profile
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: trial-profile-${{ matrix.crate }}
+          path: results
+          retention-days: 30
+          if-no-files-found: ignore
+      - name: Name the callers
+        if: ${{ !cancelled() }}
+        timeout-minutes: 25
+        run: bash trial/job.sh symbols
+      - name: Run it without
+        if: ${{ !cancelled() }}
+        run: bash trial/job.sh run ${{ matrix.crate }} plain
+      - name: Keep the rest
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: trial-rest-${{ matrix.crate }}
+          path: results
+          retention-days: 30
+          if-no-files-found: ignore
