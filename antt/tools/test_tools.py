@@ -24,6 +24,8 @@ from collections import Counter
 from pathlib import Path
 from unittest import mock
 
+import tomllib
+
 ANTT = Path(__file__).resolve().parents[1]
 
 
@@ -735,7 +737,8 @@ class Division(unittest.TestCase):
 
     def test_the_long_tests_run_unless_it_is_a_landing(self):
         # Their marks and names are counted in the sources first.
-        (self.at / "antt/crates").symlink_to(ANTT / "crates")
+        for folder in ("crates", "kernels"):
+            (self.at / "antt" / folder).symlink_to(ANTT / folder)
         self.stand_in([name for name in self.long if name != "the_tests"])
         out, long = self.at / "out", "tools/par-tests/landing-skip-tests.txt"
         for arguments, option, share in (
@@ -759,15 +762,14 @@ class Division(unittest.TestCase):
         for tool in (ANTT / "tools").iterdir():
             if tool.name != "agda2antt":
                 (at / "tools" / tool.name).symlink_to(tool)
-        for file in (ANTT / "crates").rglob("*.rs"):
-            if mark in (text := file.read_text()):
-                copy = at / file.relative_to(ANTT)
-                copy.parent.mkdir(parents=True, exist_ok=True)
-                copy.write_text(text)
-        members = re.search(r"(?m)^members = \[(.*)\]$", (ANTT / "Cargo.toml").read_text())[1]
-        members = [it.strip(' "') for it in members.split(",")]
+        members = tomllib.loads((ANTT / "Cargo.toml").read_text())["workspace"]["members"]
         for member in members:
-            (at / member.rstrip("*") / "src").mkdir(parents=True, exist_ok=True)
+            (at / member.rstrip("*")).mkdir(parents=True, exist_ok=True)
+            for file in ANTT.glob(f"{member}/**/*.rs"):
+                if mark in (text := file.read_text()):
+                    copy = at / file.relative_to(ANTT)
+                    copy.parent.mkdir(parents=True, exist_ok=True)
+                    copy.write_text(text)
         self.stand_in([name for name in self.long if name != "the_tests"])
         self.assertIsInstance(self.run_it("--part=2/3")[0], Counter)
         for member in members:
