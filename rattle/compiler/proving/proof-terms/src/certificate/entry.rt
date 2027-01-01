@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a proof can be about any places of the panics.
+// Changed by the Rattled project: a proof can be about any places of the panics, and one equation
+// describes all callees.
 
 //! A function's start, and the certificate that makes its goal.
 
@@ -660,6 +661,7 @@ impl<'a> Builder<'a> {
             x.library("TypeMeanings"),
             types,
         );
+        let described = self.described_at_once([tables, types, callees], described);
         let (mut fields, mut hands) = (Vec::new(), (x.list(&[]), x.unit()));
         if self.does_io() {
             let handwork = self.declare_handwork();
@@ -739,6 +741,33 @@ impl<'a> Builder<'a> {
             return Ok(x.add(Node::Let(x.common("scene"), scene, x.value(&fields))));
         }
         Ok(x.value(&fields))
+    }
+
+    /// The proof that the table describes each callee, as one equation. It has only names, where antt
+    /// would write out a whole description for each callee.
+    fn described_at_once(&self, parts: [Expr<'a>; 3], each: Expr<'a>) -> Expr<'a> {
+        if self.takes_locks() || self.tables.callees.is_empty() {
+            return each;
+        }
+
+        let (x, [tables, types, callees]) = (self.exprs, parts);
+        let dangling = if self.does_io() {
+            x.list(&[])
+        } else {
+            self.dangling_lifetimes()
+        };
+        let stated = x.call("own_descriptions", &[self.own_givens(), callees]);
+        x.call(
+            "described_at_once",
+            &[
+                x.the("entry"),
+                tables,
+                dangling,
+                types,
+                callees,
+                x.constantly(stated),
+            ],
+        )
     }
 
     fn dangling_keys(&self) -> Vec<Expr<'a>> {

@@ -1,0 +1,67 @@
+-- Copyright 2027 the Rattled project
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What a table says of the callees is compared as it was before the two sides had names, and one equation
+-- says neither more nor less than one for each callee.
+mod Descriptions {𝓁} where
+from Prim.Native.Nat use suc, ℕ
+from RattleAssertions.Assertion {𝓁} use Resources
+from RattleChecker.Contracts {𝓁} use
+    AllDescribed, CalleeMeaning, DescribesAt, Description, all_described, bounds_before,
+    clauses_for, listed_descriptions, own_descriptions
+from RattleChecker.Generics.Meets {𝓁} use stated_bounds
+from RattleChecker.Meaning {𝓁} use
+    TypeMeaning, concrete_for, fixed_lifetimes, lifetime_for, scheme_name, without_dangling
+from RattleChecker.Tables {𝓁} use CalleeInfo, is_in_place
+from RattleDescriptions.Callable {𝓁} use Callable, Regions, passed_as
+from RattleOwnership.Builtin {𝓁} use HasBuiltins, concretes, field_names
+from RattleOwnership.Setting {𝓁} use
+    Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
+from RattleSep.Statements.Symbolic use Assigned, Frame, target_in
+from RattleSpecs.Contract {𝓁} use the_logic
+from RattleTyping.Givens {𝓁} use Givens
+from RattleTyping.Rules.Calls.Callees {𝓁} use Requirement, requirement
+from std.Bool use cond
+from std.List use List, [], map, ◌∷◌
+from std.Option use none, some
+from std.Path use refl, ◌≡◌
+
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄ (G : Givens) where
+  as_written :
+      (offered : (c : Callable) → Requirement c) (own : Regions) (F : Frame)
+      (types : List TypeMeaning) (listed : CalleeInfo) (f : CalleeMeaning G) (κ ρ : Regions)
+      (A : Assigned)
+      → let c = f.callable κ in
+        let it = c.stated (f.ghost κ) in
+        let parameters = field_names (map (scheme_name types ρ) listed.parameters) in
+        DescribesAt G offered own F types listed f κ ρ A ≡ (
+          ◌≡◌ {A = Description G c}
+            ((listed.receiver, parameters, offered c), (scheme_name types ρ listed.result,
+                passed_as listed.receiver (concretes parameters),
+                concrete_for types listed.result.type),
+              (map (lifetime_for ρ) f.positions, stated_bounds ρ listed),
+              target_in F A none listed.name, clauses_for G f λ _. [],
+              cond (is_in_place listed.receiver) none listed.pointer_use,
+              fixed_lifetimes own listed.fixed, (listed.dangling,
+              map (lifetime_for (without_dangling listed.dangling ρ)) f.positions))
+            ((c.receiver, it.parameters, requirement c), (it.result, c.parameters, c.result),
+              (it.lifetimes, bounds_before ρ f.witness_bounds it.outlives), some (f.target κ),
+              clauses_for G f κ, f.pointer_use, f.fixed, (f.dangling, it.lifetimes)))
+  as_written _ _ _ _ _ _ _ _ _ = refl
+
+  -- The other way is `all_described`.
+  at_once :
+      (own : Regions) (F : Frame) (types : List TypeMeaning) (listed : ℕ → CalleeInfo)
+      (callees : List (CalleeMeaning G))
+      → AllDescribed G own F types listed callees
+      → listed_descriptions G own F types listed callees ≡ own_descriptions G callees
+  at_once _ _ _ _ [] _ = refl
+  at_once own F types listed (f ∷ rest) each =
+      λ i. (λ κ A. each.0 κ A i, at_once own F types (λ n. listed (suc n)) rest each.1 i)
+
+  each_alone :
+      (own : Regions) (F : Frame) (types : List TypeMeaning) (listed : ℕ → CalleeInfo)
+      (callees : List (CalleeMeaning G))
+      → listed_descriptions G own F types listed callees ≡ own_descriptions G callees
+      → AllDescribed G own F types listed callees
+  each_alone = all_described G
