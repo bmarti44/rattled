@@ -93,7 +93,9 @@ def compare(work,out,arm,name,path):
         reference.parent.mkdir(parents=True,exist_ok=True)
         shutil.copyfile(path,reference)
     need(same(path,reference),f'{arm} failed to reproduce {name}')
-    old=work/'reference/A'/name
+    old=work/'reference'/os.environ.get('ENGINE_ORDER','A')[0]/name
+    if arm=='E':
+        need(same(work/'reference/D'/name,path),'page switch changed '+name)
     equal=same(old,path)
     with (out/'comparisons.jsonl').open('a') as f:
         row=dict(arm=arm,name=name,equal=equal,original=digest(old),actual=digest(path))
@@ -101,16 +103,37 @@ def compare(work,out,arm,name,path):
         f.write(json.dumps(row)+'\n')
 
 
-def require_equal(out):
+def control(work,out,name):
+    # Compare primary outputs literally as well as their complete manifests.
+    commands_here=commands(work/'actions.json',MEASURE)
+    check(work/'measuring.json',json.loads(json.dumps(commands_here)))
+    for label,(args,env) in commands_here.items():
+        need('ENGINE_SIDE' not in env,'unexpected path in a stamp control')
+        for i,arg in enumerate(args):
+            if arg!='--output':continue
+            actual=work/'bazel/execroot/_main'/args[i+1]
+            for file in ([actual/'libraries',actual/'begun'] if label=='logic' else [actual]):
+                need(same(work/'reference/A'/file.name,file),f'{name} differs at {file.name}')
+    check(out/(name+'.exact'),True)
+
+
+def require_equal(out,order=None):
+    order=order or os.environ['ENGINE_ORDER']
     reports=list(out.glob('*/comparisons.jsonl'))
-    need(len(reports)==10,'missing turns')
-    differences=[]
+    need({p.parent.name for p in reports}=={a+i for a in order for i in '12'},'missing turns')
     for log in sorted(reports):
         rows=[json.loads(line) for line in log.read_text().splitlines()]
         need({'core.theorem','reports.theorem','core.contracts','reports.verdict','begun','libraries'} <=
              {row['name'] for row in rows},'missing output comparison')
-        differences.extend((log.parent.name,row['name']) for row in rows if not row['equal'])
-    need(not differences,f'cross-build byte mismatch {differences}')
+        arm=log.parent.name[0]
+        need(all(row['arm']==arm for row in rows),'wrong arm')
+        if arm in (order[0],'N'):
+            need(all(row['equal'] for row in rows),'same-stamp byte mismatch')
+        else:
+            # E must already match D literally. D is the same executable.
+            key='D' if arm=='E' else arm
+            p=out/('control-'+key+'.exact')
+            need(p.is_file() and json.loads(p.read_bytes()) is True,'missing same-stamp comparison')
 
 
 def startup(binary, cwd):
@@ -160,10 +183,17 @@ def run(work,out,arm,label,action,mode):
         ret=subprocess.run(cmd,cwd=cwd,env=env,stdout=f,stderr=subprocess.STDOUT)
     lines=log.read_text(errors='replace').splitlines()
     prefix.with_suffix('.timers').write_text(''.join(x+'\n' for x in lines if x.startswith(
-        ('rattle-time-v1 ','antt-time-v1 ','proof-family-v1 ','engine-checked '))))
+        ('rattle-time-v1 ','antt-time-v1 ','proof-family-v1 ','engine-'))))
     if ret.returncode!=(41 if mode=='replay' else 0):
         print('\n'.join(lines[-20:]))
         raise RuntimeError(f'{prefix} exit {ret.returncode}')
+    if mode!='replay' and label=='theorem':
+        if arm in ('L','N'):
+            side='old' if arm=='L' else 'new'
+            need('engine-path cut '+side in lines,'missing prefix selector')
+            need(all(x.endswith(' '+side) for x in lines if x.startswith('engine-path ')),'wrong selector')
+        if arm in ('D','E'):
+            need('engine-pages '+arm in lines,'wrong page selector')
     if mode=='replay':
         seen=[x for x in lines if re.fullmatch('engine-checked [1-9][0-9]*',x)]
         need(len(seen)==1,'replay did not finish exactly once')
@@ -197,7 +227,10 @@ def run(work,out,arm,label,action,mode):
 def collect(work,out,arm,turn):
     train=turn=='learn'
     actions=commands(work/'actions.json',TRAIN if train else MEASURE)
-    check(work/('training.json' if train else 'measuring.json'),json.loads(json.dumps(actions)))
+    canonical=json.loads(json.dumps(actions))
+    for _,env in canonical.values():
+        need(env.pop('ENGINE_SIDE',None)==(arm if arm in ('L','N','D','E') else None),'wrong action path')
+    check(work/('training.json' if train else 'measuring.json'),canonical)
     binary=work/arm/'rattle'
     need(digest(binary)==digest(Path('rattle/build/rattle')), 'other compiler')
     here=out/turn if not train else out/arm
@@ -208,7 +241,7 @@ def collect(work,out,arm,turn):
         for i in range(1 if train or label not in ('small','verdict') else 3):
             run(work,here,arm,label,actions[label],'learn' if train else f'run{i}')
     if not train:
-        if turn=='A1':
+        if turn==os.environ['ENGINE_ORDER'][0]+'1':
             run(work,here,arm,'theorem',actions['theorem'],'record')
         check(out/'tape.json',{'sha256':digest(work/'frames'),'bytes':(work/'frames').stat().st_size})
         run(work,here,arm,'theorem',actions['theorem'],'replay')
@@ -229,10 +262,15 @@ def project(report,comparison,tiny):
 
 
 def summary(out):
+    order=os.environ['ENGINE_ORDER']
+    turns=[a+'1' for a in order]+[a+'2' for a in order[::-1]]
+    pairs={'AB':'fresh','AC':'stale','BC':'age_effect','AD':'combined','BD':'v3_effect',
+           'DE':'pages_effect','AE':'all','LN':'levels'}
+    selected={(order.index(a),order.index(b)):name for (a,b),name in pairs.items() if a in order and b in order}
     report={}
     for label in [*MEASURE,'startup']:
         rows=[]
-        for turn in ('A1','B1','C1','D1','E1','E2','D2','C2','B2','A2'):
+        for turn in turns:
             fold=out/turn
             if label=='startup':
                 row=json.loads((fold/'startup.json').read_text())
@@ -243,8 +281,7 @@ def summary(out):
                 row={k:sum(s[k] for s in samples)/n for k in samples[0]}
             rows.append(row)
         data={'observed':rows}
-        for i,j,name in [(0,1,'fresh'),(0,2,'stale'),(1,2,'age_effect'),(0,3,'combined'),(1,3,'v3_effect'),
-                         (3,4,'pages_effect'),(0,4,'all')]:
+        for (i,j),name in selected.items():
             block={}
             for k in rows[0]:
                 a=rows[i][k]+rows[-i-1][k]
@@ -254,9 +291,9 @@ def summary(out):
         report[label]=data
     (out/'summary.json').write_text(json.dumps(report,indent=1))
     for label,entry in report.items():
-        print(label, *(entry[arm]['cpu'] for arm in ['fresh','stale','age_effect']))
+        print(label, *(entry[arm]['cpu'] for arm in selected.values()))
     estimates={}
-    for comparison in ('fresh','stale','combined','all'):
+    for comparison in selected.values():
         estimates[comparison]={}
         for small in (0,78.4):
             minutes=project(report,comparison,small)
@@ -266,7 +303,9 @@ def summary(out):
 
 
 if __name__=='__main__':
-    if sys.argv[1]=='summary':
+    if sys.argv[1]=='control':
+        control(Path(sys.argv[2]),Path(sys.argv[3]),sys.argv[4])
+    elif sys.argv[1]=='summary':
         summary(Path(sys.argv[2]))
     elif sys.argv[1]=='require-equal':
         require_equal(Path(sys.argv[2]))

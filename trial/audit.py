@@ -4,6 +4,7 @@
 from collections import Counter
 from pathlib import Path
 import json
+import os
 import re
 import subprocess
 import sys
@@ -91,12 +92,16 @@ if __name__=='__main__':
         raise ValueError('incomplete replay')
     (out/'questions.json').write_text(json.dumps(record,indent=1))
     print(dict(record))
+    if os.environ['PART']=='levels':sys.exit(0)
     with (work/'fresh.functions').open() as src:fresh=records(src)
-    with (work/'old.functions').open() as src:old=records(src)
-    if not fresh or not old or any(sig is None for _,sig in [*fresh,*old]):
+    old={}
+    if os.environ['PART']=='profiles':
+        with (work/'old.functions').open() as src:old=records(src)
+        if not old:raise ValueError('empty old profile')
+    if not fresh or any(sig is None for _,sig in [*fresh,*old]):
         raise ValueError('no live profile records with hashes')
-    (out/'drift.json').write_text(json.dumps(drift(fresh,old),indent=1))
-    for arm in 'ABCDE':
+    if old:(out/'drift.json').write_text(json.dumps(drift(fresh,old),indent=1))
+    for arm in os.environ['ENGINE_ORDER'].replace('E',''):
         sym=subprocess.check_output(['nm','-S','-n','--defined-only',work/arm/'image'],text=True)
         count=layout(sym.splitlines(),fresh)
         print(arm,count)

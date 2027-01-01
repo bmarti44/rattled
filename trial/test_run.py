@@ -3,6 +3,8 @@
 """Plant faults in the trial's comparisons. Run unchanged on the trial runner."""
 import importlib.util
 import json
+import struct
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -16,9 +18,12 @@ def load(name):
 
 run=load('run')
 audit=load('audit')
+witness=load('witness')
 
 class Check(unittest.TestCase):
     def setUp(self):
+        old=os.environ.pop('ENGINE_ORDER',None)
+        if old is not None:self.addCleanup(os.environ.__setitem__,'ENGINE_ORDER',old)
         tmp=tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.here=Path(tmp.name)
@@ -82,13 +87,51 @@ class Check(unittest.TestCase):
                 folder.mkdir()
                 for n in ['core.theorem','reports.theorem','core.contracts','reports.verdict','begun','libraries']:
                     run.compare(self.here,folder,t,n,f)
-        run.require_equal(self.here)
+        with self.assertRaises(ValueError):run.require_equal(self.here,'ABCDE')
+        for arm in 'BCD':(self.here/f'control-{arm}.exact').write_text('true')
+        run.require_equal(self.here,'ABCDE')
         f.write_bytes(b'proOf')
         with self.assertRaises(ValueError):run.compare(self.here,self.here/'B2','Bcopy','core.theorem',f)
         run.compare(self.here,self.here/'E2','X','core.theorem',f)
-        with self.assertRaises(ValueError):run.require_equal(self.here)
+        with self.assertRaises(ValueError):run.require_equal(self.here,'ABCDE')
         f.write_bytes(b'--@ kernel antt-checked-5/0/src-666.bid-abcd\n'*2)
         self.assertEqual(run.identities(f),{'abcd':2})
+
+    def test_control(self):
+        def elf(n,mark):
+            data=bytearray(180)
+            data[:6]=b'\x7fELF\x02\x01'
+            struct.pack_into('<Q',data,32,64)
+            struct.pack_into('<HH',data,54,56,1)
+            struct.pack_into('<IIQQQQQQ',data,64,4,0,120,0,0,16+n,16+n,4)
+            struct.pack_into('<III4s',data,120,4,n,3,b'GNU\0')
+            data[136:136+n]=bytes([mark])*n
+            data[-1]=mark
+            return data
+        for n in (8,20):
+            a,b,f=[self.here/(str(n)+k) for k in 'abf']
+            a.write_bytes(elf(n,3))
+            b.write_bytes(elf(n,7))
+            witness.controlled(a,b,f,False)
+            self.assertEqual(f.read_bytes()[:-1],a.read_bytes()[:-1])
+            self.assertEqual(f.read_bytes()[-1],7)
+            self.assertEqual(b.read_bytes(),elf(n,7))
+            with self.assertRaises(ValueError):witness.controlled(a,a,self.here/'x')
+            with self.assertRaises(ValueError):witness.note(a.read_bytes()[:127])
+        with self.assertRaises(ValueError):witness.match({'proof':[1,'a']},{'proof':[1,'b']})
+        with self.assertRaises(ValueError):witness.match({'proof':[1,'a']},{})
+
+    def test_two_stamps(self):
+        a,b,c=[self.here/k for k in ('a','b','c')]
+        for folder in (a,b):folder.mkdir()
+        old=b'a'*64
+        new=b'b'*64
+        (a/'source').write_bytes(old)
+        (b/'source').write_bytes(new)
+        got,offsets=witness.source_control(a,b,b'prefix'+old,b'prefix'+new+b'tail')
+        self.assertEqual((got,offsets),(b'prefix'+old+b'tail',[6]))
+        with self.assertRaises(ValueError):witness.source_control(a,b,old,b'nothing')
+        with self.assertRaises(ValueError):witness.source_control(a,b,old,new*2)
 
     def test_pages(self):
         result=audit.layout(['1ff0 11 t foo','2010 2f t bar'],audit.records(['  foo:\n','    Function count: 12\n']))

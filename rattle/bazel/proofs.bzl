@@ -3,7 +3,7 @@
 # Changed by the Rattled project: a verdict lists the folders of checked files that its proof rests
 # on and the settings of its crates, and what `unproved` may name, and antt-facade hears which files are from lemmas/, and
 # one step can make the executables of a test program's variants. Proof timings are optional. A checked logic's folder is
-# NAME.logic.
+# NAME.logic. A trial can select a path in a paired compiler.
 
 """The actions that prove a crate, which run beside those that compile it.
 
@@ -151,11 +151,15 @@ def _prover_action(ctx, step, logic, output, threads, arguments, inputs, other_o
     if times not in ["on", "off"]:
         fail("--define proof_times has to be on or off")
 
+    env = dict(MALLOC_TUNING, RATTLED_PROOF_TIMES = "1") if times == "on" else MALLOC_TUNING
+    if ctx.var.get("engine_side"):
+        env = dict(env, ENGINE_SIDE = ctx.var["engine_side"])
+
     return dict(
         arguments = [common] + arguments,
         inputs = depset(inputs + [logic.hashes], transitive = [logic.sources]),
         outputs = [output] + other_outputs,
-        env = dict(MALLOC_TUNING, RATTLED_PROOF_TIMES = "1") if times == "on" else MALLOC_TUNING,
+        env = env,
         execution_requirements = reserved,
         mnemonic = "Rattle" + step.title().replace("-", ""),
         progress_message = "Checking the %s of %%{label}" % step,
