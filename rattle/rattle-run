@@ -150,11 +150,20 @@ elif [ -d "$program" ]; then
 fi
 [ -f "$root" ] || { echo "error: there is no file $root" >&2; exit 2; }
 keep_source "$root"
+# On a Mac, helper.RT is usually the same file as helper.rt. Only the file system knows all such pairs: helper.rſ can be helper.rs.
+# So refuse the endings in any case, and also every other name of a source that lies there.
+of_source='\.([Rr][TtSs]|[Aa][Nn][Tt][Tt])$'
 for file in "${outputs[@]}"; do
-  if [[ $file == */ || $file =~ \.(rt|rs|antt)$ || -e $file && ! -f $file ]]; then
+  if [[ $file == */ || $file =~ $of_source || -e $file && ! -f $file ]]; then
     echo "error: $file isn't an ordinary file, or has the name of a source" >&2
     exit 2
   fi
+  [ -e "$file" ] || continue
+  beside=
+  [[ $file != */* ]] || beside=${file%/*}/
+  for it in "$beside"*.* "$beside".*.*; do
+    if [[ $it =~ $of_source ]]; then keep_source "$it"; fi
+  done
 done
 
 # Neither the output nor a session's previous program may replace the compiler. Check before even leaving a marker.
