@@ -51,6 +51,10 @@ jobs:
   # A run of named targets. All of it is on one machine, so it waits only once for one. Its compiler is kept before the
   # tests start, since the run of all tests may take it from here, whatever comes of them.
   trial:
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [variants, verdicts]
     if: ${{ inputs.targets }}
     runs-on: ${{ inputs.machine || 'ubuntu-24.04' }}
     timeout-minutes: 350
@@ -62,7 +66,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: ${{ inputs.checked_by && '0' || '1' }} # to find main's commit below this one, and what changed since
+          fetch-depth: 10 # comparison with the test scripts from the base
 
       - if: ${{ !inputs.machine }}
         run: tools/ci/make-room 32
@@ -86,123 +90,65 @@ jobs:
           fi
           sha256sum rattle/build/rattle | tee -a "$GITHUB_STEP_SUMMARY"
 
-      # Later runs find these by their names, which have a hash of the sources.
-      - name: Keep this commit's compiler
-        if: ${{ !inputs.checked_by }} # not main's, which would get this commit's name
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: ${{ steps.build.outputs.name }}
-          path: |
-            rattle/build/rattle
-            rattle/build/built-with
-          retention-days: 7
-
-      - name: Keep what Cargo built for it
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: ${{ steps.build.outputs.parts }}
-          path: rattle/build/kept
-          retention-days: 7
-          if-no-files-found: ignore
-
-      - name: Look for AnTT as an earlier run compiled it
-        id: earlier
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: tools/ci/kept_antt.py find
-
-      # Now, not after the tests, so that what is kept has nothing else that Bazel made here. If this fails, the tests say why.
-      - name: Compile AnTT if there is none and a target needs it
-        id: made
-        if: ${{ !steps.earlier.outputs.name }}
-        continue-on-error: true
-        env:
-          TARGETS: ${{ inputs.targets }}
-        run: tools/ci/measure.py antt-made tools/ci/kept_antt.py make
-
-      # Also one that this run took, since an artifact goes after a week.
-      - name: Keep AnTT for later runs
-        if: ${{ steps.earlier.outputs.name || steps.made.outputs.name }}
-        continue-on-error: true
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: ${{ steps.earlier.outputs.name || steps.made.outputs.name }}
-          path: rattle/build/kept-antt
-          retention-days: 7
-          if-no-files-found: error
-
-      - name: Put the earlier one where Bazel finds it
-        if: ${{ steps.earlier.outputs.name }}
-        env:
-          FILES: ${{ steps.earlier.outputs.files }}
-        run: tools/ci/measure.py antt-taken tools/ci/kept_antt.py take
-
-      - name: Get proof steps that earlier trials kept
-        id: kept
-        # kept_proofs.py follows the last --define=checked=... option.
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TARGETS: ${{ inputs.targets }}
-          CHECKED_BY: ${{ steps.build.outputs.checked_by }}
-        run: tools/ci/kept_proofs.py get
-
-      - name: Test
-        env:
-          TARGETS: ${{ inputs.targets }}
-          CHECKED_BY: ${{ steps.build.outputs.checked_by }}
+      - name: Check how cases are divided
         run: |
-          # What the compiler's build left goes, so that Bazel has the room, and finds a checkout with only these files more.
-          git clean -ffdxq -e /rattle/build/rattle -e '/rattle/build/checked*' -e '/costs-*.json.gz'
-          git status --short --ignored && ls rattle/build
-          chmod +x rattle/build/* # an artifact doesn't keep that
-          sudo sysctl --quiet --write kernel.core_pattern=core # Ubuntu's handler writes 20 GB for some tests that crash
-          read -rd '' -a targets <<< "$TARGETS" || true
-          tools/ci/measure.py part-1 tools/ci/tests.py 1 1 "${targets[@]}"
+          python3 -B tools/dev/test_ci.py Scripts.test_each_case_of_a_verdict_is_in_one_of_the_tests Scripts.test_verdict_shards_select_each_part_once_and_require_the_cache
+          python3 -B tools/dev/test_on_github.py
+          python3 -B tools/dev/test_parts_on_arm64.py Variants
+          python3 -B tools/dev/test_variants.py
 
-      - name: Say which theorems main's compiler checked
-        if: ${{ always() && steps.build.outputs.checked_by }}
+      - name: Compare old, new, new and old on this machine
         env:
-          CHECKED_BY: ${{ steps.build.outputs.checked_by }}
-        run: tools/ci/fixed_compiler.py report "$CHECKED_BY"
+          TRIAL: ${{ matrix.suite }}
+        run: |
+          chmod +x rattle/build/rattle
+          python3 -B -u tools/ci/long_trial.py
 
-      - name: Keep the results
+      - name: Keep the cases and their times
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: part-1
-          overwrite: true
+          name: long-tests-${{ matrix.suite }}
           path: |
-            checked-by.txt
+            trial-data
             results-*.json
-            part-*.json
             profile-*.gz
-            proofs-*.json.gz
-            costs-*.json.gz
+          retention-days: 7
+          if-no-files-found: error
 
-      - name: Say which proofs were taken, and pack them if some are new
-        id: proofs
-        if: ${{ always() && steps.kept.outcome == 'success' }}
+  time-reference:
+    if: ${{ inputs.targets }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build AnTT as the model job does
+        run: |
+          cd antt
+          rustup toolchain install
+          cargo build --release --locked --bin antt --config profile.release.lto=false --config profile.release.codegen-units=16
+      - name: Time every reference step, including retries
         env:
-          TARGETS: ${{ inputs.targets }}
-        run: tools/ci/kept_proofs.py pack
-
-      - name: Keep new proof steps for later trials
-        if: ${{ always() && steps.proofs.outputs.name }}
+          JOBS: 4
+          RUN_UNDER: env
+          ANTT: ${{ github.workspace }}/tools/ci/time-reference
+          REFERENCE_TIMES: ${{ github.workspace }}/reference.tsv
+          REAL_ANTT: ${{ github.workspace }}/antt/target/release/antt
+        run: |
+          rattle/reference/tests/run.sh | tee reference.log
+          grep -qxF "0 of 254 cases fail" reference.log
+      - name: Keep the times of each phase
+        if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: ${{ steps.proofs.outputs.name }}
-          path: rattle/build/checked-proofs
+          name: long-tests-reference
+          path: |
+            reference.tsv
+            reference.log
           retention-days: 7
-          compression-level: 0
-
-      - name: Keep the compiler crates' theorems separately
-        if: ${{ always() && steps.proofs.outputs.compiler }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: ${{ steps.proofs.outputs.compiler }}
-          path: rattle/build/checked-compiler
-          retention-days: 7
-          compression-level: 0
+          if-no-files-found: error
 
   compiler:
     if: ${{ !inputs.targets }}
