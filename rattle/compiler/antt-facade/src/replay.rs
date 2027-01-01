@@ -515,3 +515,19 @@ const MOST_ROOM: usize = 512;
 fn room(positions: usize) -> usize {
     positions.min(MOST_ROOM).next_power_of_two()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::MOST_ROOM;
+    use super::room;
+
+    #[test]
+    fn the_room_made_ahead_has_a_limit() {
+        for (positions, wanted) in [(0, 1), (1, 1), (3, 4), (511, 512), (512, 512)] {
+            assert_eq!(room(positions), wanted, "{positions}");
+        }
+        for positions in [513, 400_000, usize::MAX] {
+            assert_eq!(room(positions), MOST_ROOM, "{positions}");
+        }
+    }
+}
