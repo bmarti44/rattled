@@ -2578,6 +2578,43 @@ esac
             with self.subTest(word=word):
                 self.assertEqual(runner.count(word), 1)
 
+    def test_the_faults_plant_a_program_that_rattle_run_deletes(self):
+        # Only a release runs all of faults.sh. Here a compiler that makes one program, or none, takes the real one's place.
+        script = (CI / "faults.sh").read_text(encoding="utf-8")
+        parts = "".join(re.findall(r"^(?:wrong|from_nothing|try|new_or_none|part_build)\(\) \{.*?\}\n(?=\n)", script, re.M | re.S))
+        stand_ins = """
+            set -euo pipefail
+            failed=0 work=$PWD
+            export PATH=$PWD/rattle:$PATH XDG_CACHE_HOME=none
+            date() { echo 1; }
+            moments() { echo 0; }
+            killed() { rattle-run --output program broken.rt > said 2>&1 || true; }
+        """
+        compiler = """#!/bin/bash
+            [[ "$*" != *broken.rt* ]] || exit 1
+            while [ "$1" != --output ]; do shift; done
+            cp "${0%/*}/../../right" "$2"
+        """
+        planted = "printf '\\177ELF, and old' > program"
+        self.assertEqual(parts.count(planted), 2)
+        for plant, works in ((planted, True), ("echo old > program", False)):
+            with self.subTest(plant=plant), tempfile.TemporaryDirectory() as folder:
+                build = Path(folder, "rattle/build")
+                (build / "release/library").mkdir(parents=True)
+                shutil.copy(CI.parents[1] / "rattle/rattle-run", build.parent)
+                (build / "release/crates").write_text("core std\n")
+                (build / "release/logic.hashes").touch()
+                for name in ("core", "std"):
+                    (build / f"release/library/{name}.theorem").write_text("proved")
+                (build / "rattle").write_text(textwrap.dedent(compiler))
+                (build / "rattle").chmod(0o755)
+                Path(folder, "right").write_bytes(b"\177ELF, and new")
+                Path(folder, "hello.rt").write_text("fn main() {}\n")
+                text = textwrap.dedent(stand_ins) + parts.replace(planted, plant) + "part_build\nexit $failed\n"
+                done = subprocess.run(["/bin/bash", "-c", text], cwd=folder, capture_output=True, text=True, timeout=60)
+                self.assertEqual(done.returncode == 0, works, done.stdout + done.stderr)
+                self.assertEqual("the old program is there after an error" not in done.stdout, works, done.stdout)
+
     def test_a_release_that_does_not_work_changes_nothing(self):
         machine = "aarch64-macos" if sys.platform == "darwin" else f"{os.uname().machine}-linux"
         with tempfile.TemporaryDirectory() as folder:
