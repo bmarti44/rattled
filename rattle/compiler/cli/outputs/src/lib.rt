@@ -83,13 +83,13 @@ pub fn find(path: &str) -> Result<Option<Found>, String> {
 
     let mut start = vec![0; START_BYTES];
     let mut file = File::open(path).map_err(|error| cannot("open", path, &error))?;
+    // Of the file that is read, and before that. If somebody writes it from here on, it no longer has this stamp.
+    let opened = file.metadata().map_err(|error| cannot("read", path, &error))?;
     let len = file.read(start.as_mut_slice()).map_err(|error| cannot("read", path, &error))?;
     start.truncate(len);
-    // What was read counts, and not what lay there before.
-    let read = file.metadata().map_err(|error| cannot("read", path, &error))?;
     Ok(Some(Found {
         path: String::from(path),
-        stamp: FileStamp::of(if is_link { &lies } else { &read }),
+        stamp: FileStamp::of(if is_link { &lies } else { &opened }),
         is_link,
         start: Some(start),
     }))
