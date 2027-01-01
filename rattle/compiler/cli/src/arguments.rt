@@ -7,7 +7,8 @@
 // an equals sign, `--disk-cache`, `--session-memory` and `--for-session`. A theorem step can run again for each line of its
 // standard input, can hold the library, and can make proofs that a later run may take.
 // With `--no-module-files` it leaves no file of what antt checked.
-// A verdict can write several executables, each with options of its own.
+// A verdict can write several executables, each with options of its own. A source is one in any spelling, and what isn't an
+// earlier output isn't deleted for a new one.
 
 //! The command line.
 
@@ -595,6 +596,34 @@ impl<'a> Arguments<'a> {
         Ok(())
     }
 
+    /// Before a step that reads sources deletes its old outputs. Only the sources say which other files they name, so each output
+    /// has to be one of an earlier run. Nobody can tell that of a text, so this says nothing of a step that writes one.
+    #[unconfined]
+    pub fn check_old_outputs(&self) -> Result<(), String> {
+        let has_binary_output = match self.step {
+            Step::Build
+            | Step::Interface
+            | Step::CodegenInterface
+            | Step::Mir
+            | Step::Object
+            | Step::Bodies
+            | Step::Contracts => true,
+            Step::Theorem => !self.is_trial,
+            _ => false,
+        };
+        if !has_binary_output {
+            return Ok(());
+        }
+        disk::check_old(self.output)?;
+        if let Some(path) = self.codegen_output.or(self.export_output) {
+            disk::check_old(path)?;
+        }
+        if self.is_incremental && matches!(self.step, Step::Build) {
+            disk::check_old(&disk::partial_path(self.output))?;
+        }
+        Ok(())
+    }
+
     /// A name can come to refer to an input while an incremental step waits for its next request.
     #[unconfined]
     pub fn check_writing(&self, path: &str) -> Result<(), String> {
@@ -759,9 +788,9 @@ impl<'a> Arguments<'a> {
     /// A step also reads source files that no argument names.
     #[unconfined]
     fn may_read(&self, path: &str) -> bool {
-        path.ends_with(".rt")
-            || (path.ends_with(".rs") && !matches!(self.step, Step::Shims))
-            || path.ends_with(".antt")
+        disk::ends_in(path, "rt")
+            || (disk::ends_in(path, "rs") && !matches!(self.step, Step::Shims))
+            || disk::ends_in(path, "antt")
             || (matches!(self.step, Step::Build)
                 && (is_of_a_built_crate(path) || has_file_of(&self.inputs, path)))
             || has_file(&self.inputs, path)

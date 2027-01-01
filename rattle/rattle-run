@@ -13,8 +13,9 @@
 # below first: NAME=FILE,CRATE... has its root, seen from the folder, and the other ones that it names. The last one is the program.
 # With --unproved, nothing is proved. A program in Rattle's own dialect then checks its arithmetic on integers, its
 # indexes and its casts while it runs, and nothing else of what a proof would show. With --output, it is written there and
-# doesn't run. An old FILE is deleted before the build starts, whose own files lie beside it meanwhile, in .rattle-run.*,
-# and stay there if it is killed. With -O3 it is optimized, which takes longer. Like every build, this is a development
+# doesn't run. An old FILE is deleted before the build starts, if it is a program or empty. Anything else stays, and nothing is
+# built: a source may include it. The build's own files lie beside it meanwhile, in .rattle-run.*, and stay there if it is
+# killed. With -O3 it is optimized, which takes longer. Like every build, this is a development
 # build: only verdict.sh gives a verdict that counts.
 #
 # With --watch it is a session: it goes on, and builds again each time that a source is saved. It runs nothing. After each build
@@ -302,6 +303,17 @@ if [ -n "$output" ]; then
   for file in "${outputs[@]}"; do keep_installation "$file"; done
   [ -z "$watch" ] || staging_name
   for file in "${outputs[@]}"; do numbered_name "$file"; done
+  # A source can name any file below its root's folder, as in include_str!("notes.txt"). Only the compiler finds that out, and by
+  # then FILE is gone. So look at what lies there: a program begins with these bytes on Linux, or on a Mac. The compiler does the
+  # same for its own outputs (check_old in compiler/cli/src/disk.rt).
+  for file in "$output" ${watch:+"$output.partial"}; do
+    [ -s "$file" ] || continue
+    start=$(head -c 4 -- "$file" 2> /dev/null | od -An -tx1 | tr -d ' \n') || start=''
+    if [[ $start != 7f454c46 && $start != cffaedfe ]]; then
+      echo "error: $file is there and isn't a program, so it stays. Give --output another name" >&2
+      exit 2
+    fi
+  done
   claims=$(CDPATH='' cd -P -- "$parent" && mktemp -d -- ".rattle-run.claim.$$.XXXXXX")
   (
     # Use short paths inside the output folder. The full path to a marker can otherwise be too long.

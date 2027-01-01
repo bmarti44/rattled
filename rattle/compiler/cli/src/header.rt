@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: `is_start`.
 
 //! Refuses a file that another compiler wrote, or one of another kind.
 
@@ -58,6 +59,11 @@ pub fn check<'a>(path: &str, file: &'a [u8], kind: Kind) -> Result<(Versions, &'
     }
 
     split_versions(rest).ok_or_else(|| damaged(path))
+}
+
+/// Whether a compiler wrote it, this one or another. Only the start of the file is asked for.
+pub fn is_start(file: &[u8]) -> bool {
+    matches!(Header::split(file), Some((header, _)) if header.compiler.len() == SOURCE_HASH.len())
 }
 
 fn split_versions(bytes: &[u8]) -> Option<(Versions, &[u8])> {

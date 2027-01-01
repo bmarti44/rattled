@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: `is_same_file` and `left_out_beside`, the target may need another file
 // than the linker's, but not in place of a joined one, the process may hold a file that it reads in parts, and only a
-// session gives its helper's program its last name.
+// session gives its helper's program its last name. What isn't an output of ours isn't deleted for one, and a source is one in
+// any spelling.
 
 //! Reading inputs and writing outputs.
 
@@ -28,6 +29,9 @@ use std::os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt};
 use std::sync::Arc;
 
 const BUFFER_BYTES: usize = 64 << 10;
+
+/// Enough for the first line of each file that a compiler writes.
+const START_BYTES: usize = 256;
 
 /// Its items are decoded on first use.
 #[unconfined]
@@ -396,6 +400,33 @@ pub fn write(path: &str, bytes: &[u8]) -> Result<(), String> {
     fs::write(path, bytes).map_err(|error| cannot("write", path, &error))
 }
 
+/// Fails if something else than an earlier output lies there. A source can name any file below its crate's root, as in
+/// `include_str!("notes.txt")`, and a file system can take `notes.TXT` for the same file. A step deletes its old output before it
+/// reads any source, so only the file itself can tell. Nothing is lost with an empty one.
+#[unconfined]
+pub fn check_old(path: &str) -> Result<(), String> {
+    if !is_file(path) {
+        return Ok(());
+    }
+    let mut start = [0; START_BYTES];
+    let mut file = File::open(path).map_err(|error| cannot("open", path, &error))?;
+    let len = file.read(&mut start).map_err(|error| cannot("read", path, &error))?;
+    let start = start.get(..len).unwrap_or(&[]);
+    // A program may be one for the other system, built in a folder that both use.
+    let is_program = start.starts_with(b"\x7fELF") || start.starts_with(b"\xcf\xfa\xed\xfe");
+    if start.is_empty() || is_program || header::is_start(start) {
+        return Ok(());
+    }
+    Err(format!(
+        "error: {path} is there and doesn't begin as an output of this step, so it stays. Give the output another name"
+    ))
+}
+
+/// In any case, since a file system can take `helper.RT` for `helper.rt`.
+pub fn ends_in(path: &str, extension: &str) -> bool {
+    matches!(path.rsplit_once('.'), Some((_, it)) if it.eq_ignore_ascii_case(extension))
+}
+
 /// Removes an earlier run's output, so that it can't outlive a step that fails or crashes.
 #[unconfined]
 pub fn remove_old(path: &str) -> Result<(), String> {
@@ -404,7 +435,7 @@ pub fn remove_old(path: &str) -> Result<(), String> {
     }
 
     // Only its text tells a file of shims from a module.
-    if path.ends_with(".rs") && !foreign::are_shims(&read(path)?) {
+    if ends_in(path, "rs") && !foreign::are_shims(&read(path)?) {
         return Err(format!(
             "error: writing {path} would overwrite a source file"
         ));
@@ -422,7 +453,7 @@ pub fn remove_old_output(path: &str) -> Result<(), String> {
     // Leave a path refused as source alone, including the files beside it.
     // A dangling output link would keep a helper from publishing even after a successful build.
     // Unlink only that name. A possible source still goes through the ordinary checks below.
-    let program = if !path.ends_with(".rs")
+    let program = if !ends_in(path, "rs")
         && fs::metadata(path).is_err_and(|it| it.kind() == io::ErrorKind::NotFound)
         && fs::symlink_metadata(path).is_ok_and(|it| it.is_symlink())
     {
@@ -430,7 +461,7 @@ pub fn remove_old_output(path: &str) -> Result<(), String> {
     } else {
         remove_old(path)
     };
-    if path.ends_with(".rs") && program.is_err() {
+    if ends_in(path, "rs") && program.is_err() {
         return program;
     }
     // Try each file, even on failure. An executable and its lists belong to one build.
