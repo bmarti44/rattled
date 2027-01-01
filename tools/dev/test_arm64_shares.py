@@ -154,7 +154,7 @@ class Run(unittest.TestCase):
         self.enterContext(contextlib.redirect_stdout(self.said))
         rattle = Path("rattle")
         environment = {"GITHUB_SHA": "c" * 40, "GITHUB_RUN_ID": "7", "GITHUB_RUN_NUMBER": "460", "GITHUB_RUN_ATTEMPT": "1"}
-        environment |= {"GITHUB_OUTPUT": "outputs", "GITHUB_STEP_SUMMARY": ""}
+        environment |= {"GITHUB_OUTPUT": "outputs", "GITHUB_STEP_SUMMARY": "", "FOUND": ""}
         for patch in (
             mock.patch.object(shares, "RATTLE", rattle),
             mock.patch.object(proofs, "RATTLE", rattle),
@@ -827,7 +827,8 @@ class BesideAnArchive(Run):
             (older / f"{key}.tar").write_bytes(data)
             leave(Path("rattle"), "taken", step, key, data, configuration="k8-fastbuild")
         tested = "failure" if dies else "success"
-        with self.assertRaisesRegex(ValueError, "didn't end") if dies else contextlib.nullcontext():
+        ends = self.assertRaisesRegex(ValueError, "didn't end") if dies else contextlib.nullcontext()
+        with ends, mock.patch.dict(os.environ, FOUND="yes"):  # as its lookup said
             proofs.compare(*name.rsplit("-", 1), tested)
         # This run is the first that knows this step, so the job's own comparison has nothing to say.
         self.assertFalse(Path(f"disagreement-{name}.txt").exists())
