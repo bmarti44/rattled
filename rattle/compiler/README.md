@@ -42,7 +42,7 @@ Most tests lie in the folder's own `tests/`. "Proof only" means that there is a 
 | `base/` | Types that every pass shares: names, ids, spans, errors, small collections | `base/tests/`, and in `memo/`, `shallow/` and `stack/` |
 | [`body/`](body/README.md) | Typed bodies, the form between elaboration and MIR | `body/tests/` |
 | [`borrowck/`](borrowck/README.md) | Moves, mutability, loans and lifetimes, one function at a time | `borrowck/tests/`, `../tests/errors/lifetimes/` |
-| `cli/` | The commands, their arguments, files and error messages. `rattle/` is the whole command, `verified/` one without the prover, `bootstrap/` only the baseline steps. | `cli/verified/tests/`, `cli/tests/`, `../tests/unproved/`, `../tests/config/` |
+| `cli/` | The commands, their arguments, files and error messages. `rattle/` is the whole command, `verified/` one without the prover, `bootstrap/` only the baseline steps. `outputs/` takes an old output away and puts the new one in its place. | `cli/verified/tests/`, `cli/tests/`, `../tests/unproved/`, `../tests/config/` |
 | `driver/` | Runs the passes on one crate, finds its files, and redoes only what an edit reaches | `driver/tests/`, `driver/files/tests/`, `../tests/unproved/` |
 | `elaborate/` | Typed trees to typed bodies: pattern tests, drops, closure captures, casts, checks of overflow and bounds | `elaborate/tests/`, `../tests/language/patterns/` |
 | `encoding/` | The format of the compiler's own files | `encoding/tests/` |
