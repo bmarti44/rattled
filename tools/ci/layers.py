@@ -63,6 +63,7 @@ def make():
         tests.shared(),
         *kept_proofs.marking(root),
         *kept_proofs.timed(),
+        f"--profile={Path('profile-layers.gz').resolve()}",  # for costs.py
         "//library/std:std",
     ]
     subprocess.run(command, cwd=root, check=True)

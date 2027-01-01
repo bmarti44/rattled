@@ -316,7 +316,7 @@ jobs:
           unset GITHUB_STEP_SUMMARY
           nohup bash -c '
             status=0
-            timeout -k 30s 12m python3 tools/ci/layers.py make || status=$?
+            tools/ci/measure.py layers timeout -k 30s 12m python3 tools/ci/layers.py make || status=$?
             echo "$status" > "$RUNNER_TEMP/layers.status"
           ' </dev/null >"$RUNNER_TEMP/layers.log" 2>&1 &
 
@@ -367,6 +367,19 @@ jobs:
           compression-level: 0
           retention-days: 2
           if-no-files-found: error
+
+      - name: Keep what the early steps cost
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        continue-on-error: true # it is only for the report of what cost the most
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: costs-compiler
+          path: |
+            layers.json
+            profile-layers.gz
+            costs-layers.json.gz
+          overwrite: true
+          if-no-files-found: ignore
 
   # AnTT as Bazel compiles it, for all jobs that need it. It is beside the job above, which takes longer after a change of
   # AnTT. So nothing waits for this one then, and otherwise it only downloads what an earlier run made. A step that fails here
