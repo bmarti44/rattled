@@ -83,6 +83,8 @@ class Image(unittest.TestCase):
                     ("antt/crates/a/src/new.txt", True),
                     ("antt/third_party/x/linked.rs", True),
                     ("x/facade/src/lib.rs", True),  # where nothing else looks
+                    ("x/facade/src/notes.md", True),  # a source may include it
+                    ("x/facade/src/tests/a.rs", True),
                     ("antt/.cargo/config.toml", True),  # it wasn't there before
                     (LIST, True),
                     ("antt/crates/a/tests/a.rs", False),
@@ -199,6 +201,43 @@ class Image(unittest.TestCase):
         scripts = {LIST, "rattle/bootstrap/image.sh", "rattle/bootstrap/for-musl.sh", "rattle/bazel/rust.bzl"}
         settings = {".cargo", "antt/.cargo", "antt/rust-toolchain", "antt/rust-toolchain.toml"}
         self.assertEqual(scripts | settings, {it[0] for it in lines if it[-1] == "-"})
+
+    def test_a_change_of_any_source_publishes_a_compiler(self):
+        """The workflow leaves out some endings and folders, but not where the list has them. Else main would have a compiler that
+        nobody published, and each run would make it again."""
+        text = (ROOT / ".github/workflows/compiler.yml").read_text(encoding="utf-8")
+        filters = [entry.strip().strip('"') for entry in text.partition("    paths: [")[2].partition("]")[0].split(",")]
+        ways = (("**/", "(?:.*/)?"), ("**", ".*"), ("*", "[^/]*"))
+
+        def matches(pattern, path):
+            words = re.split(r"(\*\*/|\*\*|\*)", pattern)
+            return re.fullmatch("".join(dict(ways).get(word, re.escape(word)) for word in words), path)
+
+        def publishes(path):
+            found = [one for one in filters if matches(one.removeprefix("!"), path)]
+            return bool(found) and not found[-1].startswith("!")  # as GitHub decides it
+
+        for path, expected in (
+            ("rattle/compiler/cli/rattle/src/lib.rt", True),
+            ("rattle/docs/a.rt", False),
+            ("rattle/tests/a.rt", False),
+            ("rattle/compiler/cli/tests/deep/a.rt", False),
+            ("rattle/compiler/README.md", False),
+            ("antt/README.md", False),
+            ("docs/a.txt", False),
+        ):
+            self.assertEqual(publishes(path), expected, path)
+        # What each of them leaves out, as it would be in a folder of the list: `x.md`, `docs/x`, `tests/x`, `seed`...
+        left_out = {"/".join(one.split("/")[-2 if one.endswith("/**") else -1 :]) for one in filters if one.startswith("!")}
+        left_out = {name.removeprefix("!").replace("**", "x") for name in left_out}
+        self.assertLessEqual({"x.md", "docs/x", "examples/x", "tests/x", "recheck/x", "seed"}, left_out)
+        sources = {line.split()[0] for line in (ROOT / LIST).read_text().splitlines() if line and line[0] != "#"}
+        self.assertGreater(len(sources), 50)
+        for source in sorted(sources):
+            self.assertTrue(publishes(source) or (ROOT / source).is_dir() or source == ".cargo", source)
+            if (ROOT / source).is_dir() or Path(source).name == ".cargo":  # which isn't there today
+                for name in ("x.rs", *sorted(left_out)):
+                    self.assertTrue(publishes(f"{source}/{name}"), f"{source}/{name}")
 
     def layout(self, folder, listed, script, **files):
         """Runs a script with the real functions in a checkout that has these files."""
