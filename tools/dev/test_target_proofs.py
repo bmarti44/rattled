@@ -686,7 +686,8 @@ class TargetProofs(unittest.TestCase):
     def test_no_fault_of_the_lookups_files_hides_a_difference_or_passes(self):
         """What the lookup said, its list and the place of the proof that it set aside. Each fault turns the job red, and nothing is
         packed. If the proof came out differently too, that leaves the notice as long as anything says what it was before. An
-        equal one leaves it too if the list names another hash, for this proof or for any other."""
+        equal one leaves it too if the list names another hash, for this proof or for any other. If that is by chance the one of
+        what came out here, nothing is left to say that the proof differs, and only the list shows it."""
         expected = self.ready()
         name, other = sorted(expected)[:2]
         for it in self.entries:
@@ -695,6 +696,7 @@ class TargetProofs(unittest.TestCase):
         said, moved = os.environ["FOUND"], ("1" if name[0] == "0" else "0") + name[1:]
         changed, none = "isn't what the lookup wrote", "nothing says which earlier proofs were set aside"
         nothing, place = "the lookup found no earlier proof, but there is", "invalid earlier proof"
+        (copy := self.root / "copy.json").write_text(whole)
         for fault, says, notice in (
             ({}, None, True),
             *(({"list": text}, none, False) for text in (None, "", whole[:-9], "[]", "null")),
@@ -707,6 +709,7 @@ class TargetProofs(unittest.TestCase):
             ({"list": json.dumps(expected | {other: "short"})}, changed, True),
             ({"list": json.dumps(expected | {other: 1})}, changed, True),
             *(({"list": json.dumps(expected | {it: "a" * 64})}, changed, "always") for it in (name, other)),
+            ({"list": json.dumps(expected | {name: sha(b"different")})}, changed, "if equal"),
             ({"found": ""}, nothing, True),
             ({"found": "", "list": ""}, nothing, False),
             ({"found": "", "list": None, "entry": lambda: entry.write_bytes(self.entries[name])}, nothing, True),
@@ -715,6 +718,9 @@ class TargetProofs(unittest.TestCase):
             ({"entry": entry.mkdir}, place, True),
             ({"entry": lambda: entry.symlink_to("nowhere")}, place, True),
             ({"entry": lambda: entry.symlink_to(sample.name)}, place, True),
+            # Neither of these changes what is known of the earlier proof.
+            ({"entry": lambda: entry.write_bytes(b"anything")}, None, True),
+            ({"list": None, "entry": lambda: sample.symlink_to(copy.resolve())}, None, True),
         ):
             for differs in (False, True):
                 with self.subTest(fault=fault, differs=differs), mock.patch.dict(os.environ, FOUND=fault.get("found", said)):
@@ -723,7 +729,7 @@ class TargetProofs(unittest.TestCase):
                         sample.write_text(text)
                     fault.get("entry", lambda: None)()
                     self.step(name, b"different" if differs else self.entries[name])
-                    left = notice == "always" or (differs and notice)
+                    left = {"always": True, "if equal": not differs}.get(notice, differs and notice)
                     words = "was offered another file with the same key" if left else says
                     with self.assertRaisesRegex(ValueError, words) if words else contextlib.nullcontext():
                         proofs.compare(*T, "success")
