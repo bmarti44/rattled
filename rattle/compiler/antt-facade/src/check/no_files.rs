@@ -55,3 +55,67 @@ pub(super) fn begin(project: &Project, own: &Path) -> Result<(), String> {
     let mark = File::create_new(own.join(MARK));
     mark.and_then(|mut it| it.write_all(SAYS.as_bytes())).map_err(cannot)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Module;
+    use crate::Term;
+    use crate::check::Run;
+    use crate::check::report_of;
+    use std::sync::mpsc;
+
+    fn path(name: &str) -> crate::Path {
+        let mut path = crate::Path::default();
+        name.split('.').for_each(|part| path.push(part));
+        path
+    }
+
+    /// An exported module over a folder whose text is wrong for it until the first attempt has ended. Gives whether each attempt
+    /// failed, the theorem, and what the folder of the check has at last.
+    fn mended_after_a_refusal(leaves_files: bool) -> (Vec<bool>, Vec<u8>, Vec<String>) {
+        let root = std::env::temp_dir().join(format!("antt-facade-{}-mended-{leaves_files}", std::process::id()));
+        _ = std::fs::remove_dir_all(&root);
+        let (below, cache) = (root.join("below"), root.join("cache"));
+        std::fs::create_dir_all(&below).unwrap();
+        let file = below.join("Lib.antt");
+        std::fs::write(&file, "pub zero : Type 1\nzero = Type 0\n").unwrap();
+
+        let (mut project, mut module) = (Project::default(), Module::default());
+        // Enough of them for layers in several columns. If more than one has an error, the whole module is checked again.
+        for index in 0..512 {
+            let natural = Term::global(path("Prim.Native.Nat"), "ℕ");
+            module.define(&format!("n{index}"), natural, Term::global(path("Base"), "zero"), false, index);
+        }
+        project.add_folder("Base", below.to_str().unwrap());
+        project.add_module(&path("Own"), module);
+        project.export(&path("Own"));
+        if !leaves_files {
+            project.leave_no_files();
+        }
+
+        let (ended, attempts) = mpsc::channel();
+        let own = cache.clone();
+        let report = report_of(move |stack| {
+            Run::new(project, own, 4, stack)?.to_the_end(|attempt| {
+                ended.send(attempt.has_failed()).unwrap();
+                std::fs::write(&file, "from Prim.Native.Nat use ℕ\npub zero : ℕ\nzero = 0\n").unwrap();
+            })
+        });
+        assert!(report.is_accepted(), "{:?}", report.error(0));
+        let names = cache.read_dir().unwrap().map(|it| it.unwrap().file_name().into_string().unwrap()).collect();
+        std::fs::remove_dir_all(root).unwrap();
+        (attempts.iter().collect(), report.interface().to_vec(), names)
+    }
+
+    /// What a second attempt accepts is checked once more, with files or without, and the theorem is the same.
+    #[test]
+    fn a_second_attempt_leaves_no_files_either() {
+        let (with, theorem, names) = mended_after_a_refusal(true);
+        assert!(!theorem.is_empty() && names.contains(&"run-0".to_string()), "{names:?}");
+        let (without, same, names) = mended_after_a_refusal(false);
+        assert_eq!((&with[..], &without[..]), (&[true, false, false][..], &[true, false, false][..]));
+        assert!(theorem == same, "the theorems differ");
+        assert_eq!(names, [MARK]);
+    }
+}
