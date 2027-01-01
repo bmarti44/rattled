@@ -27,6 +27,8 @@ from collections import Counter
 from pathlib import Path
 from unittest import mock
 
+from contexts import enter
+
 CI = Path(__file__).resolve().parents[1] / "ci"
 sys.path.insert(0, str(CI))
 import costs  # noqa: E402
@@ -529,7 +531,7 @@ class Scripts(unittest.TestCase):
         """A look sees it while the command runs. A short command ends before the first look, so there is one more at the end."""
         warnings.simplefilter("ignore", ResourceWarning)  # measure.py leaves its pipe to the end of the program
         self.addCleanup(os.chdir, os.getcwd())
-        os.chdir(self.enterContext(tempfile.TemporaryDirectory()))
+        os.chdir(enter(self, tempfile.TemporaryDirectory()))
         outside = measure.Server("/a", "/b", "/agent.service", None)
         inside = outside._replace(limit=2**20)
         long = "import pathlib, time; it = pathlib.Path('runs'); it.touch(); time.sleep(0.5); it.unlink()"
@@ -726,7 +728,7 @@ class Scripts(unittest.TestCase):
         self.assertEqual(measure.stores(others), [])
 
     def test_which_device_has_the_root_file_system(self):
-        folder = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        folder = Path(enter(self, tempfile.TemporaryDirectory())).resolve()
         for device, name, below in (
             ("dm-0", "cow-root", ["dm-1", "loop0"]),
             ("dm-1", "the-store", ["sda1"]),
@@ -740,13 +742,14 @@ class Scripts(unittest.TestCase):
             for other in below:
                 (folder / device / "slaves" / other).symlink_to(folder / other)
         (folder / "dev/block").mkdir(parents=True)
-        for number, device in (("253:0", "dm-0"), ("8:1", "sda1")):
+        # Linux gives the first one 253. But on a Mac Python 3.9 makes negative numbers from 128 on, and can't read them again.
+        for number, device in (("53:0", "dm-0"), ("8:1", "sda1")):
             (folder / "dev/block" / number).symlink_to(folder / device)
         mounts = folder / "mountinfo"
         mounts.write_text(
             "22 1 0:5 / /proc rw - proc proc rw\n30 1 0:33 /@ / rw,relatime shared:1 - btrfs /dev/mapper/cow-root rw\n"
         )
-        stat, mapper, disk, own = os.stat, os.makedev(253, 0), os.makedev(8, 1), os.makedev(0, 33)
+        stat, mapper, disk, own = os.stat, os.makedev(53, 0), os.makedev(8, 1), os.makedev(0, 33)
         for root, source, names in (
             (mapper, None, ["cow-root", "the-store"]),
             (disk, None, []),
@@ -821,7 +824,7 @@ class Scripts(unittest.TestCase):
         """At the start, with each sign of life and at the end."""
         warnings.simplefilter("ignore", ResourceWarning)
         self.addCleanup(os.chdir, os.getcwd())
-        os.chdir(self.enterContext(tempfile.TemporaryDirectory()))
+        os.chdir(enter(self, tempfile.TemporaryDirectory()))
         seen = []
 
         def answer(names):

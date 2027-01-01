@@ -542,7 +542,7 @@ def counted(folder, listed):
     if sorted(path.name for path in paths) != sorted(names):
         wrong.append(f"{len(names)} parts were to leave results, and these did: {', '.join(path.name for path in paths)}")
     found = {path.name: json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique) for path in paths}
-    for (part, its), name in zip(parts.items(), names, strict=True):
+    for (part, its), name in zip(parts.items(), names):
         # Beside its targets a part has words for what went wrong in a build, and those are never good.
         ran = {
             label: result

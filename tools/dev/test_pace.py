@@ -12,6 +12,8 @@ from itertools import chain
 from pathlib import Path
 from unittest import mock
 
+from contexts import inside
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/ci"))
 import pace  # noqa: E402
@@ -35,7 +37,7 @@ class Readings(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             file = Path(directory) / "env"
             with (
-                contextlib.chdir(directory),
+                inside(directory),
                 mock.patch.dict(os.environ, GITHUB_ENV=str(file), GITHUB_RUN_ID="123", GITHUB_RUN_ATTEMPT="1", GITHUB_SHA="c" * 40),
                 mock.patch.object(pace.earlier, "listing", return_value=jobs) as asked,
                 contextlib.redirect_stdout(io.StringIO()),

@@ -10,6 +10,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from contexts import inside
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ci"))
 import tests
 import twins
@@ -55,7 +57,7 @@ class Twins(unittest.TestCase):
             with (
                 mock.patch.object(twins, "bazel", built.bazel),
                 mock.patch.object(twins, "KEPT", Path(folder, "kept")),
-                contextlib.chdir(folder),
+                inside(folder),
             ):
                 return twins.main(count), said.getvalue()
 

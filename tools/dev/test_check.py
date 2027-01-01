@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Plants one fault for each rule of check.py's, and sees that this rule turns red."""
 
+import ast
 import contextlib
 import fcntl
 import re
@@ -349,12 +350,34 @@ class Selection(unittest.TestCase):
         self.assertEqual(check.not_run(tree, {}), ["antt/lib"])
 
 
+# What was used here and came after Python 3.9. contexts.py has what tests need of it.
+LATER = {"self.enterContext", "cls.enterClassContext", "contextlib.chdir", "hashlib.file_digest", "datetime.UTC", "zip with strict"}
+
+
+def later(tree):
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+            yield f"{node.value.id}.{node.attr}", node
+        elif isinstance(node, ast.ImportFrom):
+            yield from ((f"{node.module}.{name.name}", node) for name in node.names)
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and "strict" in [it.arg for it in node.keywords]:
+            yield f"{node.func.id} with strict", node
+
+
 class OldPython(unittest.TestCase):
+    def test_nothing_that_only_a_newer_python_has(self):
+        """Tests too, since agents run them on a Mac. Ruff can't tell, and on Linux nothing runs with 3.9."""
+        found = []
+        for file in sorted(HERE.parent.rglob("*.py")):
+            names = later(ast.parse(file.read_text(encoding="utf-8")))
+            found += [f"{file.relative_to(HERE.parent)}:{node.lineno} uses {name}" for name, node in names if name in LATER]
+        self.assertEqual(found, [])
+
     @unittest.skipUnless(sys.platform == "darwin", "only a Mac has it")
     def test_a_mac_s_own_python_loads_the_tools(self):
         """`./dev` runs with it if no newer one comes first. Ruff knows the grammar of 3.9, but not what its modules lack."""
         folders = [HERE, HERE.parent / "ci"]
-        names = sorted(file.stem for folder in folders for file in folder.glob("*.py") if not file.name.startswith("test_"))
+        names = sorted(file.stem for folder in folders for file in folder.glob("*.py"))
         code = f"import sys; sys.path[:0] = {[*map(str, folders)]}; import {', '.join(names)}"
         done = subprocess.run(["/usr/bin/python3", "-B", "-c", code], capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stderr)
