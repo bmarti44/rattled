@@ -131,7 +131,7 @@ def says_of_main(one, jobs):
     off = set() if EARLY in done else {"cancelled"}
     stopped = ALL not in done and (one["status"] != "completed" or one["conclusion"] == "cancelled")
     harmless = {job["conclusion"] for job in jobs} <= {None, "success", "skipped", *off}
-    if not stopped or not harmless or one["run_attempt"] > 1:
+    if not stopped or not harmless or one["run_attempt"] != 1:
         return "failure"
     return None if off or one["status"] != "completed" else "cancelled"
 
