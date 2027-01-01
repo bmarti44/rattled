@@ -407,7 +407,9 @@ chmod 000 away/shut
 linked 'a folder of its texts is a link into a closed one' lemmas away/shut/lemmas "programs/low/lemmas is a link, and what it leads to isn't"
 chmod 700 away/shut
 linked 'the same, but nothing is there' lemmas away/none "programs/low/lemmas is a link, and what it leads to isn't"
-linked 'a link in there leads nowhere' proofs/Nowhere away/none
+for it in Nowhere ForTests.antt; do
+  linked "a link in there leads nowhere: $it" proofs/$it away/none "programs/low/proofs/$it is a link, and what it leads to isn't"
+done
 linked 'a link in there leads to a folder with a text' proofs/Away away
 echo '== a tool says all, and fails then'
 run kept
