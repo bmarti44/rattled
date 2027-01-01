@@ -123,6 +123,54 @@ class Saved(unittest.TestCase):
         with mock.patch.dict(os.environ, REQUIRE_DIVISION="yes", PART_TIMES=""), self.assertRaises(ValueError):
             pace.times(3)
 
+    def test_all_keep_the_first_division_if_attempt_one_ended_before_it_saved_one(self):
+        kept = {"name": pace.KEEP, "status": "completed", "conclusion": "success"}
+        # So GitHub lists the steps of a job that lost its machine, as in run 53167619358.
+        lost = {
+            "name": "macos-std",
+            "status": "completed",
+            "conclusion": "failure",
+            "steps": [kept | {"status": "pending", "conclusion": None}],
+        }
+        never_began = lost | {"conclusion": "skipped", "steps": []}
+        calls = [("1", "use"), ("2", "use"), ("2", "publish"), ("3", "use"), ("2", "restore")]
+
+        def answer(jobs, *found):
+            left = list(found)
+            self.api.side_effect = lambda _, field: jobs if field == "jobs" else left.pop(0) if left else []
+
+        for attempt, role in calls:
+            with mock.patch.dict(os.environ, GITHUB_RUN_ATTEMPT=attempt, GITHUB_OUTPUT="out"):
+                for job in (lost, never_began):
+                    with self.subTest(attempt=attempt, role=role, job=job["conclusion"]):
+                        answer([*self.jobs, job])
+                        Path("env").write_text("")
+                        pace.main("3", role)
+                        # Nobody shares after a full restart, so that has the usual division of such a run.
+                        self.assertEqual(Path("env").read_text(), "" if role == "restore" else "PART_TIMES=0 0 0\n")
+                        self.assertFalse(Path("out").exists() or Path(pace.FILE).exists())
+                doubt = {
+                    "still running": [lost | {"status": "in_progress", "conclusion": None}],
+                    "saved and lost": [lost | {"steps": [kept]}],
+                    "passed": [lost | {"conclusion": "success", "steps": []}],
+                    "not listed": self.jobs,
+                    "listed twice": [lost, lost],
+                }
+                for name, jobs in doubt.items():
+                    with self.subTest(name, attempt=attempt, role=role):
+                        answer(jobs)
+                        with self.assertRaisesRegex(ValueError, "start a new run"):
+                            pace.main("3", role)
+        # It was saved at the last moment, and GitHub lists it only now.
+        answer([lost], [], [], [], [], [self.item])
+        with mock.patch.dict(os.environ, GITHUB_RUN_ATTEMPT="2"):
+            pace.main("3", "use")
+        self.assertEqual(Path("env").read_text(), "PART_TIMES=0 81 127\n")
+        keeper = (
+            (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8").split("\n  macos-std:\n")[1].split("\n  arm64:\n")[0]
+        )
+        self.assertEqual(keeper.count(f"      - name: {pace.KEEP}\n"), 1)
+
     def test_only_attempt_one_can_publish(self):
         text = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
         self.assertEqual(text.count("name: test-division\n"), 1)
