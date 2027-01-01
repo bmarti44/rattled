@@ -54,6 +54,8 @@ MARKS = "build/questions"
 DIFFERS = "differs"  # the folder below that with both outputs, and the start of the artifact's name
 BOTH, AXIOM = "both", "it may rest on an axiom"
 UNFINISHED = "a check of it began and didn't end"
+# Folders of a step or a program, in which no step writes its own. No package may have such a name (test_both_ways.py).
+PASSED_OVER = (".cache", ".runfiles", *receipts.RECORDS)
 KINDS = ("contracts", "typing", "linked-theorem", "theorem", "verdict", "logic")
 # rattle_test and the macro for a crate (../../rattle/bazel/rules.bzl) give these steps their names. The compiler looks for such
 # tests first and leaves an empty file if there are none. Any other step that leaves one has asked AnTT, or has gone wrong.
@@ -61,7 +63,7 @@ NOTHING = re.compile(r".+(\.tests\.theorem|_io_harness\.(theorem|verdict))")
 # The first part of a run proves a whole compiler, which needs them all.
 LOGICS = ("//bazel:checked_linux_logic", "//bazel:checked_logic", *(f"//compiler:{it}logic" for it in ("", "backend_", "front_")))
 MARK = re.compile(r"(new|none|[0-9a-f]{64})\.[0-9a-f]{8}(\.ended)?")
-PLACE = re.compile(r"bazel-out/[^/]+/bin/(.+?)(\.cache)?")
+PLACE = re.compile(r"(bazel-out/[^/]+/bin/(.+?))(\.cache)?")
 # What a mark says in numbers. Of the memory it has what the process held at that time, and the most that it had held by then.
 ONE = re.compile(r"(question-us|bytes|today-us|project-us|by-bytes-us) (\d+)")
 HELD = re.compile(r"((?:before|question|today|project|by-bytes)-kb) (\d+) (\d+)")
@@ -120,38 +122,51 @@ def asked_once(part, parts):
 
 
 def steps(rattle):
-    """Where the checks of each step write, its path below bazel-bin, and its first output. The rule declares that folder, so it is
-    there after every step that ended, whether or not that asked anything. It fails if a folder can't be read."""
+    """Where the checks of each step write, and its first output, both below rattle/. The rule declares that folder, so it is there
+    after every step that ended, whether or not that asked anything. It fails if a folder can't be read."""
 
     def unreadable(why):
         raise why
 
-    root = rattle / "bazel-out"
-    for top in sorted(root.glob("*/bin")):
-        for name, below, _ in os.walk(top, onerror=unreadable):
-            folder = Path(name)
-            # A checked logic's own output is the folder.
-            is_logic = receipts.LOGIC.fullmatch(folder.name)
-            made = [folder / it for it in below if it.endswith(".cache")]
-            below[:] = [] if is_logic else sorted(it for it in below if not it.endswith((".cache", ".runfiles", "record")))
-            for place in [folder] if is_logic else sorted(made):
-                output = place.with_name(place.name.removesuffix(".cache"))
-                yield str("bazel-out" / place.relative_to(root)), str(output.relative_to(top)), output
+    for name, below, _ in os.walk(rattle / "bazel-out", onerror=unreadable):
+        folder = Path(name)
+        above = len(folder.relative_to(rattle).parts)
+        if above < 3:  # bazel-out/CONFIGURATION/bin, as in receipts.py
+            below[:] = [it for it in below if above == 1 or it == "bin"]
+            if links := [it for it in below if (folder / it).is_symlink()]:
+                raise ValueError(f"{folder / links[0]} is a link, so nobody looks behind it")
+            continue
+        # A checked logic's own output is the folder.
+        is_logic = receipts.LOGIC.fullmatch(folder.name)
+        made = [folder / it for it in below if it.endswith(".cache")]
+        below[:] = [] if is_logic else sorted(it for it in below if not it.endswith(PASSED_OVER))
+        for place in [folder] if is_logic else sorted(made):
+            output = place.with_name(place.name.removesuffix(".cache"))
+            yield str(place.relative_to(rattle)), str(output.relative_to(rattle))
 
 
-def label_of(step):
+def step_of(place):
+    """Its path below the folder of its configuration."""
+    return PLACE.fullmatch(place)[2]
+
+
+def label_of(place):
     """The target that a step is of."""
-    package, _, name = step.rpartition("/")
+    package, _, name = step_of(place).rpartition("/")
     kind = next((f".{kind}" for kind in KINDS if name.endswith(f".{kind}")), "")
     return f"//{package}:{name.removesuffix(kind)}"
 
 
 def key_of(output):
     """The step's key in checked.sh, if it went through that, and whether another job made it."""
-    found = [it for it in output.with_name(f"{output.name}.record").glob("*") if it.suffix in (".tar", ".taken")]
-    if len(found) > 1:
+    try:
+        entries = os.listdir(f"{output}.record")
+    except FileNotFoundError:
+        return "", False
+    found = [it for it in map(Path, entries) if it.suffix in (".tar", ".taken")]
+    if len(found) != 1:
         raise ValueError(f"{output} has {len(found)} records")
-    return (found[0].stem, found[0].suffix == ".taken") if found else ("", False)
+    return found[0].stem, found[0].suffix == ".taken"
 
 
 class Check(NamedTuple):
@@ -164,6 +179,7 @@ class Check(NamedTuple):
     asked: list  # the name of its question, and then what it says for each of TOLD, or nothing
 
     def step(self):
+        """By its first output. The same path in another configuration is another step."""
         return PLACE.fullmatch(self.place)[1] if self.place else "an unknown step"
 
 
@@ -251,13 +267,14 @@ def with_axioms():
 
 
 def looked_at(rattle, checks, once, axioms):
-    """How each step of this job went, with its keys, the numbers of each, and what wasn't compared."""
+    """How each step of this job went, with its key, the numbers of each, and what wasn't compared."""
     said, counted, found, numbers, errors = {}, {}, {}, {}, []
     for it in checks:
         if not it.fault:  # which ended the step
             said.setdefault(it.place, set()).add(it.how)
             add(counted.setdefault(it.place, Counter()), it.numbers)
-    for place, step, output in steps(rattle):
+    for place, step in steps(rattle):
+        output = rattle / step
         label, (key, was_taken), asked = label_of(step), key_of(output), said.pop(place, set())
         if asked == {BOTH}:
             how = BOTH
@@ -271,13 +288,13 @@ def looked_at(rattle, checks, once, axioms):
             how = "taken"
         elif label in once:
             how = "once"
-        elif NOTHING.fullmatch(step) and output.is_file() and not output.stat().st_size:
+        elif NOTHING.fullmatch(step_of(step)) and output.is_file() and not output.stat().st_size:
             how = "nothing"
         else:
             how = "wrong"
             errors.append(f"{step} ran, and no check of it left a mark")
-        found.setdefault(how, {}).setdefault(step, []).append(key)
-        add(numbers.setdefault(step, Counter()), counted.get(place, {}))
+        found.setdefault(how, {})[step] = key
+        numbers[step] = counted.get(place, Counter())
     gone = {place: others for place, asked in said.items() if (others := asked - {UNFINISHED})}
     errors += [f"a check in {place} belongs to no step that ended: {'; '.join(sorted(others))}" for place, others in gone.items()]
     if not once and not found.get(BOTH):
@@ -366,7 +383,7 @@ def said_of(reports):
     """How many steps went which way, and what that cost."""
     ways, total, most = Counter(), Counter(), []
     for data in reports:
-        ways.update({how: sum(map(len, its.values())) for how, its in data["steps"].items()})
+        ways.update({how: len(its) for how, its in data["steps"].items()})
         for step, its in data["numbers"].items():
             total.update({name: n for name, n in its.items() if not name.endswith("-kb")})
             # The first way to end says what one needs, and the other what both do.
@@ -434,19 +451,21 @@ def fields(one, other):
 
 
 def uncompared(reports):
-    """What these jobs left to each other, and none of them compared. A step without a key is known by its path alone. If the one
-    that made it had nothing to prove, there was nothing to compare, and the files of both jobs are compared like all others."""
+    """What these jobs left to each other, and none of them compared. A key says what a step is in any configuration. Without one
+    in both jobs, it has to have the same path in the same configuration. If the job that made it had nothing to prove, there was
+    nothing to compare, and the files of both are compared like all others."""
     compared = {}
     for data in reports:
         for how in (BOTH, "axiom", "nothing"):
-            for step, keys in data["steps"].get(how, {}).items():
-                compared.setdefault(step, set()).update(keys)
+            for step, key in data["steps"].get(how, {}).items():
+                compared.setdefault(step, set()).add(key)
+    by_key = {(step_of(step), key) for step, keys in compared.items() for key in keys if key}
     for data in reports:
         for how in ("taken", "once"):
-            for step, keys in data["steps"].get(how, {}).items():
-                for key in keys:
-                    if step not in compared or (key and compared[step].isdisjoint({key, ""})):
-                        yield f"{step} was left to another job, and none compared it with the key {key or 'none'}"
+            for step, key in data["steps"].get(how, {}).items():
+                keys = compared.get(step, set())
+                if (step_of(step), key) not in by_key and not ("" in keys or (keys and not key)):
+                    yield f"{step} was left to another job, and none compared it with the key {key or 'none'}"
 
 
 def compare(folder, found):
@@ -454,7 +473,11 @@ def compare(folder, found):
     import arm64_shares
 
     files = sorted(Path(folder).glob("both-*/both-*.json"))
-    reports = {file.parent.name.removeprefix("both-"): json.loads(file.read_text(encoding="utf-8")) for file in files}
+    reports = {}
+    for file in files:
+        name = file.parent.name.removeprefix("both-")
+        # A second one of a job is as unknown as that of an unknown job, and may still have found a difference.
+        reports[f"{name}, {file.name}" if name in reports else name] = json.loads(file.read_text(encoding="utf-8"))
     differed = [f"{it} (in the artifact {DIFFERS}-{name})" for name, data in reports.items() for it in data["differed"]]
     asked, found_by_one = {name: data["questions"] for name, data in reports.items()}, " ".join(differed)
     differed += [in_words(name, answers) for name, answers in unequal(asked) if name not in found_by_one]
