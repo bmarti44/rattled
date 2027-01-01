@@ -11,6 +11,7 @@ Many tests want a program of ours to crash, so those come last. macOS leaves out
 """
 
 import json
+import re
 import shutil
 import sys
 import time
@@ -19,7 +20,7 @@ from pathlib import Path
 
 FOLDERS = (Path.home() / "Library/Logs/DiagnosticReports", Path("/Library/Logs/DiagnosticReports"))
 OURS = ("/Users/", "/private/", "/var/")
-COMPILER = "rattle-"  # macOS names a report after the program and the time
+COMPILER = re.compile(r"rattle-\d{4}-\d\d-\d\d-\d{6}\b")  # macOS names a report after the program and the time
 SAID = ("procPath", "parentProc", "captureTime", "exception", "termination", "asi", "vmSummary")
 AT_MOST = 12
 FRAMES = 30
@@ -42,7 +43,7 @@ def reports(folder=None):
         try:
             if path.stat().st_mtime < began:
                 continue
-            if folder and path.name.startswith(COMPILER):
+            if folder and COMPILER.match(path.name):
                 keep(path, folder)
             said = json.loads(path.read_text(encoding="utf-8", errors="replace").partition("\n")[2])
         except (OSError, ValueError) as error:
@@ -85,7 +86,7 @@ def main(folder=None):
     print(f"{len(found)} reports of crashes in this job")
     others = []
     for name, said in found:
-        if name.startswith(COMPILER):
+        if COMPILER.match(name):
             show_all(name, said)
         else:
             others.append((name, said))

@@ -105,11 +105,12 @@ class CrashesTest(unittest.TestCase):
         self.assertIn("can't be kept: [Errno 28]", said)
         self.assertIn("rattle-2026-12-31-100100.ips, the compiler itself", said)
 
-    def test_an_older_report_and_another_program_are_not_kept(self):
+    def test_an_older_report_and_other_programs_are_not_kept(self):
         self.add("rattle-2026-12-30-100100.ips", report("/Users/runner/*/rattle"), age=3600)
-        self.add("rattled-2026-12-31-100100.ips", report("/Users/runner/*/rattled"))
+        for name in ("rattled", "rattle-helper", "rattle-2"):
+            self.add(f"{name}-2026-12-31-100100.ips", report(f"/Users/runner/*/{name}"))
         said = self.said(self.kept)
-        self.assertTrue(said.startswith("1 reports"), said[:100])
+        self.assertTrue(said.startswith("3 reports"), said[:100])
         self.assertNotIn("the compiler itself", said)
         self.assertFalse(self.kept.exists())
 
