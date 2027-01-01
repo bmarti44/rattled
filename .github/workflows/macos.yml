@@ -592,7 +592,8 @@ jobs:
         run: |
           log=".agent/check-${PWD##*/}.log"
           if [ -f "$log" ]; then tail -n 100 "$log"; fi
-          "$CRASHES" "$RUNNER_TEMP/crashes"
+      - if: failure()
+        run: '"$CRASHES" "$RUNNER_TEMP/crashes"'
       - if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:

@@ -217,7 +217,8 @@ jobs:
     steps:
       # Nothing else of the repository is here, as a user has none. The script shows only reports that are newer than its own
       # file, so it has to be here before the compiler starts.
-      - if: runner.os == 'macOS'
+      - id: reporter
+        if: runner.os == 'macOS'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -372,9 +373,9 @@ jobs:
             ${{ runner.temp }}/guide/statement
             ${{ runner.temp }}/guide/made
           if-no-files-found: error
-      - if: failure() && runner.os == 'macOS'
+      - if: failure() && steps.reporter.outcome == 'success'
         run: '"$CRASHES" "$RUNNER_TEMP/crashes"'
-      - if: failure() && runner.os == 'macOS'
+      - if: failure() && steps.reporter.outcome == 'success'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: mac-crashes-try-${{ matrix.system }}
