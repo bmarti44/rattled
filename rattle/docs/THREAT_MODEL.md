@@ -355,7 +355,7 @@ Read this table at the commit under review. The [December 30 candidate for 0.3](
 
 #### Which comparison of proofs runs in Tests
 
-These are in the last job of a full run. They run there also if another job is red, unless nothing could be tested for lack of a compiler. If only the failed jobs are started again, the parts still count as sharing. If all are, they share nothing. [A test](../../tools/dev/test_arm64_shares.py) works out each line of both tables from the workflow.
+These are in the last job of a full run. They run there also if another job is red, unless nothing could be tested for lack of a compiler. If only the failed jobs are started again, it stays as the compiler's job decided at first, unless that job is one of them. If that runs again, as when all do, the parts share nothing. [A test](../../tools/dev/test_arm64_shares.py) works out each line of both tables from the workflow.
 
 | The run | x86-64 parts | ARM64 jobs |
 |---|---|---|
@@ -375,7 +375,9 @@ Where it says none, these jobs take no proof and keep none for other runs, and n
 | Its search failed | `run` | none | by key |
 | Started again, and the parts share | `run` | none | by key, with the rules on makers and the tenth |
 | Started again, and they share nothing | `run` | none | by key |
-| Has no `zstd` | `note` | none | nothing, since its steps have no key. The run warns of it |
+| Has no `zstd` | `note` | none | nothing of another job, since its steps have no key. The run warns of it |
+
+Without `zstd` the last job still requires the job's report, and equal files wherever that job made one path twice. If the other job of its system took proofs from it before, it has to have made them with their keys, so a second attempt without `zstd` is red. But nothing shows then that two jobs made the same. That doesn't mean that only one of them made it.
 
 [`./dev merge BRANCH`](../../tools/dev/merge.py) uses `main`'s rules and requires the latest `main`, owner-account commit comments, GitHub checks and, for the [specified paths](../../docs/WORKING.md#hard-to-fool), full tests on that commit. Review the entire branch and the [promise checks](../../tools/dev/promises.py). Keep changes to a contract, check or expected result on their own branch for independent judgment. For outside changes to `.github/` or `tools/`, [get judgment before pushing](../../docs/WORKING.md#checking-work-against-the-intent). Never weaken one to obtain a pass. An account label alone can't establish that a different agent judged the change. Check the reasoning and the actual revision reviewed. A changed tip needs fresh evidence.
 
