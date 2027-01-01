@@ -8,6 +8,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+import zipfile
 from collections import Counter
 from itertools import chain, permutations, product
 from pathlib import Path
@@ -437,42 +438,50 @@ class OnGithub(unittest.TestCase):
         an earlier attempt of it kept doesn't count: this time another part can have left them, or none."""
         label, left = "//a:x_test", {"status": upstream.NOT_RUN}
         good, bad, lost = {"status": "PASSED"}, {"status": "FAILED"}, [f"  NO RESULT: {label}"]
-        for green, part, rest, made, first, others in (
-            (True, left, {label: good}, "00:30", "PASS 2 targets: 2 PASSED, ", []),
-            (True, left, None, "", "FAIL 2 targets: ", lost),
-            (True, left, {"//b:y_test": good}, "00:30", "FAIL 2 targets: ", lost),
-            (False, left, None, "", "FAIL, though no target did, of 2 targets: ", []),  # the last job didn't get to them
-            (True, left, {label: bad}, "00:30", "FAIL 2 targets: ", []),
-            (True, left, {label: good}, "00:09", "FAIL 2 targets: ", lost),
-            (True, good, {label: bad}, "00:09", "PASS 2 targets: 2 PASSED, ", []),
+        passes, whole = "PASS 2 targets: 2 PASSED, ", "FAIL 2 targets: "
+        for green, part, uploads, first, others in (  # when the last job kept what, and it went from :10 to :40
+            (True, left, [("30", {label: good})], passes, []),
+            (True, left, [], whole, lost),
+            (True, left, [("30", {"//b:y_test": good})], whole, lost),
+            (False, left, [], "FAIL, though no target did, of 2 targets: ", []),  # the last job didn't get to them
+            (True, left, [("30", {label: bad})], whole, []),
+            (True, left, [("09", {label: good})], whole, lost),
+            (True, good, [("09", {label: bad})], passes, []),
+            (True, left, [("09", {label: bad}), ("30", {label: good})], passes, []),
+            (True, left, [("30", {label: bad}), ("09", {label: good})], whole, []),
+            (True, left, [("30", {label: good}), ("30", {label: bad})], whole, lost),
         ):
-            listed = {
-                "jobs": {"name": "all tests", "started_at": "2027-01-01T00:10:00Z", "completed_at": "2027-01-01T00:40:00Z"},
-                "artifacts": {"name": upstream.REST, "created_at": f"2027-01-01T{made}:00Z"},
-            }
+            last = {"name": "all tests", "started_at": "2027-01-01T00:10:00Z", "completed_at": "2027-01-01T00:40:00Z"}
+            kept = [
+                {"id": number, "name": upstream.REST, "created_at": f"2027-01-01T00:{made}:00Z"}
+                for number, (made, _) in enumerate(uploads)
+            ]
 
-            def github(*command, part=part, rest=rest, listed=listed):
+            listed = {"jobs": [last], "artifacts": kept}
+
+            def github(*command, part=part, listed=listed):
                 if command[:2] == ("gh", "api"):
                     asked = command[-1].partition("?")[0].rpartition("actions/runs/7/")[2]
-                    return json.dumps([{asked: [listed[asked]]}])
+                    return json.dumps([{asked: listed[asked]}])
                 if command[:3] != ("gh", "run", "download"):
                     return ""
+                self.assertEqual(command[command.index("--pattern") + 1], "part-[0-9]*")  # so none of those by its name
                 folder = Path(command[command.index("--dir") + 1])
-                for name, found in (
-                    ("1-of-2", {label: part}),
-                    ("2-of-2", {"//b:y_test": {"status": "PASSED"}}),
-                    ("rest-of-1", rest),
-                ):
-                    if found:
-                        into = folder / f"part-{name.partition('-')[0]}"
-                        into.mkdir()
-                        (into / f"results-{name}.json").write_text(json.dumps(found))
+                for number, found in ((1, {label: part}), (2, {"//b:y_test": good})):
+                    (folder / f"part-{number}").mkdir()
+                    (folder / f"part-{number}/results-{number}-of-2.json").write_text(json.dumps(found))
                 return ""
+
+            def zipped(number, uploads=uploads):
+                packed = io.BytesIO()
+                with zipfile.ZipFile(packed, "w") as file:
+                    file.writestr("results-rest-of-1.json", json.dumps(uploads[number][1]))
+                return packed.getvalue()
 
             said = io.StringIO()
             with (
                 mock.patch.object(on_github, "started", return_value=(green, "7", "the run", "at abc")),
-                mock.patch.multiple(on_github, run=github, tried=github),
+                mock.patch.multiple(on_github, run=github, tried=github, downloaded=zipped),
                 mock.patch.object(merge, "run", github),
                 contextlib.redirect_stdout(said),
             ):

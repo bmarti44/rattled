@@ -1,5 +1,6 @@
 """Has GitHub test the compiler of your last commit, or compare what it does with main's, and says the result."""
 
+import io
 import json
 import re
 import shutil
@@ -7,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import zipfile
 from pathlib import Path
 
 import pinned
@@ -125,6 +127,20 @@ def failure(number):
     return tried("gh", "run", "view", number, "--log-failed") or tried("gh", "run", "view", number)
 
 
+def by_the_last_job(number):
+    """The archive of what the last job of a run tested itself, or None if it kept nothing or nobody can say which is its own."""
+    listed = pages(f"repos/{REPOSITORY}/actions/runs/{number}/artifacts")
+    own = tests.own_rest(jobs_of({"id": number}), [it for page in listed for it in page["artifacts"]])
+    return zipfile.ZipFile(io.BytesIO(downloaded(own["id"]))) if own else None
+
+
+def downloaded(artifact):
+    done = subprocess.run(["gh", "api", f"repos/{REPOSITORY}/actions/artifacts/{artifact}/zip"], capture_output=True)
+    if done.returncode:
+        raise SystemExit(f"FAIL: GitHub doesn't give artifact {artifact}\n{done.stderr.decode(errors='replace').strip()}")
+    return done.stdout
+
+
 def is_there(target):
     """Whether its package exists. Otherwise GitHub would say so only after it has built the compiler."""
     package, _, _ = target.removeprefix("//").partition(":")
@@ -157,17 +173,15 @@ def test(*words):
     passed, number, url, about = started("tests.yml", f"targets={' '.join(for_bazel)}", *fields)
     about += "".join(f", with {word}" for word in words if word.startswith("-"))
     with tempfile.TemporaryDirectory() as folder:
-        download = ["gh", "run", "download", number, "--pattern", "part-*", "--dir", folder]
+        download = ["gh", "run", "download", number, "--pattern", "part-[0-9]*", "--dir", folder]
         if passed:
             run(*download)
         else:  # it may have no results
             tried(*download)
-        rest = Path(folder, tests.REST)
-        if rest.exists():
-            listed = pages(f"repos/{REPOSITORY}/actions/runs/{number}/artifacts")
-            if not tests.own_rest(jobs_of({"id": number}), [it for page in listed for it in page["artifacts"]]):
-                shutil.rmtree(rest)
         found, whole = tests.gathered(folder)
+        if any(result["status"] == tests.NOT_RUN for result in found.values()) and (kept := by_the_last_job(number)):
+            kept.extractall(Path(folder, tests.REST))
+            found, whole = tests.gathered(folder)
         # The last job of a green run has run what the parts left for lack of AVX-512. If its results are gone, none is known.
         for result in found.values() if passed else ():
             if result["status"] == tests.NOT_RUN:

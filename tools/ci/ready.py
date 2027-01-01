@@ -268,8 +268,9 @@ class Run:
                 return
             # That job uploads part-rest if it repeats tests needing AVX-512. An earlier attempt's doesn't count.
             own = own_rest(jobs, listed)
-            if not own:
-                self.artifacts.pop(REST, None)
+            self.artifacts.pop(REST, None)
+            if own:
+                self.artifacts[REST] = own
             self.last_job = {
                 "job": {key: last[0].get(key) for key in ("name", "started_at", "completed_at")},
                 "upload": own and {key: own[key] for key in ("id", "created_at")},

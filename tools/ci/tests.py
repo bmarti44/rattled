@@ -414,13 +414,14 @@ def rest(folder):
 
 def own_rest(jobs, uploads):
     """Of a run's uploads, the results of `rest` that its last job made itself, or None. What an earlier attempt of that job kept
-    stays if a later one had nothing to run, or if it lost its own. That says nothing of this run's other results."""
+    stays if a later one had nothing to run, or if it lost its own. That says nothing of this run's other results. Take it by
+    its id, since a name can have two."""
     last = [job for job in jobs if job["name"] == "all tests"]
-    found = max((it for it in uploads if it["name"] == REST), key=lambda it: it.get("created_at") or "", default=None)
-    if len(last) != 1 or not found:
+    kept = sorted((it.get("created_at") or "", number) for number, it in enumerate(uploads) if it["name"] == REST)
+    if len(last) != 1 or not kept or (kept[1:] and kept[-2][0] == kept[-1][0]):  # nobody can say which of the two it is
         return None
-    since, until = last[0].get("started_at"), last[0].get("completed_at")
-    return found if since and until and since <= (found.get("created_at") or "") <= until else None
+    (made, number), since, until = kept[-1], last[0].get("started_at"), last[0].get("completed_at")
+    return uploads[number] if since and until and since <= made <= until else None
 
 
 def features():
