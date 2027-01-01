@@ -5,6 +5,7 @@
 # records hold the key that miri.sh gives, antt-meter's tests run in a release build too, and --part and --job
 # divide a whole run between machines. The read-only checks overlap the builds. A run ends with where its time went. Two runs in
 # one checkout follow each other, and nothing of a lane that failed goes on.
+# On Linux the test build optimizes eight libraries and the third-party crates.
 
 # antt devloop — the gate. This script is what "green" means here: run it before every commit and every hand-off.
 #
@@ -158,6 +159,17 @@ except BlockingIOError:
     print("devloop.sh: another run is at work in " + sys.argv[1] + ". This one goes on when that has ended", flush=True)
     fcntl.flock(8, fcntl.LOCK_EX)
 ' "$ISOLATED"
+
+# The oracle and elaborator tests spend much of their time in these libraries and their dependencies. Leave the kernels,
+# elaborator and refiner at level 1. The nest of 200,000 calls in the elaborator's tests recurses through the refiner,
+# and with the refiner at level 3 that build hit the stack limit on ARM64 and x86-64.
+# Give the doc-tests the same libraries, so Cargo needn't build them twice. Assertions and overflow checks stay on.
+TEST_SCOPE=("${SCOPE[@]}")
+if [[ $(uname -s) == Linux ]]; then
+  for library in '"*"' antt-{appendvec,bytes,formats,matches,terms,text,tree,values}; do
+    TEST_SCOPE+=(--config "profile.dev.package.$library.opt-level=3")
+  done
+fi
 rm -rf "${ANTT_CACHE_DIR}"
 
 # When each step and each cargo command began, and in which lane ("Lanes" below). par_tests.py adds how long each build and
@@ -521,7 +533,7 @@ step "the test programs are built (tools/par-tests/par_tests.py build); the long
 SKIPS=()
 for s in "${APPLIES[@]}"; do SKIPS+=(--skip "$s"); done
 if [[ "$JOB" == programs ]]; then python3 tools/par-tests/handed.py begin "$ISOLATED"; fi
-python3 tools/par-tests/par_tests.py build "$ISOLATED/test-programs.json" --times "$TIMES" "${SKIPS[@]}" -- "${SCOPE[@]}"
+python3 tools/par-tests/par_tests.py build "$ISOLATED/test-programs.json" --times "$TIMES" "${SKIPS[@]}" -- "${TEST_SCOPE[@]}"
 fi
 if [[ "$JOB" == programs ]]; then
   step "the test programs are packed for the other machines (tools/par-tests/handed.py pack)"
@@ -554,7 +566,7 @@ kinds = [k for p in json.load(sys.stdin)["packages"] if p["name"] == sys.argv[1]
 print("yes" if any(k.endswith("lib") or k == "proc-macro" for k in kinds) else "no" if kinds else "no such package")' "$CRATE")
 fi
 case "$HAS_LIB" in
-  yes) cargo test "${SCOPE[@]}" --doc ;;
+  yes) cargo test "${TEST_SCOPE[@]}" --doc ;;
   no) ;;
   *)
     echo "devloop.sh: could not tell whether package $CRATE has a library, so whether it has doc-tests to run: $HAS_LIB" >&2
