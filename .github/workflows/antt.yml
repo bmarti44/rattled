@@ -101,7 +101,7 @@ jobs:
           name: antt-programs-1
           path: ${{ runner.temp }}/handed/1-of-3.tar.zst
           compression-level: 0
-          retention-days: 3 # for a job that is started again
+          retention-days: 3 # for a job that is started again by then (docs/WORKING.md)
           if-no-files-found: error
           overwrite: true
 
@@ -112,7 +112,7 @@ jobs:
           name: antt-programs-2
           path: ${{ runner.temp }}/handed/2-of-3.tar.zst
           compression-level: 0
-          retention-days: 3 # for a job that is started again
+          retention-days: 3 # for a job that is started again by then (docs/WORKING.md)
           if-no-files-found: error
           overwrite: true
 
@@ -123,7 +123,7 @@ jobs:
           name: antt-programs-3
           path: ${{ runner.temp }}/handed/3-of-3.tar.zst
           compression-level: 0
-          retention-days: 3 # for a job that is started again
+          retention-days: 3 # for a job that is started again by then (docs/WORKING.md)
           if-no-files-found: error
           overwrite: true
 
