@@ -82,14 +82,48 @@ class Programs(unittest.TestCase):
         group = {binary, twin, check, read, other, "//p:29"}
         self.rules[binary]["ruleOutput"] = ["//p:made"]
         through = [
-            {"name": "//another:files", "ruleInput": ["//p:made"]},
-            {"name": "//:all_programs", "ruleInput": [binary, "//p:43"]},
+            {"name": "//another:files", "ruleClass": "filegroup", "ruleInput": ["//p:made"]},
+            {"name": "//:all_programs", "ruleClass": "filegroup", "ruleInput": [binary, "//p:43"]},
         ]
         self.assertIn(sorted(group), list(balance.families(self.rules, through)))
         result = balance.divide(self.rules, self.initial, {1: 81, 2: 127, 3: 119}, {binary}, through)
         self.assertTrue(group.issubset(result[1]))
         self.assertEqual(Counter(chain(*result)), Counter(self.rules.keys()))
         self.assertGreater(len(result[0]), len(self.initial[0]))
+
+    def test_tests_of_a_manual_program_stay_together(self):
+        """As //tests/ffi/large_values. Bazel's query for a full run has its tests, but not the program."""
+        name = "//large:values"
+        mine = [f"{name}_test", f"{name}.baseline_test", "//other:reads_it", "//other:runs_it_test"]
+        through = [
+            {"name": name, "ruleClass": "_hosted_binary", "ruleInput": [f"{name}_image", "//p:crate"]},
+            {"name": f"{name}.baseline", "ruleClass": "_hosted_binary", "ruleInput": ["//p:crate"]},
+            {"name": f"{name}_image", "ruleClass": "rust_binary", "ruleInput": ["//p:crate"]},
+            {"name": "//other:files", "ruleClass": "filegroup", "ruleInput": [name]},
+            {"name": "//:unused", "ruleClass": "_binary", "ruleInput": ["//p:1", "//p:2"]},
+            rule("_library", "//p:crate", proved=True) | {"name": "//lib:it.tests"},
+        ]
+        # A crate with its tests is manual too. Whoever needs its proof stays together, and whoever uses the crate needn't.
+        tested = ["//lib:it", "//lib:it_run", "//lib:it_run_harness", "//lib:it_test"]
+        kinds = ("_library", "_crate_test", "_binary", "_theorem_test")
+        self.rules.update({label: rule(kind, "//lib:it.tests") for label, kind in zip(tested, kinds)})
+        self.rules["//lib:user"] = rule("_library", "//lib:it")
+        inputs = (name, f"{name}.baseline", "//other:files", f"{name}_image")
+        self.rules.update({label: rule("_run_test", it) for label, it in zip(mine, inputs)})
+        self.rules["//p:crate"] = rule("_library")
+        found = list(balance.families(self.rules, through))
+        self.assertIn(sorted(mine), found)
+        self.assertIn(tested, found)
+        self.assertTrue({("//p:1",), ("//p:2",), ("//p:crate",), ("//lib:user",)} <= {tuple(group) for group in found})
+        # Each test has a price. They go to one machine even if it is another one than before.
+        self.path.write_text(json.dumps({"fixed": [100] * 3, "classes": {"_binary": 100, "_run_test": 90}, "units": {}}))
+        for place, label in enumerate([*mine, *tested]):
+            self.initial[place % 3].append(label)
+        self.initial[2] += ["//p:crate", "//lib:user"]
+        result = balance.divide(self.rules, self.initial, {1: 81, 2: 127, 3: "127+480"}, set(), through)
+        self.assertNotEqual(result, self.initial)
+        for its in (mine, tested):
+            self.assertEqual(sum(bool(set(its).intersection(labels)) for labels in result), 1)
 
     def test_same_cost_or_only_an_estimated_improvement_of_a_second_keeps_the_division(self):
         self.assertEqual(balance.divide(self.rules, self.initial, {1: 100, 2: 100, 3: 100}, set()), self.initial)
