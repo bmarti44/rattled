@@ -207,27 +207,43 @@ run compressed "$two_files" step
 grep -qF 'is damaged' errors
 cmp first "made/$new"
 
-# With a folder for marks, a step that runs has one there. Its name ends in .ended only once the step's record is whole.
+# With a folder for receipts, a step leaves one when it begins, another with the same number once its record is whole, and one if
+# it was taken. tools/ci/receipts.py says what is in them.
 rm -r checked made
-mkdir checked marks
+mkdir checked made receipts
 run record "$two_files" step
 entry=$(echo checked/*)
-begun=(--begun marks)
+begun=(--begun receipts)
 run record "$two_files" step
-[ "$(echo checked/*)" = "$entry" ] || { echo 'the folder for marks changes the key'; exit 1; }
+[ "$(echo checked/*)" = "$entry" ] || { echo 'the folder for receipts changes the key'; exit 1; }
 key=$(basename "$entry" .tar)
-# marked ENDING: there is one mark, for this step, and its name ends so.
-marked() {
-  local files=(marks/*)
-  [[ ${#files[@]} = 1 && ${files[0]} =~ ^marks/$key\.[[:alnum:]]{8}$1$ && $(< "${files[0]}") = out ]] || {
-    echo "expected a mark that ends in '$1', got ${files[*]}"
-    exit 1
-  }
-  rm marks/*
+hash() { sha256sum | cut -d ' ' -f 1; }
+out=$(printf '%s  ./%s\n' "$(echo a | hash)" a "$(echo b | hash)" b | hash)
+
+# left KEY ARCHIVE WHAT..: there are these receipts of one step, and no other.
+left() {
+  local what archive output number='' file expected=("${@:3}") files=(receipts/*)
+  [ ${#files[@]} = ${#expected[@]} ] || { echo "expected ${expected[*]}, got ${files[*]}"; exit 1; }
+  for what in "${expected[@]}"; do
+    file=$(echo receipts/*."$what")
+    [[ $file =~ ^receipts/([[:alnum:]]{8})\.$what$ ]] || { echo "expected a receipt .$what, got ${files[*]}"; exit 1; }
+    [ "${number:=${BASH_REMATCH[1]}}" = "${BASH_REMATCH[1]}" ] || { echo "two numbers: ${files[*]}"; exit 1; }
+    archive=- output=-
+    [ "$what" = began ] || [ "$2" = - ] || archive=$(hash < "$2")
+    [ "$what" != made ] || output=$out
+    diff <(printf '%s\n' bin out "$1" "$archive" "$output  out") "$file" || { echo "a wrong receipt .$what"; exit 1; }
+  done
+  rm receipts/*
 }
-marked .ended
+
+left "$key" "$entry" began made
 run keep false step
-[ -z "$(ls marks)" ] || { echo 'a step that was taken has a mark'; exit 1; }
+left "$key" "$entry" taken
+# An entry that is refused counts as none.
+cp "$entry" whole
+echo damaged > "$entry"
+run keep "$two_files" step
+left "$key" "made/$key.tar" began made
 rm checked/*
 # It is refused, dies, or is stopped with this script and all. Its output can also be wrong, or its record cut short.
 for ends in false 'kill -9 $$' 'kill -9 $PPID' "$two_files; ln -s .. bin/out/c" "$two_files; rm -r bin/out"; do
@@ -236,11 +252,37 @@ for ends in false 'kill -9 $$' 'kill -9 $PPID' "$two_files; ln -s .. bin/out/c" 
     exit 1
   fi
   [ -z "$(ls made)" ]
-  marked ''
+  left "$key" - began
 done
-# Without a place for its mark no step runs.
+
+# A step without a key leaves receipts too. Nobody can take it, so it needs no list of its inputs and packs nothing.
+keyless() {
+  rm -rf bin/out
+  echo "$1" > command
+  bash "$script" "${begun[@]}" --no-key bin "" "" "" outputs "" "$own" "" "" step 2> errors
+}
+keyless "[ \"\$1\" = step ]; $two_files"
+[ "$(cat bin/out/*)" = $'a\nb' ]
+left - - began made
+for ends in false 'kill -9 $$' 'kill -9 $PPID' :; do
+  if keyless "$ends"; then
+    echo "passed without a key after: $ends"
+    exit 1
+  fi
+  left - - began
+done
+# Each output has the hash of its whole file, also in another module's folder.
+printf '%s\n' bin/external/other/out bin/external/other/one > outputs
+mkdir -p bin/external/other
+echo 'cd bin/external/other; mkdir out; echo a > out/a; echo b > out/b; echo one > one' > command
+bash "$script" "${begun[@]}" --no-key bin other "" "" outputs "" "$own" "" ""
+diff <(printf '%s\n' bin out - - "$out  out" "$(echo one | hash)  one") receipts/*.made
+rm receipts/*
+echo bin/out > outputs
+
+# Without a place for its receipt no step runs.
 begun=(--begun absent)
-if run keep "$two_files" step || [ -e bin/out ]; then
-  echo 'a step ran without a place for its mark'
+if run keep "$two_files" step || [ -e bin/out ] || keyless "$two_files" || [ -e bin/out ]; then
+  echo 'a step ran without a place for its receipt'
   exit 1
 fi

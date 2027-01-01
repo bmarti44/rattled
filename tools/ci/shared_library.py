@@ -6,6 +6,9 @@ Only a full green run whose commit is in main can supply copies. No trial, tag, 
 machine takes them here. The final job requires every step taken to have the same inputs and the same
 output bytes as a fresh step of this very run. A missing or different step fails the run. So does one that a part began and
 didn't end. If it was proved elsewhere with the same key, that is a disagreement too. All tests run as usual.
+
+Each proof step leaves a receipt (receipts.py), also in a part that takes nothing. So the final job also compares what several
+parts made at the same path, whether or not the step has a key.
 """
 
 import hashlib
@@ -22,15 +25,17 @@ from pathlib import Path
 
 import earlier
 import kept_proofs
+import receipts
 
 # Part 4 runs variants_test. It already checks the logic and the standard library that the programs use.
 MAKER = 4
 RATTLE = kept_proofs.RATTLE
 FOLDER = "build/shared-library"
-# Beside its steps, whose names all end in .record, a report has these if there are any: the keys of steps that didn't come to
-# an end, and of those that the part or an earlier run proved without a hash to compare.
-UNENDED, PROVED = "unended", "proved"
-STOP = "library-disagreement"
+# Beside its steps, whose names all end in .record, a report has these: the keys of steps that didn't come to an end, and of those
+# that an earlier run proved; each key and hash that any configuration made or took; the hash of each file that a step made here;
+# and each step that didn't come to an end, by its path.
+UNENDED, PROVED, COPIES, FILES, OPEN = "unended", "proved", "copies", "files", "open"
+STOP = receipts.STOP
 # Keep reading the original notice as well as the one from each part. Two parts can disagree in the same run.
 # In tests.yml, parts 1, 2, 3 and 13 look for earlier compiler theorems. Before, 9, 11 and 12 did too. A notice lives for 14
 # days, so those three can go 14 days after the last run of a branch with the older workflow.
@@ -182,71 +187,42 @@ def digest(file):
     return total.hexdigest()
 
 
-def record(folder, fresh):
-    """A reader reports just the steps it took. The maker must have made every step itself."""
-    entry = kept_proofs.only(folder)
-    if not re.fullmatch(r"[0-9a-f]{64}\.(tar|taken)", entry.name) or entry.is_symlink() or not entry.is_file():
-        raise ValueError(f"unknown library record {entry}")
-    if (entry.suffix == ".taken") != (entry.stat().st_size == 0):
-        raise ValueError(f"wrong size for library record {entry}")
-    if fresh:
-        if entry.suffix != ".tar":
-            raise ValueError(f"the fresh build used a stored proof for {folder}")
-        return entry
-    if entry.suffix == ".taken":
-        source = RATTLE / kept_proofs.KEPT / entry.with_suffix(".tar").name
-        if source.is_symlink() or not source.is_file() or source.stat().st_size == 0:
-            raise FileNotFoundError(f"no matching proof for {entry}")
-        return source
-    return None
-
-
 def collect(part, tested="success"):
     """Keep each step's input hash and archive digest, even when another step failed partway through."""
-    root = RATTLE / "bazel-out"
     fresh = int(part) == MAKER
-    steps, errors, seen, files, more = {}, [], set(), {}, {UNENDED: {}, PROVED: {}}
-    recorded = [folder for folder in sorted(root.glob("*/bin/**/*.record")) if folder.is_dir()]
-    try:
-        # A part that found no copy to take from uses no records, and so no marks.
-        if fresh or recorded or (RATTLE / kept_proofs.BEGUN).exists():
-            for step, key in kept_proofs.unended(RATTLE):
-                more[UNENDED].setdefault(f"{step}.record", []).append(key)
-                errors.append(ValueError(f"part {part} began {step} with the key {key} and didn't end it"))
-                if (RATTLE / kept_proofs.KEPT / f"{key}.tar").exists():
-                    more[PROVED].setdefault(f"{step}.record", []).append(key)
-    except (OSError, ValueError) as why:
-        errors.append(why)
-    for folder in recorded:
-        step = str(Path(*folder.relative_to(root).parts[2:]))
-        try:
-            if not (entry := record(folder, fresh)):
-                [own] = folder.iterdir()
-                more[PROVED].setdefault(step, []).append(own.stem)
-            else:
-                item = [entry.stem, digest(entry)]
-                files.setdefault((step, item[0]), {})[item[1]] = None
-                if step in seen:
-                    steps.pop(step, None)
-                    raise ValueError(f"more than one configuration made {step}")
-                seen.add(step)
-                steps[step] = item
-        except (OSError, ValueError) as why:
-            errors.append(why)
-    # Two configurations fail the part in any case. If their files differ with the same key, `compare` leaves a notice too.
-    steps |= {step: [key, *found] for (step, key), found in files.items() if len(found) > 1}
-    if errors and not steps and not more[UNENDED]:
-        raise errors[0]
+    steps, errors, more = {}, [], {UNENDED: {}, PROVED: {}, COPIES: {}}
+    found, wrong = receipts.read(RATTLE)
+    wrong += receipts.astray(RATTLE, found)
+    for it in receipts.unended(found):
+        if it.key:
+            more[UNENDED].setdefault(f"{it.step}.record", []).append(it.key)
+            if (RATTLE / kept_proofs.KEPT / f"{it.key}.tar").exists():
+                more[PROVED].setdefault(f"{it.step}.record", []).append(it.key)
+        wrong.append(f"part {part}: {receipts.said(it)}")
+    for it in found:
+        # The theorems of the compiler have a comparison of their own (target_proofs.py).
+        if it.what == "began" or not it.key or it.step.startswith("compiler/"):
+            continue
+        step = f"{it.step}.record"
+        digests = more[COPIES].setdefault(step, {}).setdefault(it.key, [])
+        digests += [it.archive] if it.archive not in digests else []
+        if fresh and it.what == "taken":
+            wrong.append(f"the fresh build used a stored proof for {step}")
+        elif fresh or it.what == "taken":  # what another part made besides is compared, but it took none of that
+            if step in steps:
+                wrong.append(f"more than one configuration made {step}")
+            steps.setdefault(step, [it.key, it.archive])
+    more |= {FILES: receipts.files_of(found), OPEN: sorted({f"{it.configuration}/{it.step}" for it in receipts.unended(found)})}
+    errors += map(ValueError, wrong)
     if fresh and not steps and not more[UNENDED]:
-        raise ValueError(f"part {part} did not record a fresh library")
+        errors.append(ValueError(f"part {part} did not record a fresh library"))
     # A partial report can't supply a future run. It can still show a conflict with a step in this one.
     if tested != "success":
         errors.append(ValueError(f"part {part} did not finish successfully"))
     suffix = "-partial" if errors else ""
     report = Path(f"library-{part}{suffix}.json")
     temporary = report.with_suffix(".tmp")
-    said = steps | {name: keys for name, keys in more.items() if keys}
-    temporary.write_text(json.dumps(said, sort_keys=True), encoding="utf-8")
+    temporary.write_text(json.dumps(steps | more, sort_keys=True), encoding="utf-8")
     temporary.replace(report)
     earlier.tell(f"Part {part} {'checked' if fresh else 'took'} {len(steps)} library steps.")
     if errors:
@@ -257,16 +233,29 @@ def pack():
     """The report has already been written. Failing to pack a copy for a future run can't spoil it."""
     steps = json.loads(Path(f"library-{MAKER}.json").read_text(encoding="utf-8"))  # a whole one, so all ended
     made = {}
-    for step, (key, _) in steps.items():
+    for step, (key, archive) in [it for it in steps.items() if it[0].endswith(".record")]:
         [entry] = (RATTLE / "bazel-out").glob(f"*/bin/{step}/{key}.tar")
+        if digest(entry) != archive:
+            raise ValueError(f"{entry} isn't what its step made")
         made[entry.name] = entry
     kept_proofs.archive(RATTLE / FOLDER, made, "name", name())
+
+
+def keys_in(lists, name, file, errors):
+    """The step and key of each entry of such a list. One that can't be read hides no other."""
+    its = lists.get(name, {})
+    for step, keys in its.items() if isinstance(its, dict) else [(None, None)]:
+        for key in keys if isinstance(keys, (list, dict)) else [None]:
+            if isinstance(key, str) and receipts.HASH.fullmatch(key):
+                yield step, key
+            else:
+                errors.append(ValueError(f"unreadable list {name} in {file}"))
 
 
 def compare(folder):
     """A failure may itself be due to a bad copy. Look for disagreements even if another report is missing."""
     folder = Path(folder)
-    reports, errors, partial, unended, proved = {}, [], set(), {}, {}
+    reports, lists, errors, partial, unended, proved, copies = {}, {}, [], set(), {}, {}, {}
     maker_error = None
     # A complete report takes precedence for comparisons. A duplicate still fails the run.
     files = sorted(folder.glob("library-*.json"), key=lambda f: (f.name.endswith("-partial.json"), f.name))
@@ -284,16 +273,21 @@ def compare(folder):
             if match[2]:
                 partial.add(part)
                 errors.append(ValueError(f"partial library report for part {part}"))
-            for name, found in ((UNENDED, unended), (PROVED, proved)):
-                more = steps.pop(name, {})
-                try:
-                    found |= {(step, key): f"part {part}" for step, keys in more.items() for key in keys}
-                except (AttributeError, TypeError):
-                    errors.append(ValueError(f"unreadable list {name} in {file.name}"))
+            lists[part] = {name: steps.pop(name) for name in (UNENDED, PROVED, COPIES, FILES, OPEN) if name in steps}
+            unended |= dict.fromkeys(keys_in(lists[part], UNENDED, file.name, errors), f"part {part}")
+            proved |= dict.fromkeys(keys_in(lists[part], PROVED, file.name, errors), f"part {part}")
+            for step, key in keys_in(lists[part], COPIES, file.name, errors):
+                its = lists[part][COPIES][step]
+                digests = its[key] if isinstance(its, dict) else None
+                if not receipts.are_hashes(digests):
+                    errors.append(ValueError(f"unreadable list {COPIES} in {file.name}"))
+                    continue
+                for digest in digests:
+                    copies.setdefault((step, key), {}).setdefault(digest, f"part {part}")
             for step, pair in steps.items():
                 if not (
                     isinstance(pair, list)
-                    and len(pair) > 1
+                    and len(pair) == 2
                     and all(isinstance(item, str) and re.fullmatch("[0-9a-f]{64}", item) for item in pair)
                 ):
                     errors.append(ValueError(f"missing or invalid hashes for {step} in {file.name}"))
@@ -304,26 +298,13 @@ def compare(folder):
             if file.name in (f"library-{MAKER}.json", f"library-{MAKER}-partial.json") and MAKER not in reports:
                 maker_error = maker_error or ValueError(f"couldn't read {file.name}: {why}")
             errors.append(why)
-    for part, steps in reports.items():
-        for step, item in steps.items():
-            if item and len(item) > 2:
-                why = f"part {part} has two different files for {step} with the key {item[0]}. Run all jobs again from scratch"
-                Path(f"{STOP}.txt").write_text(why + "\n", encoding="utf-8")
-                raise ValueError(why)
+    proved |= {which: next(iter(its.values())) for which, its in copies.items()}
     proved |= {(step, item[0]): f"part {part}" for part, steps in reports.items() for step, item in steps.items() if item}
     for (step, key), part in unended.items():
         if (step, key) in proved:
-            why = f"{part} began {step} and didn't end it, but {proved[step, key]} has a proof with its key {key}"
-            Path(f"{STOP}.txt").write_text(why + "\n", encoding="utf-8")
-            raise ValueError(f"{why}. Run all jobs again from scratch")
-    if not (made := reports.get(MAKER)):
-        why = "no fresh library to compare with"
-        if errors:
-            first = maker_error or errors[0]
-            raise ValueError(f"{why}: {first}") from first
-        raise ValueError(why)
-    times = 0
-    for part, taken in reports.items():
+            receipts.disagree(f"{part} began {step} and didn't end it, but {proved[step, key]} has a proof with its key {key}")
+    made, times = reports.get(MAKER), 0
+    for part, taken in reports.items() if made else ():
         if part == MAKER:
             continue
         for step, item in taken.items():
@@ -333,10 +314,19 @@ def compare(folder):
             if step not in made and MAKER in partial:
                 continue
             if step not in made or item != made[step]:
-                why = f"part {part} took {step} but no fresh step matches it. Run all jobs again from scratch"
-                Path(f"{STOP}.txt").write_text(why + "\n", encoding="utf-8")
-                raise ValueError(why)
+                receipts.disagree(f"part {part} took {step} but no fresh step matches it")
             times += 1
+    for (step, key), its in copies.items():
+        if len(its) > 1:
+            receipts.disagree(f"{' and '.join(sorted({*its.values()}))} had different files for {step} with the key {key}")
+    twice, unread = receipts.compare_files(lists)
+    errors += map(ValueError, unread)
+    if not made:
+        why = "no fresh library to compare with"
+        if errors:
+            first = maker_error or errors[0]
+            raise ValueError(f"{why}: {first}") from first
+        raise ValueError(why)
     # Check completeness after looking at all the available reports, including ones from failed test jobs.
     if errors:
         raise maker_error or errors[0]
@@ -350,6 +340,7 @@ def compare(folder):
     if len(reports) != count or len(list(folder.glob("results-*-of-*.json"))) != count:
         raise ValueError("reports and results must come from the same parts")
     earlier.tell(f"All {times} library steps taken matched fresh proofs in part {MAKER}.")
+    earlier.tell(f"{len(twice)} files of proof steps were made by two parts or more, with equal bytes.")
 
 
 if __name__ == "__main__":

@@ -36,6 +36,7 @@ from collections import defaultdict
 from pathlib import Path
 
 import earlier
+import receipts
 
 RATTLE = Path(__file__).resolve().parents[2] / "rattle"
 KEPT, PACKED, MAKERS = "build/checked", "build/checked-proofs", "build/checked-makers.json"
@@ -45,9 +46,9 @@ MOST, MOST_BYTES = 20, 1_000_000_000
 # Leave room for the zip that GitHub puts around the file.
 MOST_PACKED = MOST_BYTES - 1_000_000
 TIMED = "--define=proof_times=on"
-# In these modes of checked.sh a job compares its steps with those of other jobs or runs, so it has to know of each that began.
-COMPARED = ("record", "share", "targets", "compiler", "compiler+share", "run")
-BEGUN = "build/begun-steps"
+# In these modes of checked.sh a job compares its steps with those of other jobs or runs, so each leaves a receipt.
+COMPARED = ("note", "record", "share", "targets", "compiler", "compiler+share", "run")
+BEGUN = receipts.BEGUN
 WRONG = (OSError, ValueError, KeyError, subprocess.CalledProcessError, tarfile.TarError, zipfile.BadZipFile, zlib.error)
 
 
@@ -60,37 +61,11 @@ def timed():
 
 
 def marking(rattle):
-    """Options with which each step that begins leaves a mark. Each command of a job needs them, or Bazel makes its steps again."""
+    """Options with which each proof step leaves a receipt. Each command of a job needs them, or Bazel makes its steps again."""
     folder = (rattle / BEGUN).resolve()
     folder.mkdir(parents=True, exist_ok=True)
     # Some machines let a step write only where Bazel says.
     return [f"--define=begun={folder}", f"--sandbox_writable_path={folder}"]
-
-
-def unended(rattle):
-    """Each step that began in this job and didn't come to an end, with its key. It was refused, died or was stopped.
-
-    Bazel's events don't say this of a step that was stopped together with Bazel. A step that never began has no mark. One
-    whose record Bazel didn't keep counts too, since nobody can say what it made.
-    """
-    found, outputs = set(), [*(rattle / "bazel-out").glob("*/bin")]
-    for mark in sorted((rattle / BEGUN).iterdir()):
-        if mark.name.startswith("new."):  # its command hadn't begun
-            continue
-        if not (match := re.fullmatch(r"([0-9a-f]{64})\.\w{8}(\.ended)?", mark.name)):
-            raise ValueError(f"unknown mark {mark.name}")
-        key, ended = match.groups()
-        step = mark.read_text(encoding="utf-8").removesuffix("\n")
-        records = [folder / f"{step}.{kind}" / f"{key}.tar" for folder in outputs for kind in ("record", "compiler-record")]
-        if not ended or not any(record.is_file() for record in records):
-            found.add((step, key))
-    return sorted(found)
-
-
-def unfinished(folder):
-    """Whether a step's record has neither an entry nor a word of one that was taken. Bazel makes the folder before the step runs,
-    and leaves it there if that fails. So this is no proof and no damage: the step's mark says what became of it."""
-    return not any(re.fullmatch(r"[0-9a-f]{64}\.(tar|taken)", file.name) for file in folder.iterdir())
 
 
 def only(folder):

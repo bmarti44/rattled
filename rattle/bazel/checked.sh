@@ -4,18 +4,20 @@
 # Changed by the Rattled project: a step can take its outputs if they are there and else make and pack them, and the hash
 # is of the compiler that runs, the command, the environment and this script too.
 
-# Takes [--compress] [--begun FOLDER] BIN REPOSITORY COMPILER INPUTS OUTPUTS ENVIRONMENT COMMAND CHECKED RECORD ARGUMENT.., where INPUTS and OUTPUTS
-# list files. REPOSITORY is Bazel's name for this workspace, which is empty unless another module is the root. ENVIRONMENT
-# says what the rule sets, and Bazel gives a step nothing else.
+# Takes [--compress] [--begun FOLDER] [--no-key] BIN REPOSITORY COMPILER INPUTS OUTPUTS ENVIRONMENT COMMAND CHECKED RECORD
+# ARGUMENT.., where INPUTS and OUTPUTS list files. REPOSITORY is Bazel's name for this workspace, which is empty unless another
+# module is the root. ENVIRONMENT says what the rule sets, and Bazel gives a step nothing else.
 #
 # The folder CHECKED holds a step's outputs under a hash of the compiler, the environment, the command, the arguments, every
 # input and this script. So a rule or a script that let something pass is mended for what was kept too. If they aren't
 # there, the step runs and packs them into the folder RECORD. Either folder can be empty, for a step that never takes them or
 # never runs. If both are given, an entry that is refused counts as none, and RECORD says in KEY.taken which one was taken.
 #
-# A step that is refused, dies or is stopped leaves no RECORD, since Bazel deletes what it wrote. So a step that runs leaves a
-# mark in FOLDER, which isn't Bazel's: the file KEY.XXXXXXXX with the name of its first output. Once RECORD is whole, the
-# mark's name ends in .ended. ../../tools/ci/kept_proofs.py reads them.
+# Whatever happens to a step leaves a receipt in FOLDER, which isn't Bazel's: XXXXXXXX.began before the command runs,
+# XXXXXXXX.made once all is there, or XXXXXXXX.taken. One that began and was refused, died or was stopped leaves no RECORD,
+# since Bazel deletes what it wrote, and only its receipt tells. ../../tools/ci/receipts.py reads them and says what is in one.
+#
+# With --no-key the step only runs and leaves its receipts. Then INPUTS, ENVIRONMENT, CHECKED and RECORD are empty.
 #
 # Raise this number to make all that was ever kept worthless: 1
 set -euo pipefail
@@ -35,6 +37,11 @@ if [ "$1" = --begun ]; then
   begun=$2
   shift 2
 fi
+has_key=yes
+if [ "$1" = --no-key ]; then
+  has_key=
+  shift
+fi
 
 bin=$1 repository=$2 compiler=$3 inputs=$4 outputs=$5 environment=$6 command=$7 checked=$8 record=$9
 shift 9
@@ -47,32 +54,65 @@ portable() {
   printf '%s\0' "${@//"$bin/"/BIN/}"
 }
 
-if sed "s|^$bin/||; s/^.//" "$inputs" | grep -F -e "external/$repository/" -e "external/$repository+" >&2; then
-  echo "error: that input's path would get another's hash" >&2
-  exit 1
-fi
-
-if printf '%s\n' "$@" | grep -F BIN/ >&2; then
-  echo "error: that argument would get another's hash" >&2
-  exit 1
-fi
-
-sums=$(xargs -d '\n' sha256sum -- < "$inputs")
-mapfile -t sums <<< "$sums"
-key=$({
-  sha256sum < "$0"
-  sha256sum < "$compiler"
-  if [ "${#compression[@]}" -gt 0 ]; then
-    portable "${compression[@]}"
-    sha256sum < "$compressor"
+key=-
+if [ "$has_key" ]; then
+  if sed "s|^$bin/||; s/^.//" "$inputs" | grep -F -e "external/$repository/" -e "external/$repository+" >&2; then
+    echo "error: that input's path would get another's hash" >&2
+    exit 1
   fi
-  portable "$environment" "$command" $# "$@"
-  portable "${sums[@]}" | sort -z; } | sha256sum)
-key=${key%% *}
 
+  if printf '%s\n' "$@" | grep -F BIN/ >&2; then
+    echo "error: that argument would get another's hash" >&2
+    exit 1
+  fi
+
+  sums=$(xargs -d '\n' sha256sum -- < "$inputs")
+  mapfile -t sums <<< "$sums"
+  key=$({
+    sha256sum < "$0"
+    sha256sum < "$compiler"
+    if [ "${#compression[@]}" -gt 0 ]; then
+      portable "${compression[@]}"
+      sha256sum < "$compressor"
+    fi
+    portable "$environment" "$command" $# "$@"
+    portable "${sums[@]}" | sort -z; } | sha256sum)
+  key=${key%% *}
+fi
+
+configuration=$bin
 bin+=${repository:+/external/$repository}
 mapfile -t results < "$outputs"
 results=("${results[@]#"$bin/"}")
+
+# digest_of OUTPUT: the SHA-256 of a whole file, or one for all the files of a folder with their names.
+digest_of() {
+  local sum
+  if [ -d "$bin/$1" ]; then
+    sum=$(cd "$bin/$1" && find . ! -type d -print0 | sort -z | xargs -0r sha256sum -- | sha256sum)
+  else
+    sum=$(sha256sum < "$bin/$1")
+  fi
+  echo "${sum%% *}"
+}
+
+# receipt WHAT [ARCHIVE]: says what became of this step. It gets its name only when it is whole.
+id=
+receipt() {
+  [ "$begun" ] || return 0
+  local new digest result archive=-
+  new=$(mktemp "$begun/new.XXXXXXXX")
+  id=${id:-${new##*.}}
+  [ $# = 1 ] || archive=$(sha256sum < "$2")
+  printf '%s\n' "$configuration" "${results[0]}" "$key" "${archive%% *}" > "$new"
+  for result in "${results[@]}"; do
+    digest=-
+    [ "$1" != made ] || digest=$(digest_of "$result")
+    printf '%s  %s\n' "$digest" "$result" >> "$new"
+  done
+  mv -n "$new" "$begun/$id.$1"
+  [ ! -e "$new" ] || refuse "there is a receipt $id.$1 already"
+}
 
 # has_only_files ENTRY: only files and folders, with names that stay below the folder that they are unpacked in, and one hash.
 # An entry can be large, so this lists it once. A line that it can't read counts as a link. Owners are shown as numbers, since
@@ -104,12 +144,20 @@ take() (
   done
 )
 
+if [ -z "$has_key" ]; then
+  receipt began
+  bash -c "$command" - "$@"
+  receipt made
+  exit
+fi
+
 entry=$checked/$key.tar
 if [ "$checked" ] && [ -f "$entry" ]; then
   status=0
   take "$entry" || status=$?
   if [ $status = 0 ]; then
     [ -z "$record" ] || touch "$record/$key.taken"
+    receipt taken "$entry"
     exit
   fi
   [[ $record && $status = 1 ]] || exit 1
@@ -120,12 +168,7 @@ elif [ -z "$record" ]; then
   exit 1
 fi
 
-if [ "$begun" ]; then
-  new=$(mktemp "$begun/new.XXXXXXXX")
-  echo "${results[0]}" > "$new"
-  mark=$begun/$key.${new##*.}
-  mv "$new" "$mark"
-fi
+receipt began
 bash -c "$command" - "$@"
 # The step can write here too.
 rm -rf "$record"
@@ -140,4 +183,4 @@ tar "${compression[@]}" --sort=name --mtime=@0 --owner=0 --group=0 --numeric-own
   -cf "$entry" -C "$bin" "${results[@]}" -C "$last" key
 has_only_files "$entry" || refuse "${results[0]} has a link or a special file"
 mv "$entry" "$record/$key.tar"
-[ -z "$begun" ] || mv "$mark" "$mark.ended"
+receipt made "$record/$key.tar"

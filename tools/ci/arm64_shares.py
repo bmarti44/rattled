@@ -14,10 +14,11 @@ the two jobs in run 52993165883. It only says who makes what. checked.sh finds a
 
 One job makes such a step from scratch. The other takes it, except for a tenth of what it was offered, which it makes again.
 The commit and the number of the run choose the tenth. The last job is red unless the maker's own report has the bytes that
-were taken, and at least a tenth of the offered steps that a job used came out the same in both jobs. So a wrong file outside
-the tenth goes unseen. If a job began a step that it was offered and didn't end it, whatever the reason, that is a disagreement
-like two different files. A step that has another key here was offered in vain. The last job names each, since the table is wrong
-then.
+were taken, and at least a tenth of the offered steps that a job used came out the same in both jobs, under the very key that
+was offered. A job also keeps the hash of each file that it was offered, so what the maker said of it can't get lost or change.
+So a wrong file outside the tenth goes unseen. If a job began a step that it was offered and didn't end it, whatever the
+reason, that is a disagreement like two different files. A step that has another key here was offered in vain. The last job
+names each, since the table is wrong then.
 
 A job does this only if the parts of the run share too (shares.py), and if it found no archive of an earlier run
 (target_proofs.py). Only in the first attempt are steps handed over. If the other job isn't running, is late or gives a damaged
@@ -40,6 +41,7 @@ from pathlib import Path
 
 import earlier
 import kept_proofs
+import receipts
 import shared_library as library
 import shares
 import target_proofs
@@ -103,7 +105,7 @@ def take(target, loads, most=MOST_WAIT):
 def arrive(target, loads, folder, until):
     other, run = OTHER[loads], int(os.environ["GITHUB_RUN_ID"])
     tries, refused, hopeless = 0, 0, 0
-    while True:
+    while shares.left(until):
         try:
             # Ask first whether it runs. Otherwise it could hand over its steps and end between the two answers.
             busy = shares.running({f"arm64 ({target}, {other} loads)": other}, HANDING)
@@ -111,19 +113,20 @@ def arrive(target, loads, folder, until):
         except (*kept_proofs.WRONG, TypeError) as why:
             earlier.tell(f"GitHub didn't list this run's jobs and artifacts. {why}")
             refused += 1
-            if refused == shares.TIMES:
+            if refused == shares.TIMES or not shares.wait(until):
                 return 0
-            time.sleep(shares.EVERY)
             continue
         found = [item for item in items if item.get("name") == f"given-{target}-{other}"]
         if found:
+            if not (seconds := shares.left(until)):
+                return 0
             tries += 1
             path = folder.with_name("given.zip")
             try:
                 [item] = found
                 if item["workflow_run"]["id"] != run or not library.usable(item, "", shares.MOST_BYTES):
                     raise ValueError("not an artifact of this run, or one of an unexpected size")
-                target_proofs.download(item, path)
+                target_proofs.download(item, path, seconds)
                 return choose(path, target, loads, folder)
             except (*kept_proofs.WRONG, TypeError, RuntimeError, EOFError, subprocess.TimeoutExpired) as why:
                 earlier.tell(f"Could not take the other job's steps. {why}")
@@ -133,37 +136,39 @@ def arrive(target, loads, folder, until):
                 return 0
         # An archive may be missing from the list for a moment after its upload has ended. So look once more before leaving.
         hopeless = 0 if busy or found else hopeless + 1
-        if hopeless == 2 or time.monotonic() > until:
+        if hopeless == 2 or not shares.wait(until):
             return 0
-        time.sleep(shares.EVERY)
+    return 0
 
 
 def choose(path, target, loads, folder):
-    """Leave a tenth out of what the other job gives. The report has all that was offered, so the last job knows which tenth."""
+    """Leave a tenth out of what the other job gives. The report has all that was offered, with the other job's hashes. So the
+    last job knows which tenth, and has what the other job said even if that one's report is lost or comes from another try."""
     with zipfile.ZipFile(path) as archive:
         given = shares.listed(archive.read("given.json"))
     offered = sorted(steps(target, OTHER[loads]) & set(given))
     again = tenth(offered)
-    keys = {step: given[step][0] for step in offered}
-    Path(f"offered-{target}-{loads}.json").write_text(json.dumps(keys), encoding="utf-8")
+    hashes = {step: given[step][:2] for step in offered}
+    Path(f"offered-{target}-{loads}.json").write_text(json.dumps(hashes), encoding="utf-8")
     earlier.tell(f"The other job offers {len(offered)} steps. Making {len(again)} again: {', '.join(sorted(again))}")
-    return shares.unpack(path, set(offered) - again, {step for step, _ in shares.records()}, folder)
+    return shares.unpack(path, set(offered) - again, {it.step for it in shares.own_steps()}, folder)
 
 
 def beside_an_archive():
     """What a job that shared nothing made, which steps it began and didn't end, and what it took from an earlier run's archive,
     if it found one. `target_proofs.compare` judges these alone. The last job needs them if the other job made, took or didn't
-    end one of them."""
-    made, unended, before = {}, {}, {}
-    for step, key in kept_proofs.unended(shares.RATTLE):
-        unended.setdefault(step, []).append(key)
-    for step, folder in shares.records():
-        for file in folder.iterdir():
-            if file.name == f"{file.stem}.tar":
-                made.setdefault(step, {})[file.stem] = library.digest(file)
-            elif file.name == f"{file.stem}.taken":
-                before.setdefault(step, {})[file.stem] = library.digest(shares.RATTLE / kept_proofs.KEPT / f"{file.stem}.tar")
-    return {"made": made, "unended": unended, "before": before}
+    end one of them. What can't be read is in `errors`, and hides nothing else."""
+    made, differs, unended, before = {}, {}, {}, {}
+    found, errors = receipts.read(shares.RATTLE)
+    for it in receipts.unended(found):
+        errors.append(receipts.said(it))
+        if it.key and it.key not in unended.setdefault(it.step, []):
+            unended[it.step].append(it.key)
+    for it in found:
+        if it.key and it.what != "began":
+            errors += shares.keep(made if it.what == "made" else before, differs, it)
+    errors += receipts.astray(shares.RATTLE, found, without_key=False)
+    return {"made": made, "differs": differs, "unended": unended, "before": before, "errors": errors}
 
 
 def report(target, loads, tested, shared=""):
@@ -175,12 +180,8 @@ def report(target, loads, tested, shared=""):
         data["offered"] = json.loads(offers.read_text(encoding="utf-8")) if offers.exists() else {}
         data["before"] = {}
     else:
-        nothing = {part: {} for part in ("made", "taken", "differs", "unended", "offered", "before")}
-        data, files = {"part": name, "whole": tested == "success", "errors": [], **nothing}, {}
-        try:
-            data |= beside_an_archive()
-        except (OSError, ValueError) as why:
-            data |= {"whole": False, "errors": [f"nothing says which steps it proved and which it didn't end. {why!r}"]}
+        data, files = {"part": name, "late": {}, "taken": {}, "offered": {}, **beside_an_archive()}, {}
+        data["whole"] = tested == "success" and not data["errors"]
     data["shared"] = bool(shared)
     Path(f"loads-{name}.json").write_text(json.dumps(data, sort_keys=True), encoding="utf-8")
     counts = f"Made {len(data['made'])} steps and took {len(data['taken'])} from the other job." if shared else "Shared nothing."
@@ -189,24 +190,26 @@ def report(target, loads, tested, shared=""):
         raise ValueError(f"{name}: {errors[0]}")
     # A later run takes nothing from a second attempt (shared_library.complete), and nothing from a run that isn't green.
     if shared and data["whole"] and os.environ["GITHUB_RUN_ATTEMPT"] == "1":
+        said = {key: digest for part in ("made", "taken") for keys in data[part].values() for key, digest in keys.items()}
+        if changed := [str(file) for key, file in files.items() if library.digest(file) != said[key]]:
+            raise ValueError(f"{name}: {changed[0]} isn't what its step made or took")
         target_proofs.pack(target, loads, {f"{key}.tar": file for key, file in files.items()})
 
 
-def faults(name, data, makers):
+def faults(name, data, makers, late):
     """What is wrong with what this job took, and the steps that both jobs made."""
-    other, offered, found = JOBS[name], set(data["offered"]), []
-    due = tenth(offered)
+    other, offered, found = JOBS[name], data["offered"], []
+    due = tenth({*offered})
     for step, keys in data["taken"].items():
-        if step not in offered:
-            found.append(f"{name} took {step}, which wasn't offered")
         if step in due:
             found.append(f"{name} took {step}, which it had to make again")
         for key, digest in keys.items():
-            if other not in makers.get((step, key), {}).get(digest, ()):
-                found.append(f"{name} took {step}, which {other} has to make with this key")
-    both = {
-        step for (step, _), copies in makers.items() if step in offered and any({name, other} <= its for its in copies.values())
-    }
+            if [key, digest] != offered.get(step):
+                found.append(f"{name} took {step}, which wasn't offered with this key and these bytes")
+            if other not in makers.get((step, key), {}).get(digest, ()) or (step, key, other) in late:
+                found.append(f"{name} took {step}, which {other} has to make with this key before its tests")
+    # Another key that both have says nothing about the one that was offered.
+    both = {step for step, (key, _) in offered.items() if any({name, other} <= its for its in makers.get((step, key), {}).values())}
     if 10 * len(both) < len(both) + len(data["taken"]):
         found.append(
             f"{name} took {len(data['taken'])} steps and made only {len(both)} again with the same key. Correct {TABLE.name}"
@@ -214,53 +217,61 @@ def faults(name, data, makers):
     return found, both
 
 
+def offers(name, data, errors):
+    """What the other job offered to this one: each step with its key and SHA-256."""
+    its = data.get("offered")
+    for step, pair in its.items() if isinstance(its, dict) else [("", ())]:
+        if receipts.are_hashes(pair) and len(pair) == 2 and shares.STEP.fullmatch(step):
+            yield step, *pair
+        else:
+            errors.append(f"unreadable report of {name}. It has no hashes for what it was offered: {step}")
+
+
 def astray(data):
     """The steps that a job was offered, and that it neither took nor made with the maker's key."""
     offered = data["offered"].items() if data["whole"] else ()
-    return sorted(step for step, key in offered if not any(key in data[part].get(step, ()) for part in ("taken", "made")))
+    return sorted(step for step, (key, _) in offered if not any(key in data[part].get(step, ()) for part in ("taken", "made")))
 
 
 def compare(folder):
     """If two files differ, `reported` leaves the notice. So look for that before saying that a report is missing."""
-    makers, taken, reports, errors = shares.reported(folder, "loads")
+    makers, late, taken, reports, errors = shares.reported(folder, "loads")
     # All copies of this run are equal by now. An earlier run's file is none of them, so `faults` never counts one.
     before, known = {}, {(step, key): (digest, f"{name} took") for step, key, digest, name in taken}
     known |= {which: (digest, f"{min(names)} made") for which, its in makers.items() for digest, names in its.items()}
     for name, data in reports.items():
-        try:
-            its = [(step, key, digest) for step, keys in data["before"].items() for key, digest in keys.items()]
-            if wrong := [step for step, *both in its if not all(map(shares.HASH.fullmatch, both))]:
-                raise ValueError(f"invalid hashes for {wrong[0]}")
-        except (KeyError, TypeError, ValueError, AttributeError) as why:
-            errors.append(f"unreadable report of {name}. {why!r}")
-            continue
-        for step, key, digest in its:
+        for step, key, digest in offers(name, data, errors):
+            other, whose = known.setdefault((step, key), (digest, f"{JOBS.get(name)} offered"))
+            if other != digest:
+                receipts.disagree(f"{name} was offered {step}, but {whose} another file with the same key {key}")
+    for name, data in reports.items():
+        for step, key, digest in shares.hashes(data, "before", f"loads-{name}.json", errors):
             before[step, key] = name
             other, whose = known.setdefault((step, key), (digest, f"{name} took from an earlier run"))
             if other != digest:
-                shares.disagree(f"{name} took {step} from an earlier run, but {whose} another file with the same key {key}")
+                receipts.disagree(f"{name} took {step} from an earlier run, but {whose} another file with the same key {key}")
     for name, data in reports.items():
         # The other job proved what it offered, also if its own report got lost.
-        for step, keys in data["unended"].items():
-            if isinstance(data.get("offered"), dict) and (key := data["offered"].get(step)) in keys:
-                shares.disagree(f"{name} was offered {step} with the key {key}, but began it and didn't end it")
-            for key in keys:
-                if (step, key) in before:
-                    who = before[step, key]
-                    shares.disagree(
-                        f"{name} began {step} and didn't end it, but {who} has an earlier run's proof with its key {key}"
-                    )
+        offered = {(step, key) for step, key, _ in offers(name, data, [])}
+        for step, key in shares.keys_of(data, "unended", name, []):  # `reported` has said what is wrong with these
+            if (step, key) in offered:
+                receipts.disagree(f"{name} was offered {step} with the key {key}, but began it and didn't end it")
+            if (step, key) in before:
+                who = before[step, key]
+                receipts.disagree(f"{name} began {step} and didn't end it, but {who} has an earlier run's proof with its key {key}")
     errors += [f"no report of {name}" for name in JOBS if name not in reports]
     took = 0
     for name, data in reports.items():
         try:
-            (found, both), vain = faults(name, data, makers), astray(data)
+            (found, both), vain = faults(name, data, makers, late), astray(data)
         except (ValueError, KeyError, TypeError, AttributeError) as why:
             found, both, vain = [f"unreadable report of {name}. {why!r}"], (), ()
         errors += found
         if vain:
             what = f"{name} neither took these from {JOBS[name]} nor made them with the same key"
             print(f"::warning::{what}. Take their crates out of {TABLE.name}: {', '.join(vain)}")
+        if not data["made"]:
+            print(f"::warning::{name} made no step with a key, so nobody else looked at its proofs. Does its machine lack zstd?")
         took += len(data["taken"])
         if data["taken"]:
             earlier.tell(f"{name} took {len(data['taken'])} steps, and made {len(both)} again with equal bytes.")

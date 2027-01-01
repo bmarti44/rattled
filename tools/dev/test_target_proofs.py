@@ -19,6 +19,8 @@ import zlib
 from pathlib import Path
 from unittest import mock
 
+from receipts_for_tests import leave
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/ci"))
 import earlier  # noqa: E402
@@ -251,11 +253,13 @@ class TargetProofs(unittest.TestCase):
         file.write_bytes(data or b"")
         return file
 
-    def begin(self, name, *, ended=False, step=None):
-        """A mark of checked.sh. The step can have several, one for each attempt."""
-        marks = self.root / kept_proofs.BEGUN
-        mark = marks / f"{name[:-4]}.{len([*marks.iterdir()]):08}{'.ended' if ended else ''}"
-        mark.write_text(f"{step or f'compiler/{name[:-4]}/crate.theorem'}\n")
+    def begin(self, name, *, ended=None):
+        """The receipts of checked.sh, where `ended` is what it made. The step can have several, one for each attempt."""
+        step = f"compiler/{name[:-4]}/crate.theorem"
+        if ended is None:
+            leave(self.root, "began", step, name[:-4], configuration="k8-fastbuild")
+        else:
+            leave(self.root, "made", step, name[:-4], ended, configuration="k8-fastbuild")
 
     def lost(self, name, began=True):
         """Of a step that didn't end well Bazel leaves the folder that it had made for the record. One that never began has none."""
@@ -295,7 +299,7 @@ class TargetProofs(unittest.TestCase):
                 self.assertEqual((where / key).exists(), key not in expected)
                 self.step(key, data if key in expected else None, compiler=True)
                 if key in expected:
-                    self.begin(key, ended=True)
+                    self.begin(key, ended=data)
             proofs.compare(*proofs.COMPILER, "success")
             self.assertFalse(self.output.exists())
             self.assertFalse((self.root / proofs.FOLDER).exists())
@@ -637,7 +641,7 @@ class TargetProofs(unittest.TestCase):
     def test_a_step_of_the_tenth_that_did_not_end_stops_the_next_lookups(self):
         """Its checker says no now, or it died, or it was stopped at a limit. The mark is the same, also if Bazel died with it."""
         first, second, _ = self.ready()
-        self.begin(second, ended=True)
+        self.begin(second, ended=self.entries[second])
         self.begin(first)
         self.lost(first)
         # An older version of it was refused as well. That one has no earlier answer, and doesn't hide this one.
@@ -650,7 +654,7 @@ class TargetProofs(unittest.TestCase):
     def test_a_second_attempt_does_not_make_up_for_the_first(self):
         first, *_ = self.ready()
         self.begin(first)
-        self.begin(first, ended=True)
+        self.begin(first, ended=self.entries[first])
         self.unended(first, result="success")
 
     def test_a_second_attempt_proves_what_no_earlier_run_did(self):
@@ -658,14 +662,24 @@ class TargetProofs(unittest.TestCase):
         name = "f" * 64 + ".tar"
         self.step(name, b"fresh")
         self.begin(name)
-        self.begin(name, ended=True)
+        self.begin(name, ended=b"fresh")
         self.unended(name, result="success")
 
     def test_a_step_of_the_tenth_whose_record_got_lost_is_no_answer_either(self):
+        """But what it made is known, and counts if it is another file than before."""
         first, *_ = self.ready()
-        self.begin(first, ended=True)
+        self.begin(first, ended=self.entries[first])
         self.lost(first)
-        self.unended(first)
+        gone = f"the record {first} of bazel-out/k8-fastbuild/bin/compiler/{first[:-4]}/crate.theorem is gone"
+        for result in ("failure", "success"):
+            with self.assertRaisesRegex(ValueError, f"^2 bad proof records.|{gone}"):
+                proofs.compare(*T, result)
+        self.assertFalse(self.notice.exists())
+        self.assertFalse(self.output.exists())
+        self.begin(first, ended=b"another")
+        with self.assertRaisesRegex(ValueError, f"came out different from the earlier proof with the key {first[:-4]}"):
+            proofs.compare(*T, "failure")
+        self.assertIn(first[:-4], self.notice.read_text())
 
     def test_a_step_that_refused_its_copy_and_did_not_end_leaves_the_notice(self):
         self.ready()
@@ -690,7 +704,7 @@ class TargetProofs(unittest.TestCase):
         first, *others = self.ready()
         self.lost(first, began=False)
         for name in others:
-            self.begin(name, ended=True)
+            self.begin(name, ended=self.entries[name])
         for result in ("failure", "success"):
             proofs.compare(*T, result)
         self.assertFalse(self.notice.exists())
@@ -705,7 +719,7 @@ class TargetProofs(unittest.TestCase):
         (self.root / kept_proofs.BEGUN / "new.12345678").touch()  # a step was stopped before its command began
         proofs.compare(*T, "failure")
         (self.root / kept_proofs.BEGUN / "other").touch()
-        with self.assertRaisesRegex(ValueError, "unknown mark other"):
+        with self.assertRaisesRegex(ValueError, "unreadable receipt other"):
             proofs.compare(*T, "failure")
         self.assertFalse(self.notice.exists())
 
