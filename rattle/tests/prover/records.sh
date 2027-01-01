@@ -76,13 +76,14 @@ rm -rf "$work/session"
 # Beside its output it uses nothing but the cache.
 echo mine > "$work/note"
 mkdir "$work/session"
-cp "$work/note" "$result.partial"
+# The name that a session of another step moves its program to is nothing to this one, whatever lies there.
+ln -s "$work/note" "$result.partial"
 coproc "$RATTLE" "${theorem[@]}" --incremental --output "$result" 2> "$work/session.errors"
 input=${COPROC[1]} process=$COPROC_PID
 exec {hear}<&"${COPROC[0]}"
 while read -r -t 300 said <&"$hear" && [ "$said" != ok ]; do :; done
 [ "$said" = ok ] && [ -s "$result" ]
-cmp "$result.partial" "$work/note"
+[ "$(readlink "$result.partial")" = "$work/note" ]
 cp "$result" "$work/newer"
 cp "$work/note" "$result"
 echo >&"$input"
@@ -96,7 +97,7 @@ cmp "$result" "$work/note"
 if "$RATTLE" "${theorem[@]}" --output "$result" 2> "$work/errors"; then echo "a step removed somebody's own file"; exit 1; fi
 grep -F "writing $result would overwrite a file that isn't an earlier output" "$work/errors"
 cmp "$result" "$work/note"
-cmp "$result.partial" "$work/note"
+[ "$(readlink "$result.partial")" = "$work/note" ]
 rm -rf "$work/session"
 
 # An answer that can't be written takes its theorem away again, but not a newer one. This one waits in a full pipe meanwhile.
