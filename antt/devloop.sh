@@ -16,8 +16,9 @@
 #                              # below), and the others share the test programs, a large one by the names of its tests. The first has all other steps too.
 #                              # --part=K is K/3
 #   ./devloop.sh --job=JOB     # one job of ../.github/workflows/antt.yml, where one machine builds the test programs for all. Together these
-#                              # are the whole run: programs, checks-1, checks-2, and tests-K/N for each K. `programs` packs what it built
-#                              # in the file --handed=FILE, and tests-K/N takes it from there and needs its SHA-256 in $HANDED_SHA256
+#                              # are the whole run: programs/N, checks-1, checks-2, and tests-K/N for each K. `programs/N` packs what it built
+#                              # in the folder --handed=FOLDER, a file K-of-N.tar.zst for each share, and tests-K/N takes that from there and
+#                              # needs its SHA-256 in $HANDED_SHA256
 #   FMT_CHECK=1 ./devloop.sh   # reviewers: check formatting and Cargo.lock instead of rewriting them
 #
 # Steps (the source checks print after the test build, the tests just before green): the lock fits (under FMT_CHECK) -> fmt -> every debug-only check has its row -> docs/elaborator/codes/ is what the sources declare -> the editor's grammar matches the table of words -> the spelling is American -> the nesting floor's tool passes its own cases -> the tool that runs the tests passes its own cases -> the tool that pastes prints back passes its own cases -> the faults that tools/statement-faults plants still fit -> the faults that tools/match-faults plants still fit -> the tool that sweeps sketches passes its own cases -> the tool that makes long mismatches passes its own cases -> the tool that runs right texts under ladders of limits passes its own cases -> no `use` path below a library's root begins with a module of the library's top -> the other tools and scripts pass their tests -> the test programs are built -> clippy -D warnings -> the build with a second kernel compiles -> antt-elab with each of the two audits, and their tests -> the controls of the second reading -> antt-judge's tests in its three test builds -> the release profile compiles -> the crates that Rattle links compile as Rattle builds them -> antt-meter's tests in a release build -> the tests of API misuse with
@@ -73,6 +74,7 @@ PART=""
 PARTS=3
 JOB=""
 HANDED=""
+TAKERS=""
 CRATE=""
 for arg in "$@"; do
   if [[ $arg == --part=* && -n $PART ]]; then
@@ -84,10 +86,11 @@ for arg in "$@"; do
     --kernel) KERNEL=1 ;;
     --part=[1-9]) PART=${arg#*=} ;;
     --part=[1-9]/[1-9]) PART=${arg:7:1} PARTS=${arg:9} ;;
-    --job=programs | --job=checks-[12] | --job=tests-[1-9]/[1-9]) JOB=${JOB:+$JOB and }${arg#*=} ;;
+    --job=programs/[1-9]) JOB=${JOB:+$JOB and }programs TAKERS=${arg#*/} ;;
+    --job=checks-[12] | --job=tests-[1-9]/[1-9]) JOB=${JOB:+$JOB and }${arg#*=} ;;
     --handed=?*) HANDED=${arg#*=} ;;
     -*)
-      echo "devloop.sh: unknown option $arg (there are five: --landing, --kernel, --part=K/N, --job=JOB and --handed=FILE)" >&2
+      echo "devloop.sh: unknown option $arg (there are five: --landing, --kernel, --part=K/N, --job=JOB and --handed=FOLDER)" >&2
       exit 2
       ;;
     *)
@@ -113,7 +116,7 @@ if [[ -n "$JOB" && ( -n "$PART$LANDING$KERNEL$CRATE" || "$JOB" == *" and "* ) ]]
 fi
 case "$JOB" in programs | tests-*) NEEDS_FILE=1 ;; *) NEEDS_FILE="" ;; esac
 if [[ "$NEEDS_FILE" != "${HANDED:+1}" ]]; then
-  echo "devloop.sh: --job=programs and --job=tests-K/N need --handed=FILE, and nothing else takes it" >&2
+  echo "devloop.sh: --job=programs/N and --job=tests-K/N need --handed=FOLDER, and nothing else takes it" >&2
   exit 2
 fi
 [[ -z "$HANDED" || "$HANDED" = /* ]] || HANDED="$INVOKED_FROM/$HANDED"
@@ -495,10 +498,14 @@ python3 tools/par-tests/par_tests.py build "$ISOLATED/test-programs.json" --time
 fi
 if [[ "$JOB" == programs ]]; then
   step "the test programs are packed for the other machines (tools/par-tests/handed.py pack)"
-  python3 tools/par-tests/handed.py pack "$ISOLATED" "$HANDED"
+  mkdir -p "$HANDED"
+  for ((k = 1; k <= TAKERS; k++)); do
+    python3 tools/par-tests/par_tests.py needs "$ISOLATED/test-programs.json" --share "$k/$TAKERS" --ignored tools/par-tests/landing-skip-tests.txt |
+      python3 tools/par-tests/handed.py pack "$ISOLATED" "$HANDED/$k-of-$TAKERS.tar.zst"
+  done
 elif [[ "$JOB" == tests-* ]]; then
   step "the test programs are those that another machine built of this commit (tools/par-tests/handed.py take)"
-  python3 tools/par-tests/handed.py take "$ISOLATED" "$HANDED" "${HANDED_SHA256:-}"
+  python3 tools/par-tests/handed.py take "$ISOLATED" "$HANDED/${SHARE/\//-of-}.tar.zst" "${HANDED_SHA256:-}"
 fi
 if [[ -n "$SOURCES" ]]; then join sources; fi
 if [[ -n "$TESTS" ]]; then lane tests the_tests; fi
