@@ -3,6 +3,7 @@
 """What the jobs of a branch run hand each other, and which faults leave a step to be made again or turn the run red."""
 
 import contextlib
+import gzip
 import hashlib
 import io
 import json
@@ -26,12 +27,14 @@ import arm64_shares  # noqa: E402
 import earlier  # noqa: E402
 import kept_proofs  # noqa: E402
 import measure  # noqa: E402
+import proof_costs  # noqa: E402
 import shared_library as library  # noqa: E402
 import shares  # noqa: E402
 import target_proofs  # noqa: E402
 
 CRATE = "//compiler/resolve:resolve"
 STEP, OTHER_STEP = "compiler/resolve/resolve.theorem", "library/core/core.contracts"
+UNLISTED = "bazel-out/k8-fastbuild/bin/library/access/access.theorem"  # a small crate that every part of run 52993165883 made
 KEY, OTHER = "a" * 64, "b" * 64
 REAL_TABLE = shares.table  # which most cases replace
 
@@ -530,7 +533,7 @@ class Report(Case):
         # Every other part has the first of the two files, so only this report can tell the last job.
         for part, first in ((1, data["made"][OTHER_STEP]), (2, data["made"][OTHER_STEP])):
             others = {"part": part, "whole": True, "made": {OTHER_STEP: first}, "taken": {}, "differs": {}, "errors": []}
-            others["unended"] = {}
+            others |= {"unended": {}, "others": {}}
             Path(f"steps-{part}.json").write_text(json.dumps(others))
         with self.assertRaisesRegex(ValueError, f"made different files for {OTHER_STEP}"):
             shares.compare(".")
@@ -598,6 +601,64 @@ class Report(Case):
         self.assertFalse(self.report("failure")["whole"])
         self.record("library/core/core.contracts", OTHER, None, taken=True)
         self.assertFalse(self.report(fault="part 3")["whole"])
+
+    def write(self, name, data=b"proof", folder="library/access"):
+        file = self.rattle / "bazel-out/k8-fastbuild/bin" / folder / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(data)
+        return str(file.relative_to(self.rattle))
+
+    def costs(self, seconds=proof_costs.MOST_SECONDS):
+        """As tests.py leaves them, with the hashes for which there was time."""
+        outputs, left = proof_costs.hashes(self.rattle, seconds)
+        Path("proofs-3.json.gz").write_bytes(gzip.compress(json.dumps({"outputs": outputs, "left": left}).encode()))
+        return outputs, left
+
+    def test_the_files_of_steps_without_a_key(self):
+        """Those of a crate in the table have one, and no other kind of file is a proof step's."""
+        self.record()
+        kinds = ("contracts", "contracts.below", "contracts.layouts", "contracts.records", "typing", "theorem")
+        mine = {self.write(f"access{tests}.{kind}") for kind in kinds for tests in ("", ".tests")}
+        for kind in (*kinds, "verdict", "o"):
+            self.write(f"resolve.{kind}", folder="compiler/resolve")
+        for other in ("access.rti", "access.verdict", "access.theorem.cache/a.theorem", "a_test.runfiles/b.theorem"):
+            self.write(other)
+        with mock.patch.object(proof_costs, "SHARES", Path("table.json")) as table:
+            table.write_text(json.dumps([{CRATE: 100}]))
+            data = self.report()
+            self.assertEqual(set(data["others"]), mine)
+            self.assertTrue(data["whole"])
+            self.assertIn(f"Of the others it has {len(mine)} files to compare", self.said.getvalue())
+            # tests.py hashes them before all else, as it may not have the time for all.
+            _, left = self.costs(0)
+            self.assertEqual({*left[: len(mine)]}, mine)
+
+    def test_it_makes_no_difference_who_read_a_file(self):
+        """tests.py has read most of them. What it left, and everything if its file is missing or damaged, is read here."""
+        self.record()
+        names = [self.write("access.theorem"), self.write("access.typing", b"rattle 12ab typing\n" + b"\3" + b"\0" * 7 + b"abcd")]
+        first = self.report()["others"]
+        self.assertEqual(sorted(first), sorted(names))
+        self.assertEqual(len({*first.values()}), 2)
+        self.costs()
+        with mock.patch.object(proof_costs, "hash_file", side_effect=AssertionError("read twice")):
+            self.assertEqual(self.report()["others"], first)
+        self.costs(0)
+        self.assertEqual(self.report()["others"], first)
+        for damaged in (b"", b"no gzip", gzip.compress(b"{}"), gzip.compress(b"{"), gzip.compress(b"{}" * 99)[:-9]):
+            Path("proofs-3.json.gz").write_bytes(damaged)
+            self.assertEqual(self.report()["others"], first)
+        Path("proofs-3.json.gz").unlink()
+        self.write("access.theorem", b"other")
+        self.assertEqual({name for name, digest in self.report()["others"].items() if digest != first[name]}, {names[0]})
+
+    def test_a_file_that_cannot_be_read_turns_this_job_red(self):
+        self.record()
+        names = [self.write("access.contracts"), self.write("access.theorem")]
+        real = proof_costs.hash_file
+        with mock.patch.object(proof_costs, "hash_file", side_effect=[real(self.rattle / names[0]), OSError("bad disk")]):
+            data = self.report(fault="part 3: not every file of the crates without a key has a hash")
+        self.assertEqual((data["whole"], list(data["others"])), (False, names[:1]))
 
     def test_a_share_that_failed_turns_this_job_red(self):
         self.record()
@@ -846,6 +907,7 @@ class Compare(Case):
     def setUp(self):
         super().setUp()
         empty = {"whole": True, "made": {}, "taken": {}, "differs": {}, "unended": {}, "errors": []}
+        empty["others"] = {UNLISTED: sha(b"small")}
         self.reports = {part: json.loads(json.dumps(empty | {"part": part})) for part in (1, 2, 3, 4)}
         for part, name in ((1, "made"), (2, "made"), (3, "taken"), (4, "taken")):
             self.reports[part][name] = {STEP: {KEY: sha(b"proof")}}
@@ -949,6 +1011,37 @@ class Compare(Case):
     def test_two_makers_that_differ(self):
         self.reports[2]["made"][STEP][KEY] = sha(b"other")
         self.refused("made different files", notice=True)
+
+    def test_a_step_without_a_key_that_differs(self):
+        self.compare()
+        self.assertIn("1 files of proof steps without a key were made by two parts or more", self.said.getvalue())
+        self.reports[3]["others"][UNLISTED] = sha(b"other")
+        self.refused(f"parts 1 and 3 made different files for {UNLISTED}", notice=True)
+        self.assertRegex(Path(f"{library.STOP}.txt").read_text(), f"^parts 1 and 3 .*{UNLISTED}\n$")
+        # As with the steps that have a key, it counts even if a report is partial or missing.
+        Path(f"{library.STOP}.txt").unlink()
+        self.reports[3] |= {"whole": False, "errors": ["a test failed"]}
+        del self.reports[1]
+        self.refused("parts 2 and 3 made different files", notice=True)
+
+    def test_a_step_without_a_key_that_only_one_part_made(self):
+        self.reports[3]["others"][UNLISTED.replace("access", "heap")] = sha(b"x")
+        self.compare()
+
+    def test_reports_that_leave_nothing_to_compare(self):
+        """Every part makes some of these. Without this the comparison could stop without a word."""
+        for part in (1, 2, 3):
+            self.reports[part]["others"] = {}
+        self.refused("no two parts have a file in common")
+
+    def test_a_report_without_these_files_is_not_whole(self):
+        for wrong in (None, [UNLISTED], {UNLISTED: None}, {UNLISTED: "x"}, {"x": sha(b"")}, {"/" + UNLISTED: sha(b"small")}):
+            self.reports[2]["others"] = wrong
+            self.refused("part 2 has no whole list of the files without a key")
+        del self.reports[2]["others"]
+        self.refused("part 2 has no whole list of the files without a key")
+        self.reports[3]["others"][UNLISTED] = sha(b"other")
+        self.refused("parts 1 and 3 made different files", notice=True)
 
     def test_a_part_that_took_other_bytes(self):
         self.reports[3]["taken"][STEP][KEY] = sha(b"other")
