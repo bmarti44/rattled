@@ -101,6 +101,24 @@ class Plan(unittest.TestCase):
             self.assertEqual(found.keys(), shares.costs().keys())
             self.assertEqual({count for label, count in found.items() if not label.startswith("//library/")}, {1})
 
+    def test_each_crate_keeps_its_module_files_in_one_of_its_two_makings(self):
+        """AnTT checks each file again as it writes it, so somebody has to, in each run. Only the compiler's crates may lack them,
+        never for a part whose tests read such files, and always what the part was to prove anyway."""
+        for parts in (12, 17, 18, 40):
+            plan, left = shares.plan(shares.table(), parts), {}
+            for part, its in plan.items():
+                option, _, names = shares.unfiled(str(part), str(parts)).rpartition("=")
+                self.assertEqual(option, "--define=unfiled")
+                left[part] = set(names.split(",")) - {""}
+                self.assertLessEqual(left[part], {label for label in its if label.startswith("//compiler/")})
+                self.assertFalse(left[part] and part in shares.ALONE)
+            for label in shares.costs():
+                makers = [part for part, its in plan.items() if label in its]
+                all_keep = makers[0] in shares.ALONE or not label.startswith("//compiler/")
+                self.assertEqual(sum(label not in left[part] for part in makers), len(makers) if all_keep else 1)
+        # In run 53114260998 each of these jobs took longer than that of the other maker, but for part 8 with 62 and 64 minutes.
+        self.assertEqual([part for part in range(1, 18) if shares.unfiled(part, 17) != "--define=unfiled="], [1, 2, 3, 5, 6, 8])
+
     def test_a_group_with_a_crate_of_the_library_goes_to_those_that_prove_it_all(self):
         groups = [{"//library/std:std": 5, "//d:d": 9}, {"//a:a": 8}, {"//library/core:core": 7, "//c:c": 2}, {"//b:b": 1}]
         found = {part: " ".join(label.rpartition(":")[2] for label in its) for part, its in shares.plan(groups, 17).items()}
@@ -173,12 +191,11 @@ class Prove(Case):
         self.assertCountEqual(self.prove(0)["early"], made)
 
     def test_its_steps_have_the_keys_of_the_tests_steps(self):
-        """Both commands of a part ask for the times and for files alike, or a part would prove its share again."""
-        for asked, files in (("on", ""), ("", ""), ("", "needed")):
-            with mock.patch.dict(os.environ, PROOF_TIMES=asked, MODULE_FILES=files):
+        """Both commands of a part ask for the times, or a part would prove its share again."""
+        for asked in ("on", ""):
+            with mock.patch.dict(os.environ, PROOF_TIMES=asked):
                 self.prove(0)
             self.assertEqual("--define=proof_times=on" in self.command, asked == "on")
-            self.assertEqual("--define=module_files=needed" in self.command, files == "needed")
             self.assertEqual(self.command[-2:], ["--output_groups=crate_theorem", CRATE])
 
     def test_a_crate_that_is_gone_leaves_no_note(self):
@@ -1044,18 +1061,18 @@ class Wiring(Case):
         """A setting of only one side gives a step another key. Then nobody finds it, and each part proves it again."""
         crates = f"--define=shared={','.join(sorted(label for group in REAL_TABLE() for label in group))}"
         marks = (self.rattle / kept_proofs.BEGUN).resolve()
-        fewer = "--define=module_files=needed"
-        for asked, files, more in (("on", "needed", ["--define=proof_times=on", fewer]), ("", "needed", [fewer]), ("", "", [])):
+        for asked, more in (("on", ["--define=proof_times=on"]), ("", [])):
             for part in range(1, 18):
-                settings = mock.patch.dict(os.environ, PROOF_TIMES=asked, MODULE_FILES=files)
-                with self.subTest(asked=asked, files=files, part=part), settings:
+                with self.subTest(asked=asked, part=part), mock.patch.dict(os.environ, PROOF_TIMES=asked):
                     share, tested = self.commands(part)
                     self.assertEqual(len(share), 2 if part in shares.AHEAD else 1)
+                    with mock.patch.object(shares, "table", REAL_TABLE):
+                        unfiled = shares.unfiled(part, 17)  # in no key, but with another one Bazel would prove the share again
                     for command in (*share, tested):
-                        settings = {shares.MODE, crates, f"--define=begun={marks}", *more}
+                        settings = {shares.MODE, crates, unfiled, f"--define=begun={marks}", *more}
                         self.assertEqual({it for it in command if "define" in it}, settings)
                         self.assertIn(f"--sandbox_writable_path={marks}", command)
-        # The variables are the whole job's, whichever attempt it is, and measure.py's sudo passes them on.
+        # The variable is the whole job's, whichever attempt it is, and measure.py's sudo passes it on.
         text = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
         parts = text.partition("\n  test:\n")[2].partition("\n  antt:\n")[0]
         self.assertEqual(parts.count("PROOF_TIMES"), 1)

@@ -3,8 +3,9 @@
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: a step can take its outputs if they are there and else make and pack them, and the hash
 # is of the compiler that runs, the command, the environment and this script too. What it takes has to be what was packed.
+# A receipt says whether the step left the files of the modules that AnTT checked.
 
-# Takes [--compress] [--begun FOLDER] [--no-key] BIN REPOSITORY COMPILER INPUTS OUTPUTS ENVIRONMENT COMMAND CHECKED RECORD
+# Takes [--compress] [--begun FOLDER] [--no-key | --unfiled] BIN REPOSITORY COMPILER INPUTS OUTPUTS ENVIRONMENT COMMAND CHECKED RECORD
 # ARGUMENT.., where INPUTS and OUTPUTS list files. REPOSITORY is Bazel's name for this workspace, which is empty unless another
 # module is the root. ENVIRONMENT says what the rule sets, and Bazel gives a step nothing else.
 #
@@ -18,6 +19,11 @@
 # since Bazel deletes what it wrote, and only its receipt tells. ../../tools/ci/receipts.py reads them and says what is in one.
 #
 # With --no-key the step only runs and leaves its receipts. Then INPUTS, ENVIRONMENT, CHECKED and RECORD are empty.
+#
+# With --unfiled the command gets --no-module-files too, and so leaves no files of the modules that AnTT checked. The hash doesn't
+# tell, and nor do OUTPUTS, which never have that folder. So another job that made the files has the same hash, and has to have the
+# same outputs. The receipt tells: after the archive it has `filed` if the folder beside the first output has such files,
+# `unfiled` if it has only the word that there are none, and else `-`.
 #
 # Raise this number to make all that was ever kept worthless: 1
 set -euo pipefail
@@ -38,8 +44,12 @@ if [ "$1" = --begun ]; then
   shift 2
 fi
 has_key=yes
+unfiled=()
 if [ "$1" = --no-key ]; then
   has_key=
+  shift
+elif [ "$1" = --unfiled ]; then
+  unfiled=(--no-module-files)
   shift
 fi
 
@@ -100,14 +110,14 @@ hashes_in() {
 
 # receipt WHAT [ARCHIVE]: says what became of this step. It gets its name only when it is whole. What was taken has the hashes of
 # its outputs too, since the archive's says nothing to a job that made the same files without a key.
-id='' hashes=''
+id='' hashes='' modules=-
 receipt() {
   [ "$begun" ] || return 0
   local new archive=-
   new=$(mktemp "$begun/new.XXXXXXXX")
   id=${id:-${new##*.}}
   [ $# = 1 ] || archive=$(sha256sum < "$2")
-  printf '%s\n' "$configuration" "${results[0]}" "$key" "${archive%% *}" > "$new"
+  printf '%s\n' "$configuration" "${results[0]}" "$key" "${archive%% *}" "$modules" > "$new"
   if [ "$1" = began ]; then printf -- '-  %s\n' "${results[@]}"; else echo "$hashes"; fi >> "$new"
   mv -n "$new" "$begun/$id.$1"
   [ ! -e "$new" ] || refuse "there is a receipt $id.$1 already"
@@ -151,10 +161,25 @@ take() (
   echo "$hashes"
 )
 
+# modules_in FOLDER: whether the step left module files there. AnTT reads those right in it and in its `long`.
+modules_in() {
+  local found=
+  if [ -d "$1" ]; then
+    found=$(cd "$1" && find . -maxdepth 2 -type f -name '*.oantt' \( -path './long/*' -o ! -path './*/*' \) -print -quit) || return
+  fi
+  if [ -e "$1/no-module-files" ]; then
+    [ -z "$found" ] || refuse "$1 says that it has no module files, and has some"
+    echo unfiled
+  elif [ "$found" ]; then echo filed
+  else echo -; fi
+}
+
 # run ARGUMENT..: the step itself, and the hashes of what it leaves. It can write into RECORD too, so that is emptied first.
 run() {
   receipt began
-  bash -c "$command" - "$@"
+  bash -c "$command" - "$@" "${unfiled[@]}"
+  modules=$(modules_in "$bin/${results[0]}.cache") || exit
+  [ "${#unfiled[@]}" = 0 ] || [ "$modules" = unfiled ] || refuse "${results[0]} was to leave no module files, and its folder doesn't say so"
   if [ "$record" ]; then
     rm -rf "$record"
     mkdir "$record"

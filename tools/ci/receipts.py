@@ -12,8 +12,12 @@ has the same id. If it was refused, died or was stopped, there is only the first
     the step, by its first output
     its key, a hash of all that it reads and of how it runs, or `-`
     the SHA-256 of the archive that it made or took, or `-`
+    `filed` if it made a folder with files of the modules that AnTT checked, `unfiled` if that says it has none, or `-`
     and for each output its SHA-256 and path: of a file that whole file's, of a folder one for all its files, or `-` if it only
     began
+
+AnTT checks each such file once more as it writes it. So a step may be `unfiled` only if another job's with the same key is
+`filed`. No key tells them apart, and these files are none of the outputs.
 
 A step without a key has no archive. In one run it still has the same inputs in each job with the same options.
 
@@ -56,6 +60,7 @@ class Step(NamedTuple):
     archive: str  # or empty
     outputs: dict  # by path, or empty hashes
     early: bool = False  # whether it was made before any test ran
+    modules: str = ""  # `filed`, `unfiled` or empty
 
     def place(self, path=""):
         return f"{self.configuration}/{path or self.step}"
@@ -77,6 +82,8 @@ def checked(it):
         and bool(it.archive) == (bool(it.key) and it.what != "began")
         and (it.key or it.what != "taken")
         and isinstance(it.early, bool)
+        and it.modules in (("", "filed", "unfiled") if it.what == "made" else ("",))
+        and (it.modules != "unfiled" or (it.key and kind[1] == "theorem"))
     ):
         raise ValueError("no step says this of itself")
     return it
@@ -86,13 +93,14 @@ def parse(file):
     if file.is_symlink() or not file.is_file():
         raise ValueError("no file")
     number, _, what = file.name.partition(".")
-    configuration, step, *hashes, rest = file.read_text(encoding="utf-8").split("\n", 4)
+    configuration, step, *hashes, modules, rest = file.read_text(encoding="utf-8").split("\n", 5)
     *lines, end = (line.partition("  ") for line in rest.split("\n"))
     key, archive, *digests = ({"-": ""}.get(digest, digest or "none") for digest in (*hashes, *(line[0] for line in lines)))
     outputs = {line[2]: digest for line, digest in zip(lines, digests, strict=True)}
     if any(end) or len(outputs) != len(lines):
         raise ValueError("it has no end, or one file twice")
-    return checked(Step(number, what, configuration, step, key, archive, outputs))
+    modules = {"-": ""}.get(modules, modules or "none")
+    return checked(Step(number, what, configuration, step, key, archive, outputs, modules=modules))
 
 
 def read(rattle):
@@ -113,7 +121,7 @@ def read(rattle):
         errors.append(f"nothing says which steps began. {why!r}")
     for number, its in found.items():
         if made := its.get("made"):
-            if its.get("began") == made._replace(what="began", archive="", outputs=dict.fromkeys(made.outputs, "")):
+            if its.get("began") == made._replace(what="began", archive="", outputs=dict.fromkeys(made.outputs, ""), modules=""):
                 del its["began"]
             else:
                 errors.append(f"{made.step} was made, but no receipt says that {number} began it")
@@ -244,7 +252,8 @@ def compare(reports, by_path=True, notice=STOP):
     """Compares all that is readable. What has one key has to have the same archive and files, in whatever configuration, and
     whoever made, took or was offered it. So do the files at one path, with any key or none: of all jobs, if they have the same
     commit, compiler and options (`by_path`), or else of each job alone. And nobody may have proved what another one began and
-    didn't end, or what the same one didn't end at first. test_receipts.py goes through each pair.
+    didn't end, or what the same one didn't end at first. What one job made without the files of its modules, another has to have
+    made with them. test_receipts.py goes through each pair.
 
     Gives each file that two jobs or more made, and its key if it has one.
     """
@@ -280,4 +289,10 @@ def compare(reports, by_path=True, notice=STOP):
                 _, other, did = files[name, key, whose]
                 why = f"part {part} began {name} and didn't end it, but part {other} {did.format('it')}"
                 disagree(f"{why} with the same key {key}" if key else why, notice)
+    filed = {(it.step, it.key, part) for part, _, it in steps if it.modules == "filed"}
+    for part, _, it in steps:
+        if it.modules == "unfiled" and not any((it.step, it.key, other) in filed for other in reports.keys() - {part}):
+            # No two files differ, so this leaves no notice. A job that died has no report, and then that is the reason.
+            why = f"part {part} made {it.step} without module files, and nobody made them with the same key"
+            raise ValueError(f"{why}. If no other job is red, run all of them again")
     return {(path, key) for (path, key, _), parts in makers.items() if len(parts) > 1}

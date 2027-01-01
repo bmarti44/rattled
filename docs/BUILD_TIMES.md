@@ -536,7 +536,7 @@ The checked bodies of all 87 answers matched. All 5,907 theorem signatures and t
 
 ### How much does a theorem step save without module files?
 
-AnTT can write a file of every module that it checked, for a later check to go on from. No step of a build reads those of a theorem. So in a full run on a branch, [most of the compiler's theorem steps](WORKING.md#fast) leave them out. We measured this [on GitHub's machines with four CPUs](https://github.com/bmarti44/rattled/actions/runs/53122016820), one machine for each crate. Each step ran twice with the files and twice without, and these are the means:
+AnTT can write a file of every module that it checked, for a later check to go on from. No step of a build reads those of a theorem. So where [two parts of a full run on a branch](WORKING.md#fast) prove the same crate of the compiler, one of them leaves these files out. We measured this [on GitHub's machines with four CPUs](https://github.com/bmarti44/rattled/actions/runs/53122016820), one machine for each crate. Each step ran twice with the files and twice without, and these are the means:
 
 | | `simplify` | `resolve` | `proof_terms` |
 |---|---:|---:|---:|
@@ -547,6 +547,8 @@ AnTT can write a file of every module that it checked, for a later check to go o
 | Highest use of memory | -338 MiB | -337 MiB | -484 MiB |
 
 Two equal runs differed by at most 8.5 s by the clock. Their highest use of memory differed by up to 306 MiB in `simplify`, so the third of a gigabyte there is uncertain, but by no more than 118 MiB in the other two. The theorem was the same in all runs, byte for byte, and so were the counts of declarations, steps and kernel steps of every group of declarations. In `simplify` and `resolve` this saves more than [an earlier profile](https://github.com/bmarti44/rattled/actions/runs/52981936955) had led us to expect, 8.3% and 9.0% of the processor time rather than 6.8% and 7.7%. Time in the kernel of Linux explains 7 s and 4 s of that. About 11 s of processor time in `simplify` and 7 s in `resolve` remain that we can't explain. They are time in the program itself, outside what AnTT counts as elaborating or as its kernel.
+
+In a full run this should save about 14 minutes of processor time, 42 s by the clock in the part that ends last. That is calculated from the [times of each crate](../tools/ci/shares.json), with the 7% of `proof_terms` for every crate that we didn't measure.
 
 The same run measured two small changes to AnTT's elaborator, together. It now looks for a generated name from the last one back, and it no longer copies a group of declarations that the compiler gives away. They took 13.6 s of processor time off `resolve` (1.5%) and 37.2 s off `proof_terms` (1.7%). For `simplify` the run shows nothing, because its first step was disturbed. The two compilers are separate builds, so a part of this may come from where their code lies in memory.
 

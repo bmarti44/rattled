@@ -197,7 +197,7 @@ def check_one(taken, where, mode):
         "--noshow_progress",
         f"--define=checked={mode}",
         *kept_proofs.marking(RATTLE),
-        *kept_proofs.of_steps(),
+        *kept_proofs.timed(),
         "--output_groups=crate_theorem",
         label,
     ]

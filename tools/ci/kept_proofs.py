@@ -47,7 +47,6 @@ MOST, MOST_BYTES = 20, 1_000_000_000
 # Leave room for the zip that GitHub puts around the file.
 MOST_PACKED = MOST_BYTES - 1_000_000
 TIMED = "--define=proof_times=on"
-FEWER_FILES = "--define=module_files=needed"
 # In these modes of checked.sh a job compares its steps with those of other jobs or runs, so each leaves a receipt.
 COMPARED = ("note", "record", "share", "targets", "compiler", "compiler+share", "run")
 BEGUN = receipts.BEGUN
@@ -60,15 +59,6 @@ def timed():
     It is in the keys of those steps, so each command of such a run needs it.
     """
     return [TIMED] if os.environ.get("PROOF_TIMES") == "on" else []
-
-
-def of_steps():
-    """The options for Bazel that are a whole run's, and in the keys of its proof steps. So each of its commands needs them.
-
-    With MODULE_FILES=needed, most theorem steps of the compiler's crates leave no files of the modules that antt checked
-    (_leaves_no_files in rattle/bazel/proofs.bzl).
-    """
-    return timed() + ([FEWER_FILES] if os.environ.get("MODULE_FILES") == "needed" else [])
 
 
 def marking(rattle):

@@ -60,8 +60,8 @@ class Receipts(Case):
         files = {CONTRACTS + more: more.encode() for more in ("", ".below", ".layouts", ".records")}
         it = leave(self.rattle, "made", CONTRACTS, KEY, b"packed", files=files)
         start, lines = f"{BIN}\n{CONTRACTS}\n{KEY}\n", "".join(f"{sha(data)}  {path}\n" for path, data in files.items())
-        self.assertEqual(self.receipt(it, "made").read_text(), f"{start}{sha(b'packed')}\n{lines}")
-        self.assertEqual(self.receipt(it, "began").read_text(), f"{start}-\n" + "".join(f"-  {path}\n" for path in files))
+        self.assertEqual(self.receipt(it, "made").read_text(), f"{start}{sha(b'packed')}\n-\n{lines}")
+        self.assertEqual(self.receipt(it, "began").read_text(), f"{start}-\n-\n" + "".join(f"-  {path}\n" for path in files))
         self.assertEqual(receipts.read(self.rattle), ([it], []))
         self.assertEqual((it.archive, it.outputs), (sha(b"packed"), {path: sha(data) for path, data in files.items()}))
         taken = leave(self.rattle, "taken", CONTRACTS, KEY, b"packed", files=files)
@@ -87,8 +87,13 @@ class Receipts(Case):
             "a path that leaves": good + f"{KEY}  ../x\n",
             "a whole path": good + f"{KEY}  /x\n",
             "no path": good + f"{KEY}\n",
-            "no hash": good.replace(lines[4][:64], "-"),
-            "a short hash": good.replace(lines[4][:64], "abc"),
+            "no hash": good.replace(lines[5][:64], "-"),
+            "a short hash": good.replace(lines[5][:64], "abc"),
+            "nothing of its module files": good.replace("\n-\n", "\n"),
+            "an empty word of its module files": good.replace("\n-\n", "\n\n"),
+            "another word of its module files": good.replace("\n-\n", "\nfiled.\n"),
+            "types without module files": good.replace("\n-\n", "\nunfiled\n").replace(STEP, TYPING),
+            "no module files, and no key": good.replace("\n-\n", "\nunfiled\n").replace(KEY, "-").replace(lines[3], "-", 1),
             "a key and no archive": good.replace(lines[3] + "\n", "-\n", 1),
             "an archive and no key": good.replace(KEY, "-", 1),
             "an empty key": good.replace(KEY, "", 1).replace(lines[3], "-", 1),
@@ -109,6 +114,22 @@ class Receipts(Case):
         (folder / "another1.taken").unlink()
         (folder / "another1.made").symlink_to(self.receipt(it, "made").name)
         self.assertEqual(len(receipts.read(self.rattle)[1]), 1)
+
+    def test_whether_it_left_module_files(self):
+        """Only one that was made says so. What was taken came without them, and who made it has said it."""
+        for modules in ("filed", "unfiled", ""):
+            it = leave(self.rattle, "made", STEP, KEY, modules=modules)
+            self.assertEqual(self.receipt(it, "made").read_text().splitlines()[4], modules or "-")
+            self.assertEqual(self.receipt(it, "began").read_text().splitlines()[4], "-")
+            self.assertEqual(receipts.read(self.rattle), ([it], []))
+            for what, archive, digest in (("began", "-", "-"), ("taken", it.archive, sha(b"proof"))):
+                with self.subTest(modules=modules, what=what):
+                    other = self.receipt(it, "made").with_name(f"another1.{what}")
+                    other.write_text("\n".join([BIN, STEP, KEY, archive, modules or "-", f"{digest}  {STEP}", ""]))
+                    self.assertEqual(len(receipts.read(self.rattle)[1]), 1 if modules else 0)
+                    other.unlink()
+            for what in ("made", "began"):
+                self.receipt(it, what).unlink()
 
     def test_a_step_that_was_stopped_before_it_had_written_one(self):
         (self.rattle / receipts.BEGUN / "new.12345678").write_text("half")
@@ -415,6 +436,39 @@ class Compare(Case):
             notice.unlink(missing_ok=True)
             seen.add((which, column))
         self.assertEqual(seen, {*itertools.product(PAIRS, range(5))})
+
+    def test_who_left_out_module_files_needs_another_who_has_them(self):
+        """With the same key. AnTT checks each file again as it writes it, and a step that left them out has missed that."""
+        kept, left = (self.made._replace(modules=modules) for modules in ("filed", "unfiled"))
+        for first, second, is_right in (
+            (left, kept, True),
+            (kept, left, True),
+            (kept, kept, True),
+            (left, left, False),
+            (left, self.made, False),  # one with no folder for them has shown nothing
+            (left, self.taken, False),
+            (left, row("made", STEP, OTHER, modules="filed"), False),
+            (left, row("made", STEP, modules="filed"), False),
+            (left, row("made", TYPING, KEY, modules="filed"), False),
+        ):
+            for by_path, steps in itertools.product((True, False), ((first, second), (second, first))):
+                with self.subTest(steps=steps, by_path=by_path):
+                    self.say(1, steps[0]), self.say(2, steps[1])
+                    if is_right:
+                        self.assertEqual(self.compare(by_path)[1], [])
+                    else:
+                        with self.assertRaisesRegex(ValueError, f"^part [12] made {STEP} without module files, and nobody made"):
+                            self.compare(by_path)
+                    self.assertFalse(Path(f"{receipts.STOP}.txt").exists(), "no two files differ")
+
+        self.say(1, left, kept), self.say(2, self.made)  # one job alone has had just one try
+        with self.assertRaisesRegex(ValueError, f"^part 1 made {STEP} without module files, and nobody made"):
+            self.compare()
+
+    def test_a_missing_module_file_hides_no_difference(self):
+        self.say(1, self.made._replace(modules="unfiled"))
+        self.say(2, row("made", STEP, KEY, b"other"))
+        self.differ(f"part 2 made {STEP}, but part 1 made another file with the same key {KEY}")
 
     def test_what_two_jobs_made_is_what_was_compared(self):
         """With one key in any configuration, and without one at one path. What was taken has no maker here."""

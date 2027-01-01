@@ -12,10 +12,12 @@
 
 Two different parts prove each crate in shares.json from scratch, and four prove those of the library, before any test runs on
 their machines. What a part makes later is compared too, but is no such copy. The others may take any copy. The last job is red
-unless all copies and all that was taken have equal bytes. shares.json has the crates that at least two parts need and whose
-theorem took 10 processor seconds or more. They are in groups that rest on much the same contracts, since a part first checks
-those of every crate below its share. checked.sh finds a step only under its key, which covers the compiler, the command, the
-environment and every input. A part never takes a step of its own share, and is red if it can't make one.
+unless all copies and all that was taken have equal bytes. One of the two leaves out the files of the modules that AnTT
+checked, which no other part gets and no step reads. The last job is red unless the other one has them. shares.json has the
+crates that at least two parts need and whose theorem took 10 processor seconds or more. They are in groups that rest on much
+the same contracts, since a part first checks those of every crate below its share. checked.sh finds a step only under its key,
+which covers the compiler, the command, the environment and every input. A part never takes a step of its own share, and is red
+if it can't make one.
 
 What isn't in the file, each part makes itself, without a key, which would take reading every input once more. Most of it
 several parts make. All parts have the same commit, compiler and options, so a file has to be the same in each of them. The last
@@ -64,7 +66,7 @@ KINDS = ("contracts", "typing", "theorem")
 # These run tests that read the library's .oantt files, which no step hands over. So they take nothing and prove the library
 # themselves. All of them hand it to the others.
 ALONE = tests.VARIANTS_PARTS
-LIBRARY = "//library/"
+LIBRARY, COMPILER = "//library/", "//compiler/"
 # This part builds what lets nothing run beside it while the others prove their shares. It needs no proof. Then it takes theirs.
 EARLY = {tests.LONELY_PART: [f"{tests.LONELY}:large_code{name}_test" for name in ("", ".baseline", "_optimized")]}
 # The compiler's test of itself needs no proof to begin (rattle/compiler/cli/verified/tests/sources.bzl), only the MIR of every
@@ -114,6 +116,19 @@ def plan(groups, parts):
     return found | dict(zip(ALONE, beside * len(ALONE)))
 
 
+def unfiled(part, parts):
+    """The option that names the crates whose theorem this part makes without the files of its modules.
+
+    Of two parts with the same crates it is the first, which has the longer tests. AnTT reads each file again as it writes it, and
+    looks whether it knows all that the module read. So the other part has to have the files. So does any part whose tests read
+    such files. Of a crate that isn't in the table, or that is made later, everyone has them.
+    """
+    part, shares = int(part), plan(table(), int(parts))
+    others = [other for other, its in shares.items() if set(its) >= set(shares[part]) and other != part]
+    leaves = part not in ALONE and part < max(others, default=0)
+    return f"--define=unfiled={','.join(sorted(it for it in shares[part] if leaves and it.startswith(COMPILER)))}"
+
+
 def steps_of(label):
     """The paths of a crate's outputs below bazel-bin, without the ending."""
     package, _, name = label.removeprefix("//").partition(":")
@@ -139,7 +154,7 @@ def allowed():
 
 def prove(part, parts):
     # The options are those of the tests, or Bazel would analyse everything again.
-    build(part, mine(part, parts), tests.shared(), early=EARLY.get(int(part), []))
+    build(part, mine(part, parts), tests.shared(), unfiled(part, parts), early=EARLY.get(int(part), []))
 
 
 def build(name, labels, *options, early=()):
@@ -163,7 +178,7 @@ def build(name, labels, *options, early=()):
             *options,
             MODE,
         ]
-        command += [*kept_proofs.marking(RATTLE), *kept_proofs.of_steps()]
+        command += [*kept_proofs.marking(RATTLE), *kept_proofs.timed()]
         command += [f"--profile={profile}", *(early or ["--output_groups=crate_theorem", *labels])]
         status = subprocess.run(command, cwd=RATTLE).returncode
     # No test has run yet. What a step makes from now on counts as late.
@@ -178,7 +193,7 @@ def ahead(part, parts):
     it had failed once."""
     command = ["timeout", "--kill-after=1m", "20m", "bazelisk", "build", "--noshow_progress", "--keep_going"]
     # As in `build`.
-    command += [tests.shared(), MODE, *kept_proofs.marking(RATTLE), *kept_proofs.of_steps()]
+    command += [tests.shared(), unfiled(part, parts), MODE, *kept_proofs.marking(RATTLE), *kept_proofs.timed()]
     command += [f"--profile={Path(f'profile-ahead-{part}.gz').resolve()}", AHEAD[int(part)]]
     if status := subprocess.run(command, cwd=RATTLE).returncode:
         raise SystemExit(f"error: the compiler's test of itself has no program to begin with, since Bazel ended with {status}")
