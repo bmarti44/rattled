@@ -13,7 +13,7 @@ use crate::check::Leaves;
 use crate::project::Project;
 
 /// antt's own files end in `.oantt`. The scripts that read a cache look for this name too.
-const MARK: &str = "no-module-files";
+pub(super) const MARK: &str = "no-module-files";
 
 const SAYS: &str = "\
 The step that made this folder was told to leave no files of the modules that it checked, with `--no-module-files`.
