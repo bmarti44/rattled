@@ -417,6 +417,7 @@ def lacking(share, steps):
 def looked_at(name, all_marked=True):
     """The steps of a job that had a share, each with whether it came before the tests, and what is wrong."""
     steps, errors = receipts.read(RATTLE)
+    errors += receipts.faults(RATTLE, steps, all_marked)  # first, since a step that didn't end is why others are missing
     try:
         share = json.loads(Path(f"share-{name}.json").read_text(encoding="utf-8"))
         found = [[*it] for it in steps]
@@ -425,8 +426,7 @@ def looked_at(name, all_marked=True):
         errors += lacking(share, steps)
     except (OSError, ValueError, LookupError, TypeError) as why:
         errors.append(f"nothing says what its share was. {why!r}")
-    errors += [f"unexpected step {it.step}" for it in steps if it.key and not STEP.fullmatch(it.step)]
-    return steps, errors + receipts.faults(RATTLE, steps, all_marked)
+    return steps, errors + [f"unexpected step {it.step}" for it in steps if it.key and not STEP.fullmatch(it.step)]
 
 
 def report(part, tested):

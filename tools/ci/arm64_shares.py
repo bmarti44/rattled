@@ -188,15 +188,14 @@ def report(target, loads, tested, shared=""):
 
 def faults(name, data, makers):
     """What is wrong with what this job took from the other one, and the steps that both made, out of those that it was offered."""
-    other, offered, errors = JOBS[name], {step: its for step, *its in data["offered"]}, []
+    other, offered = JOBS[name], {step: its for step, *its in data["offered"]}
     due, taken = tenth({*offered}), [it for it in data["steps"] if it.what == "taken"]
-    for it in taken:
-        if it.step in due:
-            errors.append(f"{name} took {it.step}, which it had to make again")
-        if [it.key, it.archive] != offered.get(it.step):
-            errors.append(f"{name} took {it.step}, which wasn't offered with this key and these bytes")
-        if not makers.get((it.step, it.key), {}).get(other):
-            errors.append(f"{name} took {it.step}, which {other} has to make with this key before its tests")
+    # A step that wasn't offered comes first, since without it another tenth is due.
+    strange = [it.step for it in taken if [it.key, it.archive] != offered.get(it.step)]
+    errors = [f"{name} took {step}, which wasn't offered with this key and these bytes" for step in strange]
+    errors += [f"{name} took {it.step}, which it had to make again" for it in taken if it.step in due]
+    unmade = [it.step for it in taken if not makers.get((it.step, it.key), {}).get(other)]
+    errors += [f"{name} took {step}, which {other} has to make with this key before its tests" for step in unmade]
     # Another key that both have says nothing about the one that was offered.
     both = {step for step, (key, _) in offered.items() if {name, other} <= makers.get((step, key), {}).keys()}
     steps = {it.step for it in taken}
