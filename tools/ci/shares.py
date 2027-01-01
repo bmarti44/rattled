@@ -293,8 +293,8 @@ def running(makers, handing=HANDING):
     going = [job for job in jobs if job["status"] == "in_progress"]
     done = {"name": handing, "status": "completed"}
     going = [job for job in going if not any(done.items() <= step.items() for step in job.get("steps", ()))]
-    began = {makers[job["name"]]: datetime.fromisoformat(job["started_at"]) for job in going if job["name"] in makers}
-    return {maker: time.time() - when.timestamp() for maker, when in began.items()}
+    going = [(makers[job["name"]], job["started_at"].replace("Z", "+00:00")) for job in going if job["name"] in makers]
+    return {maker: time.time() - datetime.fromisoformat(began).timestamp() for maker, began in going}
 
 
 def worth_waiting(labels, makers, busy):
