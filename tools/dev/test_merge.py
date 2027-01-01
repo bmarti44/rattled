@@ -218,9 +218,10 @@ class MovingMain(unittest.TestCase):
             self.assertEqual(merge.main("work"), 0)
         self.assertEqual(self.branches(), {"main": self.second})
 
-    def judge(self, commit, checks=PASSED, comments=(INTENT,), run_of=merge.OURS, after=()):
+    def judge(self, commit, checks=PASSED, comments=(INTENT,), run_of=merge.OURS, after=(), totals=None):
         """What it asks a person for, and what it compares with when it checks the rules. Each answer has its own page. `after`
-        has runs of earlier commits, or of this one, each with its jobs if they matter."""
+        has runs of earlier commits, or of this one, each with its jobs if they matter. `totals` has what the pages of its checks
+        or of a commit's runs say of their number, if that isn't right."""
         run, said = merge.run, io.StringIO()
         jobs = [{"id": number, "name": name, "conclusion": how} for number, (name, how) in enumerate(checks)]
         ended = {"status": "completed", "conclusion": ends(how for _, how in checks)}
@@ -228,25 +229,29 @@ class MovingMain(unittest.TestCase):
         own = [{"id": 70 + number, "path": path, "event": event, **ended} for number, (path, event) in enumerate(run_of)]
         runs = [*own, *after]
 
+        def paged(field, found, totals):
+            """One thing on each page, which also says how many there are in all."""
+            totals = totals or [len(found)] * max(1, len(found))
+            return json.dumps([{field: found[at : at + 1], "total_count": total} for at, total in enumerate(totals)])
+
         def without_github(*command):
             if command[0] == "git":
                 return run(*command)
             path, _, only = command[-1].partition("?")
             if of := re.fullmatch(r".*/runs/(\d+)(/attempts/\d+/jobs|/jobs|)", path):
-                one = next(one for one in runs if str(one["id"]) == of[1] and one["path"] not in merge.NATIVE)
+                [one] = (one for one in runs if str(one["id"]) == of[1])
                 if not of[2]:
                     return json.dumps(one | one.get("now", {}))
-                listed = one["jobs" if of[2] == f"/attempts/{one['run_attempt']}/jobs" else "last"]
-                totals = one.get("totals", [len(listed)] * max(1, len(listed)))  # as each page says
-                return json.dumps([{"jobs": listed[at : at + 1], "total_count": total} for at, total in enumerate(totals)])
+                return paged("jobs", one["jobs" if of[2] == f"/attempts/{one['run_attempt']}/jobs" else "last"], one.get("totals"))
             *_, asked = path.split("/")
             if asked == "comments":
                 return json.dumps([[{"author_association": "OWNER", "body": body}] for body in comments])
             if asked == "check-runs":
                 more = [job for one in after if one["head_sha"] == commit for job in one["jobs"]]
-                return json.dumps([{"check_runs": [job]} for job in [*jobs, *more]])
+                return paged("check_runs", [*jobs, *more], (totals or {}).get("check_runs"))
             self.assertEqual(asked, "runs")
-            return json.dumps([{"workflow_runs": [one]} for one in runs if f"head_sha={one['head_sha']}" in only])
+            found = [one for one in runs if f"head_sha={one['head_sha']}" in only]
+            return paged("workflow_runs", found, (totals or {}).get(only.rpartition("=")[2]))
 
         rules = mock.Mock(return_value=0)
         merge.runs_of.cache_clear()
@@ -293,14 +298,16 @@ class MovingMain(unittest.TestCase):
             self.assertIn("GitHub's check", self.judge(self.third, run_of=run_of)[0])
 
     def after(self, number, commit, how="success", event="workflow_dispatch", attempt=1, paths=merge.AFTER, jobs=None):
-        """One run of each of these workflows, all with the same number. The one of all tests ends as its last job does."""
+        """One run of each of these workflows. The one of all tests has this number and ends as its last job does, and the numbers
+        of the others begin with it."""
         now = f"{datetime.now(timezone.utc):%Y-%m-%dT%H:%M:%SZ}"
         one = {"head_sha": commit, "conclusion": how, "event": event, "run_attempt": attempt, "created_at": now}
         one["status"] = "completed" if how else "in_progress"
         one.update(head_branch="main", head_repository={"full_name": merge.REPOSITORY})
         jobs = [(merge.ALL, how)] if jobs is None else jobs
         jobs = [{"id": number * 10 + at, "name": name, "conclusion": ends} for at, (name, ends) in enumerate(jobs)]
-        return [{"id": number, "path": path, "jobs": jobs if path == merge.TESTS else [], **one} for path in paths]
+        its = {path: number * 100 + at for at, path in enumerate(merge.NATIVE, 1)} | {merge.TESTS: number}
+        return [{"id": its[path], "path": path, "jobs": jobs if path == merge.TESTS else [], **one} for path in paths]
 
     def code(self):
         """A commit after main that brings code, and one after that which doesn't."""
@@ -321,7 +328,7 @@ class MovingMain(unittest.TestCase):
             said = self.judge(code, **judged, after=only)[0]
             self.assertIn(f"{Path(path).name} isn't green on main, in run 6", said)
             self.assertEqual(said.count("isn't green"), 1)
-        self.assertEqual(self.judge(code, comments=[INTENT, JUDGE, "Mends: 6"], after=red)[0], "")
+        self.assertEqual(self.judge(code, comments=[INTENT, JUDGE, "Mends: 6 601 602"], after=red)[0], "")
         self.assertEqual(self.judge(code, **judged, after=[*self.after(7, self.third), *red])[0], "", "started again, it is green")
         for hides in (
             self.after(8, self.first),  # an older commit says nothing of the newest
@@ -510,8 +517,21 @@ class MovingMain(unittest.TestCase):
             ([good, last], [3, 2]),  # one came or went between two pages
             ([good, last], [2, 3]),
         ):
-            with self.subTest(jobs=jobs, totals=totals), self.assertRaisesRegex(SystemExit, "jobs of run 6 isn't whole"):
+            with self.subTest(jobs=jobs, totals=totals), self.assertRaisesRegex(SystemExit, "runs/6/attempts/1/jobs isn't whole"):
                 said(jobs, totals, *ids)
+
+    def test_a_list_of_runs_or_checks_that_is_not_whole_lets_nothing_in(self):
+        code, _ = self.code()
+        green, said = self.after(5, self.third), {"comments": [INTENT, JUDGE]}
+        self.assertEqual(self.judge(code, **said, after=green)[0], "")
+        for what, totals in (
+            ("runs", {self.third: [4] * 3}),  # the one that it lacks can be red
+            ("runs", {self.third: [3, 3, 4]}),
+            ("runs", {code: [3, 3]}),
+            ("check-runs", {"check_runs": [3, 3]}),
+        ):
+            with self.subTest(totals=totals), self.assertRaisesRegex(SystemExit, f"/{what} isn't whole"):
+                self.judge(code, **said, after=green, totals=totals)
 
     def test_no_code_goes_in_a_day_after_the_last_green_run(self):
         judged = {"comments": [INTENT, JUDGE]}
