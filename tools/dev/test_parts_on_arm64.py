@@ -352,6 +352,16 @@ class Variants(unittest.TestCase):
                 self.assertEqual(failed.exception.returncode, 2)
                 self.assertIn(f"VARIANTS={part}", failed.exception.stderr)
 
+    def test_a_selection_has_to_name_a_program(self):
+        self.assertEqual(self.chosen(" hello  cat "), ["hello", "cat"])
+        for named in (" ", "  \t\n"):
+            for shard in ("0", "3"):
+                with self.subTest(named=named, shard=shard):
+                    with self.assertRaises(subprocess.CalledProcessError) as failed:
+                        self.chosen(named, TEST_TOTAL_SHARDS="4", TEST_SHARD_INDEX=shard)
+                    self.assertEqual(failed.exception.returncode, 2)
+                    self.assertIn("VARIANTS names no program", failed.exception.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

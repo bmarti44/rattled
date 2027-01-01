@@ -1446,7 +1446,11 @@ case $wanted in
             exit 2
         fi
         ;;
-    *) programs=$wanted; ((shard == 0)) || programs= ;;
+    *)
+        # Only spaces would run nothing, and pass.
+        [[ $wanted == *[![:space:]]* ]] || { echo "error: VARIANTS names no program" >&2; exit 2; }
+        programs=$wanted; ((shard == 0)) || programs=
+        ;;
 esac
 for program in $programs; do
     while (($(jobs -r | wc -l) >= at_once)); do wait -n || true; done

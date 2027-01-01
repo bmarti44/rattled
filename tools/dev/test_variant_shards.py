@@ -107,6 +107,12 @@ class Shards(unittest.TestCase):
                 self.assertEqual([it for it in said if "none that" in it], wrong)
                 self.assertEqual(not said, not wrong)
 
+    def test_a_selection_without_a_program(self):
+        for share in (" ", "   "):
+            shards = ran(*(((1, shard, 1), line(share, shard, 4)) for shard in range(1, 5)))
+            self.assertEqual(variant_shards.wrong_with(shards, 1, 4, share), ["no program was named"])
+            self.assertEqual(variant_shards.wrong_together([{"shards": shards}]), ["no program was named"])
+
     def test_no_run_completes_another(self):
         self.assertEqual(self.wrong(*four(), *four(run=2)), [])
         half = self.wrong(*four()[:2], *four(run=2)[2:])

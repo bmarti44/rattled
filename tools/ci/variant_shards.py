@@ -82,6 +82,8 @@ def wrong_with(shards, runs=0, of=0, wanted=""):
     share, its_of = next((says["share"], says["of"]) for says in found.values())
     if (wanted or share, of or its_of) != (share, its_of):
         return [*wrong, f"these are the shards of {share} in {its_of}, and not of {wanted or share} in {of or its_of}"]
+    if not share.strip():
+        return [*wrong, "no program was named"]
     of, finished = its_of, {}
     names = programs() if wanted == "1/1" else [] if "/" in share else share.split()
     for run in range(1, max([runs, *(run for run, _ in found)]) + 1):
