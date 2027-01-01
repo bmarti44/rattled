@@ -71,6 +71,28 @@ grep -F "writing $result would overwrite an input" "$work/session.errors"
 [ "$result" -ef "$app" ]
 cmp "$app" "$work/unchanged"
 rm -rf "$work/session"
+
+# Nor may it remove a file of somebody's own that came there after its answer, or begin over one in the first place.
+echo mine > "$work/note"
+mkdir "$work/session"
+coproc "$RATTLE" "${theorem[@]}" --incremental --output "$result" 2> "$work/session.errors"
+input=${COPROC[1]} process=$COPROC_PID
+exec {hear}<&"${COPROC[0]}"
+while read -r -t 300 said <&"$hear" && [ "$said" != ok ]; do :; done
+[ "$said" = ok ] && [ -s "$result" ]
+cp "$work/note" "$result"
+echo >&"$input"
+exec {input}>&-
+cat <&"$hear" > "$work/no-answer"
+exec {hear}<&-
+if wait "$process"; then echo "the session removed somebody's own file"; exit 1; fi
+[ ! -s "$work/no-answer" ]
+grep -F "writing $result would overwrite a file that isn't an earlier output" "$work/session.errors"
+cmp "$result" "$work/note"
+if "$RATTLE" "${theorem[@]}" --output "$result" 2> "$work/errors"; then echo "a step removed somebody's own file"; exit 1; fi
+grep -F "writing $result would overwrite a file that isn't an earlier output" "$work/errors"
+cmp "$result" "$work/note"
+rm -rf "$work/session"
 heard=0
 again='' fixed='' misplaced=''
 
