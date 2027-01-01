@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: another test uses `path`.
+// Changed by the Rattled project: another test uses `path`. Test the kernel's trust also with Prim.Derive loaded.
 
 //! The session's entry below the parser (src/session/entry.rs), driven here by antt's own scope
 //! checker one group at a time, so that what it returns can be held against a file check of the
@@ -715,7 +715,12 @@ fn driven(
         driver.entry.elaboration_from_cache(),
         driver.entry.is_clean(),
     );
+    let kernel_clean = (at_the_last.1 == "Prim.Derive").then(|| driver.entry.kernel_is_clean());
     let fin = driver.entry.finish(&names);
+    if let Some(clean) = kernel_clean {
+        let trust = crate::session::trust_but_for_idle_axioms(&fin.globals);
+        assert_eq!(clean, crate::session::kernel::is_clean(&trust));
+    }
     assert_eq!(
         at_the_last,
         taken(
@@ -3494,7 +3499,10 @@ fn report_lines(
 
 /// Everything the kernel holds after a run: each item's name and hashes, in admission order by kind.
 pub(super) fn kernel_items(fin: &Finished) -> Vec<(String, String, String)> {
-    let g = &fin.globals;
+    items_of(&fin.globals)
+}
+
+pub(super) fn items_of(g: &antt_terms::Globals) -> Vec<(String, String, String)> {
     // (ids go by who did the work)
     let mut defs = Vec::from_iter(g.defs().iter().flatten());
     defs.sort_by_key(|d| d.unfold_rank);
