@@ -2716,7 +2716,10 @@ esac
         self.assertEqual(outputs, every)
         self.assertNotRegex(text, r"\b(exclude|include):")
         # A job says so only after its part of the gate has passed.
-        parts = re.findall(r"        id: part\n(?:        env:\n(?: {10}.*\n)+)?        run: \|\n((?: {10}.*\n)+)", text)
+        needed = r"(?:        if: \$\{\{ needs\.needed\.outputs\.needed \}\}\n)?"
+        parts = re.findall(
+            rf"        id: part\n{needed}(?:        env:\n(?: {{10}}.*\n)+)?        run: \|\n((?: {{10}}.*\n)+)", text
+        )
         self.assertEqual(len(parts), 3)
         self.assertEqual(text.count("      ran: ${{ steps.part.outputs.ran }}\n"), 2)
         self.assertEqual(len(re.findall(r"echo ran.*=true", text)), 3)
@@ -2870,6 +2873,15 @@ esac
         self.assertEqual((jobs + gate).count("    runs-on: ${{ inputs.machine || 'ubuntu-24.04' }}\n"), 4)
         self.assertIn("\n    with:\n      machine: ${{ inputs.machine }}\n", jobs)
         self.assertIn("has four jobs\n", (CI / "own-machine").read_text(encoding="utf-8"))
+        # Nor may one stay away because it has nothing to do. own-machine waits until each of its runners has had its job.
+        every = re.findall(r"(?ms)^  ([\w-]+):\n(.*?)(?=^  [\w-]+:\n|\Z)", jobs + gate.partition("\njobs:\n")[2])
+        takes = {name: job for name, job in every if "    runs-on: ${{ inputs.machine || " in job}
+        conditions = {name: re.findall(r"^    if: \$\{\{ (.*) \}\}$", job, re.MULTILINE) for name, job in takes.items()}
+        full = "!inputs.targets"  # the compiler's job, which was cut off above, has this too
+        checks = "needs.needed.outputs.needed || inputs.machine"
+        self.assertEqual(conditions, {"test": [full], "model": [f"{full} && !inputs.checked_by"], "checks": [checks]})
+        idle = [step for step in takes["checks"].split("\n      - ")[1:] if "needs.needed.outputs.needed" not in step]
+        self.assertEqual([step.partition("\n")[0] for step in idle], ["name: Get the commit", "if: ${{ !inputs.machine }}"])
         # One Bazel would run those with this tag one by one, once all others have ended. What a test reserves can keep it alone
         # on a small machine: Bazel gives two thirds of the memory, there 10.7 GB, and starts one that wants more by itself.
         files = subprocess.run(

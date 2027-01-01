@@ -12,7 +12,8 @@
 # for it, and docs/WORKING.md says what they take. Without AVX-512, the tests that need it are left to one of GitHub's
 # machines, which may lack it too.
 #
-# If the compiler's job fails, those of the tests never come, and this doesn't return. In any case delete the machine
+# AnTT's gate takes its place even if it needn't run. But if the compiler's job fails, those of the tests never come, and this
+# doesn't return. Nor does it if GitHub's machine can't say whether the gate has to run. In any case delete the machine
 # afterwards. Each job can become root and read what is on the machine, so give it no rights anywhere.
 
 set -euo pipefail
