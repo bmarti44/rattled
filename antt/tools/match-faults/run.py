@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Changed by the Rattled project: a run that was killed, or whose status doesn't fit its verdict, is broken. Broken runs are counted
+# by themselves, and only a refusal is newly seen.
 
 """Plants faults in a copy of antt's compiler of matches and scores which guard sees each. README.md beside this file says what for.
 
@@ -231,6 +233,11 @@ def how_it_ended(report, text):
     )
 
 
+def fits_its_verdict(status, verdict):
+    """Whether antt ended by itself, and as it does with this verdict."""
+    return status in (0, 1, 2, 3) and (status == 0) == verdict.startswith("accepted")
+
+
 def one_run(program, work, prelude, text, on, column, variables):
     folder = os.path.join(
         work, "texts", "%s@%s@%s" % (on.replace(",", "+"), text.short, column)
@@ -256,7 +263,10 @@ def one_run(program, work, prelude, text, on, column, variables):
             text=True,
             timeout=SECONDS_A_RUN,
         )
-        return how_it_ended(json.loads(ran.stdout), text)
+        report = json.loads(ran.stdout)
+        if not fits_its_verdict(ran.returncode, report["verdict"]):
+            return BROKE
+        return how_it_ended(report, text)
     except (subprocess.TimeoutExpired, ValueError, KeyError):
         return BROKE
 
@@ -288,19 +298,25 @@ def score(found, rows, control):
     """The words after 'MATCH-FAULTS GREEN|RED: ', and whether it is green."""
     by_column, now_unseen, newly_seen, otherwise, same = [], [], [], [], 0
     for k, (column, _) in enumerate(COLUMNS):
-        on = [(r, cells[k]) for r, cells in sorted(found.items()) if r[0] != NO_FAULT]
+        every = [cells[k] for r, cells in found.items() if r[0] != NO_FAULT]
+        on = [
+            (r, cells[k])
+            for r, cells in sorted(found.items())
+            if r[0] != NO_FAULT and cells[k] != BROKE
+        ]
         wrong = [(r, c) for r, c in on if not leaves_the_function_right(r[0])]
         alarms = sum(1 for r, c in on if leaves_the_function_right(r[0]) and c != RIGHT)
         unseen = sum(1 for _, c in wrong if c == UNSEEN)
         without_effect = sum(1 for _, c in wrong if c == RIGHT)
         by_column.append(
-            "%s: seen %d, unseen %d, without effect %d, false alarms %d"
+            "%s: seen %d, unseen %d, without effect %d, false alarms %d, broke %d"
             % (
                 column,
                 len(wrong) - unseen - without_effect,
                 unseen,
                 without_effect,
                 alarms,
+                every.count(BROKE),
             )
         )
         for r, cells in sorted(found.items()):
@@ -309,7 +325,7 @@ def score(found, rows, control):
                 same += 1
             elif now == UNSEEN:
                 now_unseen.append(r + (column,))
-            elif was == UNSEEN:
+            elif was == UNSEEN and now not in (BROKE, RIGHT):
                 newly_seen.append(r + (column,))
             else:
                 otherwise.append(r + (column,))

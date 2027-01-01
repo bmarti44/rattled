@@ -19,6 +19,7 @@ import tempfile
 import threading
 import time
 import unittest
+import warnings
 from collections import Counter
 from pathlib import Path
 from unittest import mock
@@ -448,6 +449,126 @@ class Handed(unittest.TestCase):
         self.write("test-programs.json", "[]")
         self.refused("doesn't name", "pack", self.needed)
         self.assertFalse(self.file.exists())
+
+
+class Faults(unittest.TestCase):
+    """What tools/statement-faults and tools/match-faults make of a run of antt. A whole run of theirs is no part of the gate."""
+
+    TEXT = "a : N\na = 0\n\nmutual\n  f : N\n  f = 1\n  g : N\n  g = 2\n\nb : N\nb = 3\n"
+
+    def setUp(self):
+        warnings.simplefilter("ignore", ResourceWarning)  # both leave it to Python to close their files
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.at = Path(folder.name)
+
+    def tool(self, name):
+        with mock.patch.dict(sys.modules), mock.patch.object(sys, "path", [*sys.path]):
+            sys.modules.pop("faults", None)
+            return runpy.run_path(str(ANTT / f"tools/{name}-faults/run.py"))
+
+    def ended(self, refused, status=1, verdict="rejected:user"):
+        """A run of antt that ends so, with these declarations refused: the name, and how many errors it has."""
+        text = (self.at / "texts/T.antt").read_bytes() if (self.at / "texts").exists() else self.TEXT.encode()
+        declarations = []
+        for name in "abfg":
+            start = re.search(rb"(?m)^ *" + name.encode() + b" :", text).end() - 3
+            how = {"status": "rejected" if name in refused else "admitted", "errors": [{"kind": "K"}] * refused.get(name, 0)}
+            declarations.append({"name": name, "span": {"bytes": [start, start + 1]}, **how})
+        return status, json.dumps({"verdict": verdict, "declarations": declarations})
+
+    def who(self, traces, refused, **how):
+        """Whom statement-faults takes for the guard that refused each, if the kernel said no at these words of the text."""
+        tool = self.tool("statement")
+        shutil.rmtree(self.at / "texts", ignore_errors=True)
+        shutil.rmtree(self.at / "out", ignore_errors=True)
+        text = mock.Mock(stem="T", body=self.TEXT, short="T")
+        runs = tool["Runs"]("antt", str(self.at), {"T": text}, 1)
+        whole = (self.at / "texts/T.antt").read_text()
+        said = "".join(f"STATEMENT-FAULTS-SAW {what} {len(whole[: whole.index(at)].encode())}\n" for what, at in traces)
+        status, report = self.ended(refused, **how)
+        with mock.patch("subprocess.run", return_value=mock.Mock(returncode=status, stdout=report.encode(), stderr=said.encode())):
+            return tool["ends"](runs, "-", text)
+
+    def test_a_refusal_is_credited_to_a_guard_that_looked_at_it(self):
+        right = dict.fromkeys("abfg", "admitted")
+        block = "with-its-block"
+        for traces, refused, said in (
+            ([("question", "b = 3")], {"b": 1}, {"b": "question"}),
+            ([("kernel-task", "b : N")], {"b": 1}, {"b": "admission"}),
+            ([("question", "b = 3"), ("kernel-task", "b : N")], {"b": 1}, {"b": "question"}),
+            ([], {"b": 1}, {"b": "elaborator"}),
+            # A tactic went on after the kernel's no, and what is refused is another declaration.
+            ([("question", "a = 0")], {"b": 1}, {"b": "elaborator"}),
+            ([("question", "a = 0")], {"f": 1, "g": 0}, {"f": "elaborator", "g": block}),
+            ([("question", "g = 2")], {"b": 1}, {"b": "elaborator"}),
+            # A block is judged as one, whichever member has the error.
+            ([("question", "f = 1")], {"f": 0, "g": 1}, {"f": block, "g": "question"}),
+            ([("question", "g = 2")], {"f": 1, "g": 0}, {"f": "question", "g": block}),
+            ([("kernel-task", "mutual")], {"f": 0, "g": 1}, {"f": block, "g": "admission"}),
+            ([("question", "f = 1")], {"f": 1, "g": 1}, {"f": "question", "g": "elaborator"}),
+        ):
+            with self.subTest(traces=traces, refused=refused):
+                self.assertEqual(self.who(traces, refused), right | said)
+
+    def test_a_run_that_was_killed_is_broken_whatever_it_printed(self):
+        match = self.tool("match")
+        text = mock.Mock(short="T", body=self.TEXT, watch=["a"], true=["b"])
+        for status, verdict, whole in (
+            (0, "accepted", True),
+            (1, "rejected:user", True),
+            (3, "rejected:elaborator-bug", True),
+            (-9, "accepted", False),
+            (-6, "rejected:user", False),
+            (137, "rejected:user", False),
+            (0, "rejected:user", False),
+            (1, "accepted", False),
+        ):
+            with self.subTest(status=status, verdict=verdict):
+                how = {"status": status, "verdict": verdict}
+                self.assertEqual(self.who([], {}, **how), dict.fromkeys("abfg", "admitted") if whole else {})
+                ended = mock.Mock(returncode=status, stdout=self.ended({}, **how)[1])
+                with mock.patch("subprocess.run", return_value=ended):
+                    cell = match["one_run"]("antt", str(self.at), "", text, "-", f"{status}{verdict}", {})
+                self.assertEqual(cell, "right" if whole else "broke")
+
+    def test_only_a_refusal_is_newly_seen(self):
+        tool = self.tool("match")
+        (first, _), *others = tool["COLUMNS"]
+        fault = next(it for it in tool["fault_names"]() if not tool["leaves_the_function_right"](it))
+        rest = ["right"] * len(others)
+        for was, now, seen, said in (
+            ("unseen", "unseen", 0, "the same"),
+            ("unseen", "K", 1, "newly seen"),
+            ("unseen", "broke", 0, "otherwise different"),
+            ("unseen", "right", 0, "otherwise different"),
+            ("K", "broke", 0, "otherwise different"),
+            ("K", "unseen", 0, "NOW UNSEEN"),
+        ):
+            with self.subTest(was=was, now=now):
+                words, green = tool["score"]({(fault, "T"): [now, *rest]}, {(fault, "T"): [was, *rest]}, None)
+                self.assertEqual(green, was == now)
+                self.assertIn(f" {first}: seen {seen}, unseen {int(now == 'unseen')}, ", " " + words.partition("by column:")[2])
+                self.assertIn(f"broke {int(now == 'broke')}", words.partition(";")[0])
+                if was != now:
+                    self.assertIn(f"{said} 1 ({fault}@T/{first})", words)
+
+    def test_a_fault_keeps_the_assertions_beside_it(self):
+        """Else the program without a switch isn't AnTT, and what is held against it shows little."""
+        tool = self.tool("statement")
+        faults = tool["faults"]
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(tool["self_test"](str(ANTT)), 0)
+        lines = [(name, line) for name, _, edits in faults.FAULTS for _, old, _ in edits for line in old.splitlines()]
+        held = [(name, line) for name, line in lines if "assert" in line]
+        self.assertEqual([name for name, _ in held], ["a1"])
+        changed = [
+            (name, what, [(path, old, new.replace(held[0][1] + "\n", "") if name == "a1" else new) for path, old, new in edits])
+            for name, what, edits in faults.FAULTS
+        ]
+        with mock.patch.object(faults, "FAULTS", changed), contextlib.redirect_stdout(io.StringIO()) as said:
+            self.assertEqual(tool["self_test"](str(ANTT)), 1)
+        self.assertIn(f"the fault a1 drops {held[0][1].strip()}", said.getvalue())
 
 
 class Division(unittest.TestCase):
