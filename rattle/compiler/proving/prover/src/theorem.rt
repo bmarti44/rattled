@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a theorem says of what sort each item is that it leaves out,
 // clauses.rt, dangling.rt and unmet.rt are new, and names are refused that look like others, in a closure or for
-// a library's. A caller can keep records from one check to the next, and begin with a project that it has.
+// a library's. A caller can keep records from one check to the next, and begin with a project that it has. Threads share
+// out the functions whose goals are stated.
 
 //! The second step for a crate: each function's goal and proof, and then the crate's theorem.
 
@@ -75,7 +76,7 @@ use planning::plan_crate;
 use pool::Pool;
 use resolve::Definitions;
 use statements::{Law, Stated};
-use stating::{cite_proofs, state_goals};
+use stating::{StatedFunction, cite_proofs, state_function, state_goals};
 use std::collections::BTreeSet;
 
 /// That some MIR meets its contracts, in any program that provides what it uses. Of a crate's layers, the
@@ -394,7 +395,8 @@ impl Prover {
         );
 
         // The generated proofs cite the goals, and are rewritten as they are made.
-        let mut goals = state_with_laws(&plan, &in_scope, &headers, &laws)?;
+        let functions = pool.map(&in_scope.functions, |it| state_function(&plan, it, &headers));
+        let mut goals = state_with_laws(&plan, &in_scope, &headers, functions, &laws)?;
         hiding.rewrite_on(&Library::Goals.path(krate), &mut goals, pool);
 
         let mut answers = authored.answers(krate, &headers);
@@ -715,9 +717,10 @@ fn state_with_laws(
     plan: &Plan<'_>,
     in_scope: &Selected<'_, '_>,
     headers: &Headers,
+    functions: Vec<StatedFunction>,
     laws: &[Law],
 ) -> Result<Module, Vec<Error>> {
-    let mut goals = state_goals(plan, in_scope, headers)?;
+    let mut goals = state_goals(plan, in_scope, headers, functions)?;
     laws::state_goals(plan, laws, &mut goals);
     check_names(&mut goals)?;
     Ok(goals)
