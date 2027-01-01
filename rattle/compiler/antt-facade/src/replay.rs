@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a clause's variables have plain, new names, it calls no tactic, and each term sees its instances.
-// Each group is given away, so that antt makes no copy of it.
+// Each group is sized from the packed trees and given away, so that antt makes no copy of it.
 
 //! Replays a generated module into antt's builder.
 
@@ -286,6 +286,7 @@ impl<'m, 't> Replay<'m, '_, '_, 't> {
     ) -> Result<Built<'t>, Refusal> {
         let at = self.names.place(Handle(definition.location_id));
         let (ty, body) = (definition.ty.tree(), definition.body.tree());
+        let positions = ty.node_count().saturating_add(body.node_count());
         let (written_type, whole_body) = (ty.root(), body.root());
         let (binders, body) = whole_body.without_lambdas();
         let own = match (written_type.codomain().node(), body.codomain().node()) {
@@ -296,6 +297,9 @@ impl<'m, 't> Replay<'m, '_, '_, 't> {
         };
         self.signature = &definition.signature;
         let mut group = self.new_group(own, at)?;
+        // Most positions emit one node. Levels can add nodes and a tactic can
+        // consume several positions. Limit speculative space on large inputs.
+        group.reserve_nodes(positions.min(512).next_power_of_two());
 
         if let Term::Data(constructors) = body.node() {
             let (parameters, sort) =
