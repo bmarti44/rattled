@@ -551,6 +551,8 @@ class Report:
             both += [job.removeprefix(called) for job in MAC_VERDICT]
             # Both release packers compare the library in condition 4. On main a separate job does it.
             green &= row.needs("same-library" in there, f"{name} lacks the job `same-library`")
+        else:
+            both += ["antt-accounts"]  # that its parts together ran each of AnTT's tests once
         parts = {f"{antt} ({part})" for part in range(1, 4 if mac else 5)}
         for where, prefix, passed in ((run.name, called, here), (name, "", there)):
             for job in both:
