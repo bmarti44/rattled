@@ -742,14 +742,15 @@ class Scripts(unittest.TestCase):
             for other in below:
                 (folder / device / "slaves" / other).symlink_to(folder / other)
         (folder / "dev/block").mkdir(parents=True)
-        # Linux gives the first one 253. But on a Mac Python 3.9 makes negative numbers from 128 on, and can't read them again.
-        for number, device in (("53:0", "dm-0"), ("8:1", "sda1")):
+        # On a Mac Python 3.9 makes negative numbers from 128 on, and can't read them again.
+        major = 53 if sys.platform == "darwin" else 253
+        for number, device in ((f"{major}:0", "dm-0"), ("8:1", "sda1")):
             (folder / "dev/block" / number).symlink_to(folder / device)
         mounts = folder / "mountinfo"
         mounts.write_text(
             "22 1 0:5 / /proc rw - proc proc rw\n30 1 0:33 /@ / rw,relatime shared:1 - btrfs /dev/mapper/cow-root rw\n"
         )
-        stat, mapper, disk, own = os.stat, os.makedev(53, 0), os.makedev(8, 1), os.makedev(0, 33)
+        stat, mapper, disk, own = os.stat, os.makedev(major, 0), os.makedev(8, 1), os.makedev(0, 33)
         for root, source, names in (
             (mapper, None, ["cow-root", "the-store"]),
             (disk, None, []),
