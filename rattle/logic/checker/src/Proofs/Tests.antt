@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Changed by the Rattled project: prove that the fast path preserves the entire answer.
 
 -- Reading tests and lists.
 mod Tests {𝓁} where
@@ -9,7 +10,8 @@ from RattleChecker.Places {𝓁} use same_housing, same_resident, same_residents
 from RattleChecker.Steps {𝓁} use Housing, Resident, in_slot, passed_in, resident
 from RattleChecker.Tables {𝓁} use Kind, Region, kind, same_kind, same_region, same_regions
 from RattleChecker.Tests use
-    Passes, Test, always, at_number, equal, for_every, is, isn't, nth, passes, refusal, ◌&◌
+    Passes, Test, always, at_number, equal, first_failure, for_every, is, isn't, nth, passes,
+    refusal, ◌&◌
 from RattleLanguage.Options use is_some
 from RattleTyping.Proofs.Integers {𝓁} use when_true
 from RattleTyping.Proofs.Loans {𝓁} use each_of, not_both
@@ -55,22 +57,46 @@ was_true : (n : ℕ) (b : Bool) → cond {A = Option ℕ} b none (some n) ≡ no
 was_true n true _ = refl
 was_true n false e = sym (ap is_some e)
 
-pub not_refused : (n : ℕ) (t : Test) → refusal n t ≡ none → Passes t
-not_refused n (t & u) e =
-    elim (refusal n t)
+none_if_true : (n : ℕ) (b : Bool) → b ≡ true → cond b none (some n) ≡ none
+none_if_true n b e = ap (λ yes. cond {A = Option ℕ} yes none (some n)) e
+
+no_failure : (n : ℕ) (t : Test) → passes t ≡ true → first_failure n t ≡ none
+no_failure n always _ = refl
+no_failure n (is b) e = none_if_true n b e
+no_failure n (isn't b) e = none_if_true n (not b) e
+no_failure n (equal j k) e = none_if_true n (eqb j k) e
+no_failure n (t & u) e =
+    let both = each_of (passes t) (passes u) e in
+    ap (λ (o : Option ℕ).
+        elim o as (λ _. Option ℕ) [ none ↦ first_failure n u | some k ↦ some k ])
+      (no_failure n t both.0)
+    ∙ no_failure n u both.1
+no_failure _ (at_number n t) e = no_failure n t e
+
+pub same_refusal : (n : ℕ) (t : Test) → refusal n t ≡ first_failure n t
+same_refusal n t =
+    by_truth (passes t) (λ b. cond b none (first_failure n t) ≡ first_failure n t)
+      (λ e. sym (no_failure n t e)) (λ _. refl)
+
+no_number : (n : ℕ) (t : Test) → first_failure n t ≡ none → Passes t
+no_number n (t & u) e =
+    elim (first_failure n t)
         as (λ o.
           (o ≡ none → Passes t)
-          → elim o as (λ _. Option ℕ) [ none ↦ refusal n u | some k ↦ some k ] ≡ none
+          → elim o as (λ _. Option ℕ) [ none ↦ first_failure n u | some k ↦ some k ] ≡ none
           → Passes t × Passes u) [
-            | none ↦ λ first second. (first refl, not_refused n u second)
+            | none ↦ λ first second. (first refl, no_number n u second)
             | some k ↦ λ _ wrong. never_both (ap is_some wrong) refl
           ]
-      (not_refused n t) e
-not_refused _ (at_number n t) e = not_refused n t e
-not_refused _ always _ = tt
-not_refused n (is b) e = passed (is b) (was_true n b e)
-not_refused n (isn't b) e = passed (isn't b) (was_true n (not b) e)
-not_refused n (equal j k) e = passed (equal j k) (was_true n (eqb j k) e)
+      (no_number n t) e
+no_number _ (at_number n t) e = no_number n t e
+no_number _ always _ = tt
+no_number n (is b) e = passed (is b) (was_true n b e)
+no_number n (isn't b) e = passed (isn't b) (was_true n (not b) e)
+no_number n (equal j k) e = passed (equal j k) (was_true n (eqb j k) e)
+
+pub not_refused : (n : ℕ) (t : Test) → refusal n t ≡ none → Passes t
+not_refused n t e = no_number n t (sym (same_refusal n t) ∙ e)
 
 abbrev pub Listed : {A : Type 0} → A → List A → Type 0
 Listed _ [] = ⊥
