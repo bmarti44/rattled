@@ -133,7 +133,7 @@ To run one row by hand: `cd DIR/texts && ANTT_STATEMENT_FAULTS=e2,e3 ../antt-wit
   If a row of the set `-` moved for an honest reason, bring the table up to date in a change that says why.
 - `LOUD`: report it at once, with the row's name.
   The planted faults are in the elaborator alone, so the kernel has admitted something false that it was handed.
-  A name that ends in `:in-a-broken-run` is from a run that wrote its report and was then killed, or whose exit status didn't fit its verdict.
+  A name that ends in `:in-a-broken-run` is from a run that wrote its report and was then killed or ran out of time, or whose exit status didn't fit its verdict.
   Such a run scores nothing, and its report may be wrong, but report it all the same.
 
 ## When a fault no longer fits
