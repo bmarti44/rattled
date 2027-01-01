@@ -677,13 +677,14 @@ class Jobs(unittest.TestCase):
         self.assertEqual(len(arm64_shares.JOBS), 4)
 
 
-# The rules, what a job runs, and what starts it.
+# The rules, what a job runs, what starts it, and what then keeps no proof.
 KNOW = {
     ".github/workflows/tests.yml",
     "dev",
     "rattle/bazel/checked.bzl",
     "rattle/bazel/proofs.bzl",
     "tools/ci/both_ways.py",
+    "tools/ci/kept_proofs.py",
     "tools/ci/shares.py",
     "tools/ci/tests.py",
     "tools/dev/check_kept.py",

@@ -12,8 +12,9 @@ rattle/bazel/checked.sh names an entry by a hash of all that its step reads and 
 damaged, another step's or gives other files than the step had left, and makes the step again. A step's results are proofs or
 what is built, and no test's pass.
 
-A run keeps only what it made. Compiler theorems have their own artifact so they can't crowd out the library. Neither
-artifact changes. GitHub says which run and commit made it. To make all entries worthless, raise the number in checked.sh.
+A run keeps only what it made, and nothing if it asks AnTT both ways (both_ways.py). Compiler theorems have their own artifact so
+they can't crowd out the library. Neither artifact changes. GitHub says which run and commit made it. To make all entries
+worthless, raise the number in checked.sh.
 
 Only trials take the entries of other trials. A full run can share a library from a green full run whose
 commit reached main, under a different name. It compares every step it takes with fresh proofs (shared_library.py).
@@ -36,6 +37,7 @@ import zlib
 from collections import defaultdict
 from pathlib import Path
 
+import both_ways
 import earlier
 import receipts
 
@@ -198,8 +200,13 @@ def archive(folder, made, output, key):
 
 
 def pack(rattle):
+    targets = os.environ.get("TARGETS", "").split()
     # The target archive uses compressed records with different keys. Trials cannot take them back.
-    if checked_mode(os.environ.get("TARGETS", "").split()) == "--define=checked=targets":
+    if checked_mode(targets) == "--define=checked=targets":
+        return
+    # No key says that a step asked AnTT both ways, and one whose two ways differ may be why this trial is red.
+    if both_ways.turn(targets):
+        earlier.tell("A trial that asks AnTT both ways keeps no proof for others")
         return
     makers = json.loads((rattle / MAKERS).read_text(encoding="utf-8"))
     taken, made, compiler, again = defaultdict(set), {}, {}, set()

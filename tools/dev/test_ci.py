@@ -2195,6 +2195,12 @@ esac
         self.assertEqual(there[second], f"{std} of 4")
         self.assertIn(f"- from run 4 at commit4: {std}\n", said)
 
+        # A trial that asks AnTT both ways keeps nothing for others, whatever it records. No key says that it asked so.
+        for turn in "01":
+            asking = f"--define=both_ways={turn} --define=checked=record //library/core"
+            _, said = trial(5, made=[("e" * 64, core), ("f" * 64, "compiler/a/a.theorem")], targets=asking, saves=())
+            self.assertIn("keeps no proof for others", said)
+
         # Nothing that GitHub doesn't answer makes a trial red.
         there, said = trial(6, silent="per_page=100")
         self.assertEqual(there, {})
