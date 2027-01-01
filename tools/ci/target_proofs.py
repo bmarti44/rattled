@@ -236,14 +236,23 @@ def compare(target, loads, tested, mode="", *, required=None):
 
     FOUND is what the lookup itself said: nothing, or the SHA-256 of its list. If its files got lost since, this is still no job
     that made everything. Each fault waits until all that can be read is compared.
+
+    `required` is the step that check_one had made again, as it was when this job took it. So it is compared with all that its
+    receipt said, even if that has been lost since.
     """
     compiler = (target, loads) == COMPILER
     where = RATTLE / location(target, loads)
     found, (steps, errors) = os.environ.get("FOUND", "no answer"), receipts.read(RATTLE)
     if compiler and (not where.is_dir() or where.is_symlink()):
         errors.append("missing compiler proof folder")
-    # check_one had this one made again, so its record no longer says that it was taken. It is still compared.
-    standing = [it for it in steps if not (required and it.what == "taken" and it.key == required.key)]
+    standing = steps
+    if required:
+        # Where it ran again, Bazel's folder no longer has what was taken. In another configuration it does.
+        again = {it.place() for it in steps if it.what != "taken" and it.key == required.key}
+        standing = [it for it in steps if it.what != "taken" or it.place() not in again]
+        if required not in steps:
+            errors.append(f"the receipt of {required.step}, which this job took, is gone or says something else by now")
+            steps = [*steps, required]
     errors += receipts.faults(RATTLE, standing)
     expected, wrong = set_aside(where, found)
     errors += wrong
@@ -252,6 +261,8 @@ def compare(target, loads, tested, mode="", *, required=None):
     taken, made, offered, notice = {}, {}, {}, f"disagreement-{target}-{loads}"
     for it in standing:
         if not it.key or (compiler and not it.step.startswith("compiler/")):
+            continue
+        if required and it.what == "taken" and it.key == required.key:  # check_one removed its source
             continue
         key = f"{it.key}.tar"
         source, digest = where / key, expected.get(key)

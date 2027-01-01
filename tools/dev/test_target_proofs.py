@@ -19,7 +19,7 @@ import zlib
 from pathlib import Path
 from unittest import mock
 
-from receipts_for_tests import leave, row, write
+from receipts_for_tests import leave, row, sha, write
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/ci"))
@@ -247,14 +247,14 @@ class TargetProofs(unittest.TestCase):
             self.assertEqual(len(list(pending.glob("*.tar"))), 24)
             self.assertEqual(len(json.loads((pending / "sample.json").read_text())), 3)
 
-    def step(self, name, data=None, *, compiler=False, crate="crate", again=False, theorem=None):
+    def step(self, name, data=None, *, compiler=False, crate="crate", again=False, theorem=None, configuration="k8-fastbuild"):
         """A step that was made or taken, in place of what it did before. Or it ran again, and the first receipts stay."""
         if not again:
             self.forget(name)
         what, kind = "taken" if data is None else "made", "compiler-record" if compiler else "record"
         data = self.entries.get(name, b"") if data is None else data
         files = theorem and {self.named(name, crate): theorem}  # if it isn't what the archive holds
-        it = leave(self.root, what, self.named(name, crate), name[:-4], data, files=files, configuration="k8-fastbuild", kind=kind)
+        it = leave(self.root, what, self.named(name, crate), name[:-4], data, files=files, configuration=configuration, kind=kind)
         [file] = (self.root / it.place(f"{it.step}.{kind}")).iterdir()
         return file
 
@@ -366,11 +366,10 @@ class TargetProofs(unittest.TestCase):
                 self.assertTrue((self.root / proofs.THEOREMS / key).exists())
 
     def test_a_second_build_must_make_the_proof_it_was_asked_for(self):
-        key, taken = self.missed_sample()
+        key, _ = self.missed_sample()
 
         def wrong(command, *, cwd):
             self.assertIn("--define=checked=compiler", command)
-            shutil.rmtree(taken.parent)
             other = next(k for k in json.loads((self.root / proofs.THEOREMS / "sample.json").read_text()) if k != key)
             self.step(other, self.entries[other], compiler=True)
             return subprocess.CompletedProcess(command, 0)
@@ -420,6 +419,62 @@ class TargetProofs(unittest.TestCase):
                 Path("disagreement-x86_64-compiler.txt").unlink(missing_ok=True)
                 self.assertFalse(self.output.exists())
 
+    def test_the_second_build_is_compared_with_all_that_was_taken_even_if_its_receipt_is_gone(self):
+        """The receipt gets lost during the second build, or says by then what that one makes. Either is a fault by itself."""
+        notice, differs = Path("disagreement-x86_64-compiler.txt"), "another file( from an earlier run)? with the same key"
+        for taken, receipt, words in (
+            (b"good", "as it was", None),
+            (b"good", "gone", "^1 bad .* which this job took, is gone or says something else by now"),
+            (b"damaged", "as it was", differs),
+            (b"damaged", "gone", f"^2 bad .*{differs}"),
+            (b"damaged", "another", f"^2 bad .*{differs}"),
+        ):
+            with self.subTest(taken=taken, receipt=receipt):
+                shutil.rmtree(self.root / proofs.THEOREMS, ignore_errors=True)
+                key, _ = self.missed_sample()
+                self.step(key, compiler=True, theorem=taken)
+
+                def build(command, *, cwd, key=key, receipt=receipt):
+                    self.step(key, self.entries[key], compiler=True, again=True, theorem=b"good")
+                    [file] = (self.root / kept_proofs.BEGUN).glob("*.taken")
+                    if receipt == "gone":
+                        file.unlink()
+                    if receipt == "another":
+                        file.write_text(file.read_text().replace(sha(b"damaged"), sha(b"good")))
+                    return subprocess.CompletedProcess(command, 0)
+
+                with (
+                    mock.patch.object(proofs.subprocess, "run", side_effect=build),
+                    self.assertRaisesRegex(ValueError, words) if words else contextlib.nullcontext(),
+                ):
+                    proofs.compare(*proofs.COMPILER, "success", "compiler")
+                self.assertEqual(notice.exists(), taken == b"damaged")
+                notice.unlink(missing_ok=True)
+
+    def test_the_second_build_leaves_another_configuration_as_it_was(self):
+        """Bazel makes the theorem again in one of them. What the other one took is still there, and is still compared."""
+        notice, place = Path("disagreement-x86_64-compiler.txt"), "k8-opt"
+        for says, lost, other in ((None, False, None), ("took another file", False, b"damaged"), ("^1 bad .* is gone", True, None)):
+            with self.subTest(says=says):
+                shutil.rmtree(self.root / proofs.THEOREMS, ignore_errors=True)
+                key, _ = self.missed_sample()
+                record = self.step(key, compiler=True, again=True, configuration=place)
+
+                def build(command, *, cwd, key=key, lost=lost, other=other, record=record):
+                    self.step(key, self.entries[key], compiler=True, again=True, theorem=other)
+                    if lost:
+                        record.parent.with_suffix("").unlink()
+                    return subprocess.CompletedProcess(command, 0)
+
+                with (
+                    mock.patch.object(proofs.subprocess, "run", side_effect=build),
+                    self.assertRaisesRegex(ValueError, says) if says else contextlib.nullcontext(),
+                ):
+                    proofs.compare(*proofs.COMPILER, "success", "compiler")
+                self.assertEqual(notice.exists(), other is not None)
+                notice.unlink(missing_ok=True)
+                shutil.rmtree(self.root / f"bazel-out/{place}")
+
     def test_what_was_taken_is_still_compared_if_the_lookups_files_get_lost_during_the_second_build(self):
         where, notice = self.root / proofs.THEOREMS, Path("disagreement-x86_64-compiler.txt")
         for lost, data, count in (
@@ -457,9 +512,9 @@ class TargetProofs(unittest.TestCase):
                 def stopped(command, *, cwd, key=key, taken=taken, began=began, theorem=theorem):
                     marks = str((self.root / kept_proofs.BEGUN).resolve())
                     self.assertLessEqual({f"--define=begun={marks}", f"--sandbox_writable_path={marks}"}, {*command})
-                    shutil.rmtree(taken.parent)
-                    theorem.unlink()
-                    if began:
+                    if began:  # just before that Bazel removes what the step left the first time
+                        shutil.rmtree(taken.parent)
+                        theorem.unlink()
                         taken.parent.mkdir()
                         self.begin(key)
                     return subprocess.CompletedProcess(command, 124)
