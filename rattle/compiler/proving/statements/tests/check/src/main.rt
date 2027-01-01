@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: it works on every target with 64 bits.
+// The trial compares the complete contract interface exported for the real core.
 
 //! States crates and has antt check the result.
 //!
@@ -288,6 +289,11 @@ impl Build {
 
         match project.check(&self.cache, 8) {
             Ok(interface) => {
+                if name == "core" && folder.ends_with("/.")
+                    && let Ok(output) = std::env::var("CASE_INTERFACE")
+                {
+                    std::fs::write(output.as_str(), interface.as_bytes()).expect("writing the interface");
+                }
                 self.contracts.push(interface);
                 self.assumed.push((String::from(name), laws, taking));
             }

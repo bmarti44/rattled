@@ -16,6 +16,8 @@ if [[ ${COLD_CASES:-no} != yes ]]; then
     rm "$1/$sample"
 fi
 chmod -R u+w "$1"
+export CASE_INTERFACE=$1/core.interface
 "$(dirname "$0")/check" "$@"
+cmp "$prepared/core.interface" "$CASE_INTERFACE"
 (cd "$1" && sha256sum -c "$prepared/sums" > /dev/null)
 echo "statement core agrees in shard ${TEST_SHARD_INDEX:-0} ($(wc -l < "$prepared/sums") modules)"

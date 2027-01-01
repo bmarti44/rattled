@@ -21,12 +21,13 @@ cache=$(mktemp -d)
 trap 'rm -rf "$cache"' EXIT
 cp -RL "$checked/." "$cache"
 chmod -R u+w "$cache"
-accepted=$("$check" "$cache" "$@" -- core=library/core/.)
+mkdir -p "$modules"
+accepted=$(CASE_INTERFACE="$modules/core.interface" "$check" "$cache" "$@" -- core=library/core/.)
 [[ $accepted == 'core: checked' ]] || { echo "$accepted" >&2; exit 1; }
 # Only the statement checker's core goes to the tests. No earlier logic,
 # declaration records or smaller crates named core.
-mkdir -p "$modules"
-find "$cache" -maxdepth 1 -type f -name 'Rattle.core.*.oantt' ! -name '*.decls.oantt' -exec cp {} "$modules" \\;
+test -s "$modules/core.interface"
+find "$cache" -maxdepth 1 -type f -name 'Rattle.core.*.oantt' ! -name '*.decls.oantt' -exec cp -t "$modules" {} +
 cd "$modules"
 sha256sum Rattle.core.*.oantt > sums
 """,
