@@ -1,6 +1,7 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Changed by the Rattled project: a recursion's size is read at the build's own declarations.
+-- Changed by the Rattled project: a recursion's size is read at the build's own declarations. A look-up
+-- stops at the use that it finds. One by id first looks whether there is any local use.
 
 -- What a function's goal gives its body, and how the body reaches a callee from that.
 mod Givens {𝓁} where
@@ -47,7 +48,8 @@ from RattleSpecs.Tables use AreCovered, PartIs
 from RattleSpecs.Weakening {𝓁} use ClaimsLess
 from RattleStatements.Any {𝓁} use plain_by
 from RattleStatements.Goal {𝓁} use AreMet, Budget, IsMet, MayRoam, at_height, own_floor
-from RattleStatements.Linking.Finding {𝓁} use IfFound, found_use, use_with, were_found
+from RattleStatements.Linking.Finding {𝓁} use
+    IfFound, as_indexed, find_first, found_use, use_with, were_found
 from RattleStatements.Proofs.Callable {𝓁} use total_when
 from RattleStatements.Proofs.Calls {𝓁} use
     IsCallable, all_met_above, all_met_for_less, by_impl as met_by_impl, called, called_again,
@@ -64,7 +66,7 @@ from native.Bool use eqb, ltb
 from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
 from std.List use List, [], map, ◌++◌, ◌∷◌
 from std.Option use Option, none, some
-from std.Path use refl, subst, ◌≡◌
+from std.Path use ap, refl, subst, sym, ◌≡◌
 
 -- A function may offer a second contract.
 abbrev pub at_index : (index : ℕ) → Use → Use
@@ -82,6 +84,13 @@ after_depth [] = []
 after_depth (type_depth _ ∷ rest) = rest
 after_depth (_ ∷ rest) = after_depth rest
 
+-- Whether there is a local use up to the depth. Most functions have none, and then no local key finds one.
+abbrev pub has_local : List Use → Bool
+has_local [] = false
+has_local (type_depth _ ∷ _) = false
+has_local (locally _ _ ∷ _) = true
+has_local (_ ∷ rest) = has_local rest
+
 abbrev pub may_be_of_static : ℕ × ℕ → Bool
 may_be_of_static key = (eqb key.0 1 || eqb key.0 5) && ltb key.1 (2 ^ 192)
 
@@ -92,7 +101,15 @@ or_later none false _ _ = none
 
 abbrev pub find_use : ℕ × ℕ → List Use → Option Use
 find_use key uses =
-    or_later (use_with key.0 key.1 (up_to_depth uses)) (may_be_of_static key) key uses
+    or_later (find_first key.0 key.1 (up_to_depth uses)) (may_be_of_static key) key uses
+
+-- It gives what an index of all those uses gives, also where two of them have one key.
+pub as_by_index : (key : ℕ × ℕ) (uses : List Use)
+    → find_use key uses
+      ≡ or_later (use_with key.0 key.1 (up_to_depth uses)) (may_be_of_static key) key uses
+as_by_index key uses =
+    ap (λ early. or_later early (may_be_of_static key) key uses)
+      (as_indexed key.0 key.1 (up_to_depth uses))
 
 mod _ {κ} (P : Use → Type κ) where
   hold_up_to_depth : (uses : List Use) → Every P uses → Every P (up_to_depth uses)
@@ -116,8 +133,9 @@ mod _ {κ} (P : Use → Type κ) where
 
   pub found_by_key : (key : ℕ × ℕ) (uses : List Use) → Every P uses → IfFound P (find_use key uses)
   found_by_key key uses each =
-      found_later (use_with key.0 key.1 (up_to_depth uses)) (may_be_of_static key) key uses each
-        (found_use P key.0 key.1 (up_to_depth uses) (hold_up_to_depth uses each))
+      subst (IfFound P) (sym (as_by_index key uses))
+        (found_later (use_with key.0 key.1 (up_to_depth uses)) (may_be_of_static key) key uses each
+          (found_use P key.0 key.1 (up_to_depth uses) (hold_up_to_depth uses each)))
 
 -- The uses from the first that has this key.
 abbrev pub from_key : ℕ × ℕ → List Use → List Use
@@ -139,8 +157,63 @@ abbrev pub or_by_key : Option Use → ℕ × ℕ → List Use → Option Use
 or_by_key (some (locally _ it)) _ _ = some it
 or_by_key _ key uses = find_use key uses
 
+abbrev pub local_first : (kind key id : ℕ) → List Use → Option Use
+local_first kind key id uses = or_by_key (find_use (kind, local_key key) uses) (kind, id) uses
+
 abbrev pub find_at : (kind key id : ℕ) → List Use → Option Use
-find_at kind key id uses = or_by_key (find_use (kind, local_key key) uses) (kind, id) uses
+find_at kind key id uses =
+    cond (has_local uses) (local_first kind key id uses) (find_use (kind, id) uses)
+
+abbrev IsGlobal : Use → Type 0
+IsGlobal (locally _ _) = ⊥
+IsGlobal _ = Unit
+
+are_global : (uses : List Use) → has_local uses ≡ false → Every IsGlobal (up_to_depth uses)
+are_global [] _ = tt
+are_global (type_depth _ ∷ _) _ = (tt, tt)
+are_global (locally _ _ ∷ _) never = cc only never
+are_global (_ ∷ rest) none_is = (tt, are_global rest none_is)
+
+early_only {κ} :
+    (P : Use → Type κ) (early : Option Use) (is_tried : Bool) (key : ℕ × ℕ) (uses : List Use)
+    → is_tried ≡ false
+    → IfFound P early
+    → IfFound P (or_later early is_tried key uses)
+early_only _ (some _) _ _ _ _ it = it
+early_only _ none false _ _ _ _ = tt
+early_only _ none true _ _ never _ = cc only never
+
+-- Without local uses, a local key finds none, or another use whose id is that very number.
+finds_global : (kind key : ℕ) (uses : List Use)
+    → has_local uses ≡ false
+    → IfFound IsGlobal (find_use (kind, local_key key) uses)
+finds_global kind key uses none_is =
+    let not_static : may_be_of_static (kind, local_key key) ≡ false = grind in
+    early_only IsGlobal (find_first kind (local_key key) (up_to_depth uses))
+      (may_be_of_static (kind, local_key key)) (kind, local_key key) uses not_static
+      (subst (IfFound IsGlobal) (sym (as_indexed kind (local_key key) (up_to_depth uses)))
+        (found_use IsGlobal kind (local_key key) (up_to_depth uses) (are_global uses none_is)))
+
+by_id : (early : Option Use) (key : ℕ × ℕ) (uses : List Use)
+    → IfFound IsGlobal early
+    → find_use key uses ≡ or_by_key early key uses
+by_id none _ _ _ = refl
+by_id (some (locally _ _)) _ _ never = absurd never
+by_id (some _) _ _ _ = refl
+
+-- The same as the look-up by a local key and then by the id, also where two uses have one key.
+pub as_local_first :
+    (kind key id : ℕ) (uses : List Use) → find_at kind key id uses ≡ local_first kind key id uses
+as_local_first kind key id uses = go (has_local uses) refl
+  where
+    go : (b : Bool)
+        → has_local uses ≡ b
+        → cond b (local_first kind key id uses) (find_use (kind, id) uses)
+          ≡ local_first kind key id uses
+    go true _ = refl
+    go false none_is =
+        by_id (find_use (kind, local_key key) uses) (kind, id) uses
+          (finds_global kind key uses none_is)
 
 -- Its id in MIR, if it is a struct, an enum or a future.
 abbrev pub declared_as : (id : ℕ) → Concrete → ℕ
@@ -239,7 +312,8 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
         → Found (find_at kind key id uses)
     at_holds kind key id uses hold =
         let local : ℕ × ℕ = (kind, local_key key) in
-        either_holds (find_use local uses) (kind, id) uses hold (found_holds local uses hold)
+        subst Found (sym (as_local_first kind key id uses))
+          (either_holds (find_use local uses) (kind, id) uses hold (found_holds local uses hold))
 
     about_holds : (kind : ℕ) (T : Name) (uses : List Use)
         → UsesHold G callees uses
