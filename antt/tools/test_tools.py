@@ -788,7 +788,8 @@ class Division(unittest.TestCase):
         self.addCleanup(second.kill)
         self.assertIn(f"another run is at work in {out}.", second.stdout.readline())
         time.sleep(0.3)
-        self.assertEqual((second.poll(), (out / "times.tsv").read_text()), (None, kept))
+        # The first's own lanes may still have added to it. The second would begin it anew.
+        self.assertEqual((second.poll(), (out / "times.tsv").read_text()[: len(kept)]), (None, kept))
         goes.touch()
         printed, _ = first.communicate(timeout=60)
         self.assertEqual(first.returncode, 0, printed)
