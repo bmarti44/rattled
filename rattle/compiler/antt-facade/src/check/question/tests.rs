@@ -7,8 +7,10 @@ mod fields;
 mod ways;
 
 use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::PathBuf;
+use std::sync::Mutex;
 
 use antt_elab::artifact::resealed;
 
@@ -32,7 +34,11 @@ pub(super) fn path(names: &str) -> Path {
 pub(super) struct Build(PathBuf);
 
 impl Build {
+    /// Tests run at the same time, so each needs a name of its own.
     pub(super) fn new(test: &str) -> Build {
+        static TAKEN: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+        let is_new = TAKEN.lock().unwrap().insert(test.to_string());
+        assert!(is_new, "two tests have the folder `{test}`");
         let root = std::env::temp_dir().join(format!("antt-question-{}-{test}", std::process::id()));
         fs::create_dir_all(root.join("src")).unwrap();
         fs::write(root.join("src/Lib.antt"), "pub mod Limit\n").unwrap();

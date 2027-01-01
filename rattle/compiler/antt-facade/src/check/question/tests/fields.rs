@@ -11,12 +11,18 @@ use std::fs;
 use std::hash::Hash;
 use std::sync::Arc;
 
+use antt_elab::artifact::kernel_id;
+use antt_text::checksum::Xxh64;
+
 use crate::check::filed;
+use crate::check::hashed::Texts;
+use crate::check::question::FORMAT;
 use crate::check::question::Places;
 use crate::check::question::Question;
 use crate::check::question::bytes::AsBytes;
 use crate::check::question::bytes::Reader;
 use crate::check::question::bytes::Writer;
+use crate::check::question::fixed::Fixed;
 use crate::check::question::folder::list;
 use crate::check::question::own::Own;
 use crate::check::question::sum::sum;
@@ -47,6 +53,7 @@ use crate::pieces::homes::Listed;
 use crate::project::Project;
 use crate::records::IN_CACHE;
 use crate::records::Records;
+use crate::records::records_length;
 use crate::term::Fields;
 use crate::term::Snippet;
 use crate::term::Term;
@@ -376,6 +383,13 @@ fn put_first(project: &mut Project, interface: &[u8]) {
     project.interfaces[0].0 = other.interfaces.remove(0).0;
 }
 
+/// Changes the homes in one place.
+fn edit_homes(project: &mut Project, old: &str, new: &str) {
+    let text = project.homes.encode(|_| true);
+    assert_eq!(text.matches(old).count(), 1, "{text:?}");
+    project.homes = Homes::decode(&text.replace(old, new)).unwrap();
+}
+
 /// It has something in each field.
 fn project(build: &Build) -> Project {
     let mut project = Project::default();
@@ -466,6 +480,11 @@ const PROJECT: &[(Option<&str>, &str, fn(&mut Project))] = &[
     (Some("redirects"), "a redirect", |it| it.redirects.clear()),
     (Some("floors"), "the floors", |it| it.floors = Floors::default()),
     (Some("homes"), "the homes", |it| it.homes = Homes::default()),
+    (Some("homes"), "a module's homes less", |it| _ = it.homes.0.pop_last()),
+    (Some("homes"), "whose homes they are", |it| edit_homes(it, "\u{1}Low ", "\u{1}Lower ")),
+    (Some("homes"), "an item's home", |it| edit_homes(it, "\u{1}Low Home\n", "\u{1}Low Away\n")),
+    (Some("homes"), "what an item's home says of it", |it| edit_homes(it, "\u{1}Low Home\nitem 0 1\n", "\u{1}Low Home\nitem 0 2\n")),
+    (Some("homes"), "antt's own table of homes", |it| edit_homes(it, "\titem\tLow\t", "\titem\tLaw\t")),
     (Some("stand_in_tables"), "a table", |it| it.stand_in_tables.clear()),
     (Some("typed_by"), "what types an item", |it| it.typed_by.clear()),
     (Some("greater_number"), "the greater number", |it| it.greater_number = None),
@@ -556,6 +575,77 @@ fn what_only_a_check_sets_is_not_set_before() {
         let why = question.project(places).err().unwrap();
         assert!(why.ends_with("lack some of the project's `libraries`"), "{why}");
     }
+}
+
+/// The bytes have only the sums of these values.
+#[test]
+fn a_value_that_does_not_fit_its_sum_is_refused() {
+    fn others() -> Arc<Fixed<Texts>> {
+        Arc::new(Texts::new("Logic", "Child.antt Lib.antt", b"child\0test\0").unwrap().into())
+    }
+    let build = with_checked_folders("values");
+    let changes: [(&str, fn(&mut Places)); 4] = [
+        ("lack some of the project's `texts`", |it| it.texts[0] = others()),
+        ("can't be read", |it| it.texts.clear()),
+        ("lack some of the project's `homes`", |it| it.homes.swap(0, 1)),
+        ("can't be read", |it| _ = it.homes.pop()),
+    ];
+    for (expected, change) in changes {
+        let (question, mut places) = taken_apart(&project(&build));
+        change(&mut places);
+        assert_eq!(question.project(places).err(), Some(format!("the bytes of a question {expected}")));
+    }
+}
+
+/// An interface with another home. It still states its hash from before, and its checksum is right.
+fn with_another_home(interface: &[u8]) -> Vec<u8> {
+    let mut all = interface.to_vec();
+    let home = b"\x01Low Home\n";
+    let at = all.windows(home.len()).position(|it| it == home).unwrap();
+    all[at..at + home.len()].copy_from_slice(b"\x01Low Away\n");
+
+    let (sum, rest) = all[records_length(interface)..].split_at_mut(16);
+    let length = usize::from_str_radix(str::from_utf8(&rest[..16]).unwrap(), 16).unwrap();
+    let mut right = Xxh64::new();
+    [&rest[..16 + length], &rest[rest.len() - 32..]].iter().for_each(|it| right.update(it));
+    sum.copy_from_slice(format!("{:016x}", right.finish()).as_bytes());
+    all
+}
+
+/// Nobody has compared that hash with the interface.
+#[test]
+fn homes_go_by_what_was_read_and_not_by_the_hash_that_their_interface_states() {
+    let over = |interface: &[u8]| {
+        let mut project = Project::default();
+        project.add_interface(interface);
+        assert_eq!(project.problems, Vec::<String>::new());
+        project
+    };
+    let interface = interface("Low", "part", "item", "Home");
+    let (one, other) = (over(&interface), over(&with_another_home(&interface)));
+    let [hash, others] = [&one, &other].map(|it| it.interfaces[0].0.stated_hash());
+    assert!(hash == others);
+    is_another(taken_apart(&one).0, &other, "homes", "another home behind the same hash");
+}
+
+/// A question that had anything of its process in it, like an address, would seldom find its answer.
+#[test]
+fn a_question_is_the_same_in_each_process_and_on_each_machine() {
+    let question = taken_apart(&project(&with_checked_folders("one-form"))).0;
+    let after_antts_id = size_of_val(&FORMAT) + size_of::<u64>() + kernel_id().len();
+    let found = sum(&(&question.bytes[after_antts_id..], question.sums.whole())).to_hex();
+    assert_eq!(
+        (FORMAT, &*found),
+        (1, "4a000d6dbd04dd2dbe07ef7325e02747aebef6087d7e67deb487365da94566b0"),
+        "did the bytes or the sums change their form? Then raise FORMAT"
+    );
+
+    let homes = |libraries: [&str; 2]| {
+        let mut project = Project::default();
+        libraries.iter().for_each(|it| project.add_interface(&interface(it, "part", "item", "Home")));
+        sum(&project.homes.0)
+    };
+    assert!(homes(["Low", "Beside"]) == homes(["Beside", "Low"]));
 }
 
 #[test]

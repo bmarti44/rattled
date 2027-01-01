@@ -131,7 +131,7 @@ impl Project {
     /// `bytes` a zero after each file.
     pub fn hold_folder(&mut self, name: &str, paths: &str, bytes: &[u8]) {
         match Texts::new(name, paths, bytes) {
-            Some(texts) => _ = self.hashed.libraries.insert(name.to_string(), Arc::new(texts)),
+            Some(texts) => _ = self.hashed.libraries.insert(name.to_string(), Arc::new(texts.into())),
             None => self.problems.push(format!("the files of {name} don't fit their paths")),
         }
     }
