@@ -1,0 +1,13 @@
+diff --git a/rattle/compiler/proving/prover/src/link.rt b/rattle/compiler/proving/prover/src/link.rt
+index 87ff8cf6d7..9f3d396b82 100644
+--- a/rattle/compiler/proving/prover/src/link.rt
++++ b/rattle/compiler/proving/prover/src/link.rt
+@@ -39,7 +39,7 @@ pub use tables::table;
+ use types::Item;
+ 
+ /// Finding this many uses takes well under half of the steps that antt allows.
+-const USES_IN_A_PART: usize = 60_000;
++const USES_IN_A_PART: usize = 120_000;
+ 
+ /// Each part builds the crate's index again, which is most of its time and memory. So a crate has three
+ /// parts, unless it has more full ones or is small.

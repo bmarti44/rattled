@@ -1,0 +1,21 @@
+{
+  "written": "before the run",
+  "question": "Each part of a crate's look-ups builds the crate's index again. What do larger parts save in the clock, in steps and in memory, and how much of a part is the index?",
+  "arms": {"A": "60,000 uses in a part, as today", "B": "120,000", "C": "240,000"},
+  "order": "A1 B1 C1 C2 B2 A2, one theorem for each command, with swap and page cache emptied before each. Each theorem has a machine of its own",
+  "most_steps_in_a_part": 25000000,
+  "memory_percent": 5,
+  "rules": [
+    "Steps: those of the family `gathered` are the same in both runs of a compiler. From the three sizes come the steps of an index and of all look-ups, if one line fits all three within 5 percent.",
+    "Clock: a size is faster only if the theorem step takes less in both pairs (A1 and X1, A2 and X2), and each time by more than A1 and A2 differ and than X1 and X2 differ.",
+    "The seconds of the kernel for `gathered`, over those for all other families of the same run, have to fall in both pairs by the same rule. The other families have the same input, so they show how fast the machine was.",
+    "A size may be taken only if its average part stays below half of the steps that AnTT allows, and if its peak of memory is not over 5 percent higher in both pairs.",
+    "Of the sizes that may be taken, the one with the shortest mean time is taken if it is faster than the next smaller one by the rule for the clock. Otherwise the smaller one is taken.",
+    "If no size is faster by the clock, that is said. A size then goes in only if steps and memory are lower."
+  ],
+  "withdraw": [
+    "A file other than a module of `gathered` and the theorem's own file differs between the compilers.",
+    "Two runs of one compiler write different files.",
+    "A larger size changes no file, or has as many parts as today. Then the trial didn't try it."
+  ]
+}
