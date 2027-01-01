@@ -1,15 +1,13 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+# Trial: what the branch `free-before-check` saves, and whether a refused step prints what it did. See trial/job.sh.
 name: Diff
 
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
 
 permissions:
+  actions: read # earlier.py looks for what earlier runs kept
   contents: read
 
 defaults:
@@ -17,36 +15,140 @@ defaults:
     shell: bash
 
 jobs:
-  diff:
+  compilers:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 100
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
+          fetch-depth: 20
+      - run: bash trial/job.sh check
+      - name: Make room
+        run: |
+          source tools/ci/make-room 8
+          wait "$!"
+      - name: Build the compiler of the base and the branch's
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
+        run: bash trial/job.sh compilers
+      - name: Hand them to the other jobs
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: difference
-          path: difference
+          name: trial-compilers
+          path: arms
+          retention-days: 3
+          if-no-files-found: error
+      - name: Keep the results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: trial-built
+          path: results
+          retention-days: 14
+          if-no-files-found: ignore
+
+  steps:
+    needs: compilers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 170
+    strategy:
+      fail-fast: false
+      matrix:
+        crate: [proof_terms, simplify, resolve]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 20
+      - run: bash trial/job.sh check
+      - name: Make room
+        run: |
+          source tools/ci/make-room 20
+          wait "$!"
+      - name: Get the compilers
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: trial-compilers
+          path: arms
+      - run: bash trial/job.sh take old
+      - name: Make the theorem as a build does
+        run: bash trial/job.sh build ${{ matrix.crate }}
+      - run: bash trial/job.sh run ${{ matrix.crate }} old-1
+      - run: bash trial/job.sh run ${{ matrix.crate }} new-1
+      - run: bash trial/job.sh run ${{ matrix.crate }} new-2
+      - run: bash trial/job.sh run ${{ matrix.crate }} old-2
+      - run: bash trial/job.sh compare
+      - name: Keep the results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: trial-steps-${{ matrix.crate }}
+          path: results
+          retention-days: 14
+          if-no-files-found: ignore
+
+  refused:
+    needs: compilers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 20
+      - run: bash trial/job.sh check
+      - name: Make room
+        run: |
+          source tools/ci/make-room 20
+          wait "$!"
+      - name: Get the compilers
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: trial-compilers
+          path: arms
+      - run: bash trial/job.sh take old
+      - run: bash trial/job.sh tests old old
+      - run: bash trial/job.sh tests new new
+      - run: bash trial/job.sh refused
+      - name: See which differ for one compiler too
+        if: ${{ failure() }}
+        run: bash trial/job.sh again
+      - name: Keep the results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: trial-refused
+          path: results
+          retention-days: 14
+          if-no-files-found: ignore
+
+  proofs:
+    needs: compilers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 170
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 20
+      - run: bash trial/job.sh check
+      - name: Make room
+        run: |
+          source tools/ci/make-room 20
+          wait "$!"
+      - name: Get the compilers
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: trial-compilers
+          path: arms
+      - run: bash trial/job.sh take new
+      - run: bash trial/job.sh proofs
+      - name: Keep the results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: trial-proofs
+          path: results
+          retention-days: 14
+          if-no-files-found: ignore
