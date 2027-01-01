@@ -170,6 +170,10 @@ def test(*words):
         if option in ours and len(words) > 1:
             named = f"--define={option.removeprefix('--').replace('-', '_')}"
             raise SystemExit(f"FAIL: {option} is for a full run on GitHub's machines\n  For named targets: {named}")
+    if words and words[0] in BOTH_WAYS and not run("git", "symbolic-ref", "--short", "HEAD").startswith("trial/"):
+        # On another branch its commit could get into main, which would then have a red run of all tests.
+        begin = 'git switch -c trial/both-ways && git commit --allow-empty -m "Ask AnTT both ways"'
+        raise SystemExit(f"FAIL: such a run needs a commit of its own on a branch trial/..., which never merges\n  Try: {begin}")
     if "--checked-by=main" in ours and not for_bazel:
         raise SystemExit("FAIL: main's compiler checks only the targets that you name")
     if for_bazel and all(word.startswith("-") for word in for_bazel):

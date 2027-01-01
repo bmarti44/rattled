@@ -458,7 +458,6 @@ class OnGithub(unittest.TestCase):
                 (["--machine=big", "--norun_validations", "//compiler"], ["targets=--norun_validations //compiler", "machine=big"]),
                 (["//compiler"], ["targets=//compiler"]),
                 (["--proof-times=on"], ["targets=", "proof_times=on"]),
-                (["--both-ways=1"], ["targets=", "both_ways=1"]),
                 (["--define=both_ways=1", "//compiler"], ["targets=--define=both_ways=1 //compiler"]),
             ):
                 with self.assertRaises(SystemExit):
@@ -532,6 +531,27 @@ class OnGithub(unittest.TestCase):
                 with self.assertRaisesRegex(SystemExit, "only for the targets that you name"):
                     on_github.test(option)
             started.assert_not_called()
+
+    def test_a_run_that_asks_both_ways_starts_only_from_a_branch_that_never_merges(self):
+        """GitHub would refuse others too (../ci/both_ways.py), but then `main` would have a red run of all tests."""
+        for branch, starts in (("main", False), ("work", False), ("on-trial/both", False), ("trial/both", True)):
+            for option in on_github.BOTH_WAYS:
+                git = mock.Mock(return_value=f"{branch}\n")
+                with (
+                    self.subTest(branch, option=option),
+                    mock.patch.object(on_github, "run", git),
+                    mock.patch.object(on_github, "started", side_effect=InterruptedError) as started,
+                ):
+                    if starts:
+                        self.assertRaises(InterruptedError, on_github.test, option)
+                        started.assert_called_once_with("tests.yml", "targets=", option.removeprefix("--").replace("-", "_"))
+                    else:
+                        with self.assertRaisesRegex(SystemExit, "a commit of its own on a branch trial/.*\n  Try: git switch -c"):
+                            on_github.test(option)
+                        started.assert_not_called()
+                    git.assert_called_once_with("git", "symbolic-ref", "--short", "HEAD")
+        told = (on_github.pinned.ROOT / "dev").read_text(encoding="utf-8").split("With --both-ways=0")[1].split("With --")[0]
+        self.assertIn("a commit of its own on a branch trial/", " ".join(told.split()))
 
     def test_one_machine_proves_no_two_compilers(self):
         tests, group = [f"{compiler}_verdict_test" for compiler in upstream.COMPILERS], ["//compiler:verdicts"]

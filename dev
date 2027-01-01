@@ -12,7 +12,8 @@
                       With --proof-times=on, the page of a full run says what its x86-64 proofs cost inside. It then uses
                       no proof of an ordinary run.
                       With --both-ways=0 or 1, its proof steps ask AnTT a second time, by the bytes of the question, and fail
-                      if the two answers differ. Such a run leaves out most tests, so it lets no merge go on.
+                      if the two answers differ. Such a run leaves out most tests, so it lets no merge go on. It starts only from
+                      a commit of its own on a branch trial/..., which never merges, and counts only in its first attempt.
                       With --checked-by=main, a trial uses main's published compiler for named targets and reports
                       which proofs ran. It says nothing of what your compiler does and is no evidence for a merge
 ./dev diff [TARGET]   which functions of TARGET does that compiler make other MIR for than main's? By default //library/std
