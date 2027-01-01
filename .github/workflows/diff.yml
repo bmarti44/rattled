@@ -18,7 +18,26 @@ jobs:
         with:
           persist-credentials: false
       - name: Run the ledger and report tests
-        run: cd tools/dev && python3 -B -m unittest test_costs test_ledger test_where
+        run: |
+          cd tools/dev
+          python3 -B -m unittest test_where test_costs test_ledger \
+            test_shared_library.SharedLibrary.test_the_workflow_requires_the_comparison \
+            test_shares.Workflow \
+            test_arm64_shares.Workflow \
+            test_ci.Scripts.test_a_workflow_can_start_each_script \
+            test_ci.Scripts.test_a_job_takes_what_the_parts_leave_to_other_targets \
+            test_ci.Scripts.test_both_rebuilds_have_to_pass_and_match_the_tests \
+            test_ci.Scripts.test_a_large_machine_runs_all_tests_in_one_bazel \
+            test_ci.Scripts.test_the_jobs_of_antts_gate_ask_for_all_of_its_parts \
+            test_ci.Scripts.test_the_last_job_adds_up_what_the_machines_of_antts_gate_ran \
+            test_ci.Scripts.test_antts_gate_has_run_only_if_none_of_its_jobs_was_skipped \
+            test_ci.Scripts.test_antts_gate_runs_if_what_it_reads_has_changed \
+            test_ci.Scripts.test_the_full_run_builds_with_the_limit \
+            test_ci.Scripts.test_what_the_jobs_with_proofs_measure_is_kept \
+            test_ci.Scripts.test_the_jobs_that_ask_for_proofs_keep_their_times \
+            test_ci.Scripts.test_only_the_parts_can_say_where_the_time_of_proofs_goes \
+            test_ci.Scripts.test_workflows_of_one_run_keep_their_files_apart \
+            test_ci.Scripts.test_the_reference_checks_share_nothing_but_the_completed_antt
       - name: Check sampling support without changing this machine
         run: |
           cat /proc/sys/kernel/perf_event_paranoid

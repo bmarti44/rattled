@@ -13,7 +13,7 @@ from pathlib import Path
 
 import samples
 
-times, answers, cost, capacity, leaves = [], set(), 0, 0, 0
+times, answers, cost, capacity, leaves = [], set(), 0, 0, []
 for number, mode in enumerate(("old", "new", "new", "old")):
     with tempfile.TemporaryDirectory() as root:
         os.environ["RUNNER_TEMP"] = root
@@ -31,17 +31,17 @@ for number, mode in enumerate(("old", "new", "new", "old")):
         times.append(elapsed)
         print(number, mode, "seconds including startup and shutdown", elapsed, flush=True)
         if mode == "new":
-            path = Path("samples.json.gz").rename(f"probe-{number}.json.gz")
+            path = Path("costs-samples.json.gz").rename(f"probe-{number}.json.gz")
             with gzip.open(path) as file:
                 kept = json.load(file)
             cost += kept["cpu"]
             capacity += kept["processors"] * kept["seconds"]
             hits = sum(row[-1] for row in kept["rows"] if kept["symbols"][row[3]] == "mix_numbers")
-            leaves += hits
+            leaves.append(hits)
             print(kept["status"], "CPU", kept["cpu"], "looks", kept["looks"], "mix_numbers", hits, "bytes", path.stat().st_size)
             if not kept["rows"] or not kept["series"]:
                 sys.exit("missing samples")
 print("sampler share of capacity (%)", cost * 100 / capacity)
 print("elapsed change (%)", ((times[1] + times[2]) / (times[0] + times[3]) - 1) * 100)
-if len(answers) != 1 or cost >= capacity * 0.01 or not leaves:
+if len(answers) != 1 or cost >= capacity * 0.01 or not all(leaves):
     sys.exit("Check the four answers, the cost and access to functions before a full run")
