@@ -1,52 +1,95 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# Disposable. Check the program placements and the independent list on Linux.
 name: Diff
-
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
 
 permissions:
   contents: read
 
-defaults:
-  run:
-    shell: bash
-
 jobs:
-  diff:
+  finer:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 15
     steps:
-      - name: Get the commit
+      - name: Get the change
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Test the first division, restarts, layers and final comparison
+        working-directory: tools/dev
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
+          python3 -B -m unittest test_balance test_layers test_pace test_division test_on_github test_counted test_shares test_ci.Scripts.test_a_job_takes_what_the_parts_leave_to_other_targets
+          python3 -B -m unittest test_ci.Scripts.test_a_large_machine_runs_all_tests_in_one_bazel test_ci.Scripts.test_workflows_of_one_run_keep_their_files_apart test_ci.Scripts.test_a_run_names_one_compiler_as_its_own test_ci.Scripts.test_the_release_cache_tests_still_find_each_rule_they_take_out test_ci.Scripts.test_a_run_of_all_tests_takes_a_finished_compiler_without_running_it test_receipts
+          python3 -B -m unittest test_shared_library test_target_proofs test_kept_antt \
+            test_ci.Scripts.test_the_jobs_that_ask_for_proofs_keep_their_times \
+            test_ci.Scripts.test_profiling_keeps_its_own_proofs \
+            test_ci.Scripts.test_only_the_parts_can_say_where_the_time_of_proofs_goes \
+            test_ci.Scripts.test_only_parts_that_share_leave_out_module_files \
+            test_ci.Scripts.test_whoever_reads_module_files_looks_whether_there_are_any \
+            test_ci.Scripts.test_only_trials_ask_for_the_proofs_of_other_trials \
+            test_ci.Scripts.test_both_rebuilds_have_to_pass_and_match_the_tests \
+            test_ci.Scripts.test_the_same_antt_key_is_used_to_find_it_and_to_keep_it \
+            test_ci.Scripts.test_the_last_job_adds_up_what_the_machines_of_antts_gate_ran
+          python3 -B -m unittest test_arm64_shares
 
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
+      - name: Get pinned tools
+        if: ${{ !cancelled() }}
+        run: ./dev setup
 
-      - name: Keep the difference
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: difference
-          path: difference
+      - name: Count the full target list twice with staggered and simultaneous starts
+        run: |
+          python3 -B - <<'PY'
+          import contextlib, io, json, os, sys, tempfile
+          from collections import Counter
+          from itertools import chain
+          from pathlib import Path
+          sys.path.insert(0,"tools/ci")
+          import tests, balance
+          def audit(rules, needed):
+              original = tests.groups(rules,needed,17,True)
+              readings = ["100 119 81 100 127+1 92 92 92 127 100 127 92 127 125 127 81 81",
+                          "0+244 81+37 127+106 0+244 127 127+211 " + "0+244 " * 11]
+              assert len(rules) == 10219
+              for read in readings:
+                  os.environ.pop("RESTORED_DIVISION", None)
+                  os.environ["PART_TIMES"] = read
+                  with tempfile.TemporaryDirectory() as temp, contextlib.chdir(temp):
+                      tests.planned(17,tests.SHARING)
+                      independent = json.loads(Path("targets-of-17.json").read_text())
+                      assert independent["targets"] == sorted(rules)
+                      result = tests.groups(rules, needed, 17, True)
+                      assert result == independent["parts"] and result != original
+                      assert Counter(chain(*result)) == Counter(rules.keys()) + Counter({tests.VARIANTS:3})
+                      for p in tests.VARIANTS_PARTS:
+                          assert result[p-1] == original[p-1]
+                      assigned={l:i for i,ls in enumerate(result,1) for l in ls}
+                      for g in balance.families(rules,tests.through()):
+                          assert len({assigned[l] for l in g})==1, g
+                      for l,rule in rules.items():
+                          for dep in rule.get("ruleInput",[]):
+                              if dep in rules and dep != balance.BEFORE_PROOFS and rules[dep]["ruleClass"].endswith(("binary","join")):
+                                  assert assigned[l] == assigned[dep], (l,dep)
+                      for i,users in enumerate(needed.values(),1):
+                          assert all(assigned[l]==i for l in users)
+                      os.environ["RESTORED_DIVISION"]=read
+                      os.environ["PART_TIMES"]="81 " * 17
+                      assert tests.groups(dict(reversed(rules.items())), needed,17,False)==result
+                      print("Testing accounting with synthetic results")
+                      Path("found").mkdir()
+                      for p,labels in enumerate(result,1):
+                          rows = {l:{"status":"PASSED"} for l in labels}
+                          if tests.VARIANTS in rows:
+                              rows[tests.VARIANTS]["variants"]=tests.variants_of(p)
+                          f = Path(f"found/results-{p}-of-17.json")
+                          f.write_text(json.dumps(rows))
+                      assert tests.counted("found","targets-of-17.json")==0
+                      with contextlib.redirect_stdout(io.StringIO()):
+                          rows.pop(next(iter(rows)))
+                          f.write_text(json.dumps(rows))
+                          assert tests.counted("found","targets-of-17.json")
+                      print("Lost target rejected")
+          if __name__=="__main__":
+              rules=tests.all_targets([])
+              audit(rules,tests.users(rules.keys()))
+          PY
