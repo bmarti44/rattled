@@ -3,7 +3,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: the folder mathlib/ is gone, it runs tools/test_tools.py, Miri's
 # records hold the key that miri.sh gives, antt-meter's tests run in a release build too, and --part and --job
-# divide a whole run between machines. The read-only checks overlap the builds. A run ends with where its time went.
+# divide a whole run between machines. The read-only checks overlap the builds. A run ends with where its time went. Two runs in
+# one checkout follow each other, and nothing of a lane that failed goes on.
 
 # antt devloop — the gate. This script is what "green" means here: run it before every commit and every hand-off.
 #
@@ -143,12 +144,25 @@ esac
 # A machine that has a part of the run builds once, and cargo's incremental cache would only cost it time.
 [[ -z "$PART$JOB" ]] || export CARGO_INCREMENTAL=0
 if [[ -n "$CRATE" ]]; then SCOPE=(-p "$CRATE"); else SCOPE=(--workspace); fi
+
+# One run at a time has this directory. The list of the test programs, the lanes' output and the account of the tests have fixed
+# names in it, and a landing's list is shorter than the whole run's. The lock goes when this shell and its lanes have ended, however
+# they end. Cargo doesn't get it (cargo below), since what it starts can stay behind, a compiler's cache for one.
+mkdir -p "$ISOLATED"
+exec 8>>"$ISOLATED/lock"
+python3 -c '
+import fcntl, sys
+try:
+    fcntl.flock(8, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except BlockingIOError:
+    print("devloop.sh: another run is at work in " + sys.argv[1] + ". This one goes on when that has ended", flush=True)
+    fcntl.flock(8, fcntl.LOCK_EX)
+' "$ISOLATED"
 rm -rf "${ANTT_CACHE_DIR}"
 
 # When each step and each cargo command began, and in which lane ("Lanes" below). par_tests.py adds how long each build and
 # test took. The run ends with the longest of them, also if it fails, and the file stays for whoever wants the rest.
 TIMES="$ISOLATED/times.tsv"
-mkdir -p "$ISOLATED"
 : >"$TIMES"
 began() { printf 'step\t%s\t%s\t%s\n' "$EPOCHREALTIME" "${LANE:-foreground}" "$1" >>"$TIMES"; }
 step() {
@@ -157,7 +171,7 @@ step() {
 }
 cargo() {
   began "cargo $*"
-  command cargo "$@"
+  command cargo "$@" 8>&-
 }
 step "build dirs: ${ISOLATED}"
 
@@ -183,14 +197,16 @@ fi
 #   join NAME            waits for it, prints that where the step always stood in this log, and fails if it failed
 # Where a lane does call cargo it may wait for the foreground's lock on the build directory, and the
 # foreground for its: cargo says "Blocking waiting for file lock", and neither is harmed.
-# If this script ends early, the lanes that still run are ended with it, each with all that it started. They
-# stay in this script's process group, so whatever ends that group (timeout, for one) ends them too.
+# If this script ends early, the lanes that still run are ended with it, each with all that it started. So is what a lane leaves
+# behind if something ends it alone, as the system does when memory is short. For that each has a process group of its own. What
+# ends this script's group and can't be caught (SIGKILL) doesn't reach them.
 declare -A LANE_PID=()
 lane() {
-  mkdir -p "$ISOLATED"
+  set -m # gives what starts now a group of its own
   # shellcheck disable=SC2030 # LANE is meant for the lane's shell alone
-  ( set -euo pipefail; LANE=$1; trap lane_ended EXIT; "$2" ) >"$ISOLATED/lane-$1.out" 2>&1 </dev/null &
+  ( set +m; set -euo pipefail; LANE=$1; trap lane_ended EXIT; "$2" ) >"$ISOLATED/lane-$1.out" 2>&1 </dev/null &
   LANE_PID[$1]=$!
+  set +m
 }
 # Notes when the lane ended, and the processor time of all that it ran.
 lane_ended() {
@@ -212,10 +228,11 @@ apart_and_small() {
   export CARGO_INCREMENTAL=0
 }
 join() {
-  local status=0
+  local status=0 pid=${LANE_PID[$1]}
   began "(waits for the lane $1)"
-  wait "${LANE_PID[$1]}" || status=$?
+  wait "$pid" || status=$?
   unset "LANE_PID[$1]"
+  [[ "$status" == 0 ]] || end_with_all "$pid"
   cat "$ISOLATED/lane-$1.out"
   [[ "$status" == 0 ]] || echo "devloop.sh: the step above failed (lane $1, status $status)"
   return "$status"
@@ -227,20 +244,28 @@ end_with_children() {
   if kill -TERM "$1" 2>/dev/null; then ending+=("$1"); fi
   for child in $children; do end_with_children "$child"; done
 }
-end_lanes() {
-  local pid name attempt
+# Ends these lanes, with their children, which may have groups of their own, and then with the rest of each lane's group.
+end_with_all() {
+  local pid attempt
   local -a ending=() pending=()
-  for pid in "${LANE_PID[@]}"; do end_with_children "$pid"; done
+  for pid; do
+    end_with_children "$pid"
+    if kill -TERM -- "-$pid" 2>/dev/null; then ending+=("-$pid"); fi
+  done
   # Give each a moment to flush its log. A child can outlive the lane that started it.
   for ((attempt=0; attempt<10 && ${#ending[@]}; attempt++)); do
     sleep 0.1
     pending=()
     for pid in "${ending[@]}"; do
-      if kill -0 "$pid" 2>/dev/null; then pending+=("$pid"); fi
+      if kill -0 -- "$pid" 2>/dev/null; then pending+=("$pid"); fi
     done
     ending=("${pending[@]}")
   done
-  for pid in "${ending[@]}"; do kill -KILL "$pid" 2>/dev/null || true; done
+  for pid in "${ending[@]}"; do kill -KILL -- "$pid" 2>/dev/null || true; done
+}
+end_lanes() {
+  local name
+  end_with_all "${LANE_PID[@]}"
   # A foreground error can precede the join. Include diagnostics already written by these checks.
   for name in sources tests; do
     if [[ -n "${LANE_PID[$name]:-}" && -s "$ISOLATED/lane-$name.out" ]]; then
@@ -376,7 +401,7 @@ the_tests() {
   # A test that bears this reason and is missing from the list would run in no gate. par_tests.py compares the names, but only those of
   # the programs that the list names and that run here. So the marks of all crates are counted too.
   local marked listed
-  marked=$(grep -RF '#[ignore = "a minute or more: devloop.sh runs it without --landing"]' crates --include='*.rs' | wc -l) || true
+  marked=$(grep -RF --include='*.rs' '#[ignore = "a minute or more: devloop.sh runs it without --landing"]' crates/ | wc -l) || true
   listed=$(grep -c '^[a-z]' tools/par-tests/landing-skip-tests.txt)
   if [[ "$marked" -ne "$listed" ]]; then
     echo "$marked tests are ignored as 'devloop.sh runs it without --landing', and tools/par-tests/landing-skip-tests.txt names $listed. Add the missing name or the missing #[ignore]."
@@ -394,7 +419,7 @@ the_recursion_audit() {
   # that read or elaborate what a user writes, as the compiler resolved it. It fails on a cycle that passes through no function that checks
   # the stack budget and none that tools/recursion-audit/allowed.txt excuses, on a function that checks only
   # after it may have gone back into its cycle, and on an entry that excuses nothing. Its README says what to do.
-  tools/recursion-audit/audit.sh "${ISOLATED}/recursion-audit"
+  tools/recursion-audit/audit.sh "${ISOLATED}/recursion-audit" 8>&- # it starts cargo itself
   echo "   ok"
 }
 
