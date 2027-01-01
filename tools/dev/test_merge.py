@@ -235,6 +235,9 @@ class MovingMain(unittest.TestCase):
             if of := re.fullmatch(r".*/runs/(\d+)(/attempts/\d+)?/jobs", path):
                 named = [(one, of[2] == f"/attempts/{one['run_attempt']}") for one in runs if str(one["id"]) == of[1]]
                 return json.dumps([{"jobs": [job]} for one, this in named for job in one["jobs" if this else "last"]])
+            if at := re.fullmatch(r".*/runs/(\d+)", path):
+                one = next(one for one in runs if str(one["id"]) == at[1])
+                return json.dumps({"run_attempt": one.get("now", one["run_attempt"])})
             *_, asked = path.split("/")
             if asked == "comments":
                 return json.dumps([[{"author_association": "OWNER", "body": body}] for body in comments])
@@ -447,6 +450,12 @@ class MovingMain(unittest.TestCase):
         run[0]["last"] = [{"id": 99, "name": name, "conclusion": None} for name in ("test", merge.ALL)]
         said = self.judge(code, comments=[INTENT, JUDGE], after=[*older, *run])[0]
         self.assertIn("tests.yml isn't green on main, in run 6", said)
+        # If GitHub says by then that there is another attempt, nothing goes in, whatever the first one said.
+        for how in (None, "failure", "success"):
+            run = self.after(6, self.third, how, paths=[merge.TESTS])
+            run[0]["now"] = 2
+            with self.assertRaisesRegex(SystemExit, "run 6 was started again"):
+                self.judge(code, comments=[INTENT, JUDGE], after=[*older, *run])
 
     def test_no_code_goes_in_a_day_after_the_last_green_run(self):
         judged = {"comments": [INTENT, JUDGE]}
