@@ -595,11 +595,12 @@ class Waiting(Case):
         self.assertLessEqual(minutes, shares.MOST_WAIT / 60 + 1)
 
     def test_no_list_and_no_archive_makes_a_part_wait_longer_than_it_says(self):
-        """`take` looks at its clock only between its requests, and each can take minutes. So the step's own limit counts."""
+        """`take` looks at its clock only between its requests, and each can take minutes. So the step's own limit counts, with the
+        time that one has which doesn't end at its first signal."""
         steps = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
         for script, most in (("shares.py", shares.MOST_WAIT), ("arm64_shares.py", arm64_shares.MOST_WAIT)):
-            [limit] = re.findall(rf"timeout --signal=INT --kill-after=1m (\d+)m\s+python3 tools/ci/{script} take", steps)
-            self.assertEqual(int(limit) * 60, most, script)
+            [limits] = re.findall(rf"timeout --signal=INT --kill-after=(\d+)m (\d+)m\s+python3 tools/ci/{script} take", steps)
+            self.assertEqual(sum(map(int, limits)) * 60, most, script)
 
 
 class Report(Case):
