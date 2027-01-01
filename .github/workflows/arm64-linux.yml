@@ -446,3 +446,31 @@ jobs:
           PATH=$(echo /opt/hostedtoolcache/Python/3.13.*/arm64/bin):$PATH # one of its checks needs this version's Unicode
           (cd antt && rustup toolchain install)
           tools/ci/measure.py "antt-$PART" antt/devloop.sh --part="$PART/4"
+      # Each part finds the tests and divides them itself. So only the accounts of all show whether one was left out. The last
+      # part has no tests.
+      - name: Keep the account of the tests that it was given
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: antt-account-arm64-${{ matrix.part }}
+          path: ~/.cache/antt-devloop/*/account.json
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 30 # as long as GitHub lets a failed part run again
+
+  antt-accounts:
+    needs: antt
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: antt-account-arm64-*
+          path: gate
+      - name: Require each of AnTT's tests to have run in one of the parts
+        run: |
+          mapfile -t accounts < <(find gate -name account.json)
+          python3 -B antt/tools/par-tests/par_tests.py account "${accounts[@]}"

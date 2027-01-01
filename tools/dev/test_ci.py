@@ -2689,7 +2689,18 @@ esac
         for step, does in (gets, "pattern: antt-gate-*\n"), (adds_up, 'par_tests.py account "${accounts[@]}"'):
             self.assertIn("\n        if: ${{ steps.gate.outputs.needed }}\n", step)
             self.assertIn(does, step)
-        script = textwrap.dedent(adds_up.partition("        run: |\n")[2].partition("\n\n")[0])
+        # ARM64's parts are added up too, in a job of its own that has no condition.
+        arm = (folder / "arm64-linux.yml").read_text(encoding="utf-8")
+        parts, accounts = re.findall(r"(?ms)^  (?:antt|antt-accounts):\n(.*?)(?=^  \S|\Z)", arm)
+        self.assertRegex(
+            parts, r"(?s)if: \$\{\{ !cancelled\(\) \}\}\n.*name: antt-account-arm64-\$\{\{ matrix\.part \}\}\n.*/account\.json\n"
+        )
+        self.assertTrue(
+            accounts.startswith("    needs: antt\n") and "pattern: antt-account-arm64-*\n          path: gate\n" in accounts
+        )
+        self.assertNotIn(" if: ", accounts)
+        script, of_arm = (textwrap.dedent(it.partition("        run: |\n")[2].partition("\n\n")[0]) for it in (adds_up, accounts))
+        self.assertEqual(of_arm.strip(), script.strip())
         account = {"all": {"": [1, hashlib.sha256(b'["a"]').hexdigest()]}, "here": {"": ["a"]}, "share": [1, 1]}
         with tempfile.TemporaryDirectory() as at:
             (Path(at) / "antt").symlink_to(CI.parents[1] / "antt")
