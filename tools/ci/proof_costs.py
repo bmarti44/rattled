@@ -20,8 +20,7 @@ keep only timings and the names that explain them. The files of two runs answer 
 - `left` has the files that weren't hashed, since that ends after 45 seconds, and `gone` those that a step wrote and that
   aren't there any more.
 
-A merge waits for the part `first`, so that one has only the times. The part after it runs in the same folder and has all
-files. The times of the two add up, since Bazel runs a step in only one of them. No fault here changes how a run ends.
+No fault here changes how a run ends.
 """
 
 import gzip
@@ -36,7 +35,6 @@ import time
 from pathlib import Path
 
 EVERY, MOST_SECONDS = 2, 45
-FIRST = "proofs-first.json.gz"
 # Callers read contracts, so whether these stay the same decides the most. They come first.
 WANTED = ("contracts", "below", "layouts", "records", "typing", "rti", "rtc", "theorem", "linked-theorem", "verdict")
 HEADER = re.compile(rb"rattle [0-9a-f]+ ([a-z-]+)\n(.{8})", re.DOTALL)  # and how long the versions are that follow
@@ -94,9 +92,7 @@ class Watch:
             said = "nothing"
             if with_files:
                 outputs, left = hashes(self.rattle)
-                first = file.with_name(FIRST)
-                before = json.loads(gzip.decompress(first.read_bytes()))["steps"] if first.exists() else {}
-                gone = sorted(it for it in {*before, *steps} if not (self.rattle / it).exists())
+                gone = sorted(it for it in steps if not (self.rattle / it).exists())
                 content.update(outputs=outputs, left=left, gone=gone)
                 size = sum(it[0] for it in outputs.values()) / 1e9
                 said = f"{len(outputs)} files, {size:.1f} GB; {len(left)} are left out and {len(gone)} are gone"
