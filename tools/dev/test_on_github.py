@@ -13,6 +13,7 @@ from itertools import chain, permutations, product
 from pathlib import Path
 from unittest import mock
 
+import merge
 import on_github
 from on_github import tests as upstream
 
@@ -432,33 +433,47 @@ class OnGithub(unittest.TestCase):
                 started.assert_called_with("tests.yml", *fields)
 
     def test_a_test_that_no_machine_ran_is_no_pass(self):
-        """A part without AVX-512 leaves some, and the last job runs them. If its results are gone, nobody knows how that went."""
+        """A part without AVX-512 leaves some, and the last job runs them. If its results are gone, nobody knows how that went. What
+        an earlier attempt of it kept doesn't count: this time another part can have left them, or none."""
         label, left = "//a:x_test", {"status": upstream.NOT_RUN}
-        for green, rest, first, others in (
-            (True, {label: {"status": "PASSED"}}, "PASS 2 targets: 2 PASSED, ", []),
-            (True, None, "FAIL 2 targets: ", [f"  NO RESULT: {label}"]),
-            (True, {"//b:y_test": {"status": "PASSED"}}, "FAIL 2 targets: ", [f"  NO RESULT: {label}"]),
-            (False, None, "FAIL, though no target did, of 2 targets: ", []),  # the last job didn't get to them
+        good, bad, lost = {"status": "PASSED"}, {"status": "FAILED"}, [f"  NO RESULT: {label}"]
+        for green, part, rest, made, first, others in (
+            (True, left, {label: good}, "00:30", "PASS 2 targets: 2 PASSED, ", []),
+            (True, left, None, "", "FAIL 2 targets: ", lost),
+            (True, left, {"//b:y_test": good}, "00:30", "FAIL 2 targets: ", lost),
+            (False, left, None, "", "FAIL, though no target did, of 2 targets: ", []),  # the last job didn't get to them
+            (True, left, {label: bad}, "00:30", "FAIL 2 targets: ", []),
+            (True, left, {label: good}, "00:09", "FAIL 2 targets: ", lost),
+            (True, good, {label: bad}, "00:09", "PASS 2 targets: 2 PASSED, ", []),
         ):
+            listed = {
+                "jobs": {"name": "all tests", "started_at": "2027-01-01T00:10:00Z", "completed_at": "2027-01-01T00:40:00Z"},
+                "artifacts": {"name": upstream.REST, "created_at": f"2027-01-01T{made}:00Z"},
+            }
 
-            def github(*command, rest=rest):
+            def github(*command, part=part, rest=rest, listed=listed):
+                if command[:2] == ("gh", "api"):
+                    asked = command[-1].partition("?")[0].rpartition("actions/runs/7/")[2]
+                    return json.dumps([{asked: [listed[asked]]}])
                 if command[:3] != ("gh", "run", "download"):
                     return ""
                 folder = Path(command[command.index("--dir") + 1])
                 for name, found in (
-                    ("1-of-2", {label: left}),
+                    ("1-of-2", {label: part}),
                     ("2-of-2", {"//b:y_test": {"status": "PASSED"}}),
                     ("rest-of-1", rest),
                 ):
                     if found:
-                        (folder / name).mkdir()
-                        (folder / name / f"results-{name}.json").write_text(json.dumps(found))
+                        into = folder / f"part-{name.partition('-')[0]}"
+                        into.mkdir()
+                        (into / f"results-{name}.json").write_text(json.dumps(found))
                 return ""
 
             said = io.StringIO()
             with (
                 mock.patch.object(on_github, "started", return_value=(green, "7", "the run", "at abc")),
                 mock.patch.multiple(on_github, run=github, tried=github),
+                mock.patch.object(merge, "run", github),
                 contextlib.redirect_stdout(said),
             ):
                 self.assertEqual(bool(on_github.test()), not first.startswith("PASS"))

@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 import pinned
-from merge import run
+from merge import REPOSITORY, jobs_of, pages, run
 
 sys.path.insert(0, str(pinned.ROOT / "tools/ci"))
 import fixed_compiler
@@ -162,6 +162,11 @@ def test(*words):
             run(*download)
         else:  # it may have no results
             tried(*download)
+        rest = Path(folder, tests.REST)
+        if rest.exists():
+            listed = pages(f"repos/{REPOSITORY}/actions/runs/{number}/artifacts")
+            if not tests.own_rest(jobs_of({"id": number}), [it for page in listed for it in page["artifacts"]]):
+                shutil.rmtree(rest)
         found, whole = tests.gathered(folder)
         # The last job of a green run has run what the parts left for lack of AVX-512. If its results are gone, none is known.
         for result in found.values() if passed else ():
