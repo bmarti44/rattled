@@ -335,13 +335,22 @@ class KeptAntt(unittest.TestCase):
     def test_a_large_machine_gets_only_the_program(self):
         folder, files = self.made()
         self.give("large", folder)
-        self.job("large", "program", files)
+        self.assertEqual(self.job("large", "program", files)[1:], ({"program": "taken"}, None))
         build = self.root / "large/rattle/build"
         self.assertEqual({it.name: it.read_bytes() for it in build.iterdir()}, {"antt": b"program"})
-        self.give("damaged", folder, lambda folder: os.truncate(folder / "antt.tar", 5000))
-        self.assertIn("compiles AnTT itself", self.job("damaged", "program", files)[0])
-        self.assertEqual([*(self.root / "damaged/rattle/build").iterdir()], [])
-        self.assertIn("compiles AnTT itself", self.job("none", "program")[0])
+        # A machine that compiles its own goes on, but may not say that it took the one that another job compares.
+        for name, change, listed in (
+            ("damaged", lambda folder: os.truncate(folder / "antt.tar", 5000), files),
+            ("another", lambda folder: None, "0" * 64),
+            ("gone", lambda folder: (folder / "antt.tar").unlink(), files),
+            ("unlisted", lambda folder: None, ""),
+        ):
+            self.give(name, folder, change)
+            said, outputs, failed = self.job(name, "program", listed)
+            self.assertIn("compiles AnTT itself", said)
+            self.assertEqual((outputs, failed), ({}, None))
+            self.assertEqual([*(self.root / name / "rattle/build").iterdir()], [])
+        self.assertEqual(self.job("none", "program", files)[1:], ({}, None))
 
     def test_the_name_has_all_that_the_files_depend_on(self):
         mock.patch.stopall()
