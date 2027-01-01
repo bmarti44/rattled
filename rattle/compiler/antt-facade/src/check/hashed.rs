@@ -21,6 +21,7 @@ use antt_elab::session::Modules;
 use antt_elab::session::ProjectModules;
 use antt_text::show::Mounts;
 
+use crate::check::question::fixed::Fixed;
 use crate::check::question::folder::Folder;
 
 /// A library's files, one after another.
@@ -58,7 +59,7 @@ impl Texts {
 
 #[derive(Clone, Default)]
 pub(crate) struct Hashed {
-    pub(crate) libraries: BTreeMap<String, Arc<Texts>>,
+    pub(crate) libraries: BTreeMap<String, Arc<Fixed<Texts>>>,
     /// The caches of earlier checks that antt reads by the list in each, and not as folders.
     pub(crate) caches: BTreeMap<PathBuf, Arc<Folder>>,
     /// The first module whose file has changed. antt may go on without one, so this fails the check.

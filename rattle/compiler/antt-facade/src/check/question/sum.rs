@@ -87,7 +87,7 @@ impl Sums {
             ("described", sum(described)),
             ("redirects", sum(redirects)),
             ("floors", sum(&floors.encode())),
-            ("homes", sum(&homes.encode(|_| true))),
+            ("homes", sum(&homes.0)),
             ("stand_in_tables", sum(stand_in_tables)),
             ("typed_by", sum(typed_by)),
             ("greater_number", sum(greater_number)),

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: a module's items have a sum, by which a question names them.
 
 //! Says where each item of a layered module is declared, so that a later check needn't open that module.
 
@@ -10,6 +11,7 @@ use std::sync::Arc;
 
 use antt_elab::passes;
 
+use crate::check::question::fixed::Fixed;
 use crate::pieces::PassedOn;
 
 /// Begins each module's text, and then its table, which has only names, digits, tabs and line ends.
@@ -23,9 +25,10 @@ pub(crate) fn can_be_listed(name: &str) -> bool {
 
 /// By antt's name for the layered module.
 #[derive(Default)]
-pub(crate) struct Homes(BTreeMap<String, Listed>);
+pub(crate) struct Homes(pub(crate) BTreeMap<String, Arc<Fixed<Listed>>>);
 
 /// One module's items. A check looks few of them up, so they stay as text.
+#[derive(Hash)]
 pub(crate) struct Listed {
     modules: Vec<String>,
     /// A line for each item, in order: its name, its module's index, and 0 if it isn't given the level, or
@@ -112,7 +115,7 @@ pub(crate) fn table_of<'a>(
 
 impl Homes {
     pub(crate) fn of(&self, module: &str) -> Option<&Listed> {
-        self.0.get(module)
+        self.0.get(module).map(|it| &***it)
     }
 
     pub(crate) fn modules(&self) -> impl Iterator<Item = &String> {
@@ -120,7 +123,7 @@ impl Homes {
     }
 
     pub(crate) fn insert(&mut self, module: &str, listed: Listed) {
-        self.0.insert(module.to_string(), listed);
+        self.0.insert(module.to_string(), Arc::new(listed.into()));
     }
 
     pub(crate) fn extend(&mut self, other: Homes) {
@@ -137,7 +140,7 @@ impl Homes {
     /// What else has to be exported for later checks to find these modules' items.
     pub(crate) fn libraries_behind(&self, exports: &BTreeSet<String>) -> Vec<String> {
         let listed = exports.iter().filter_map(|it| self.0.get(it));
-        listed.flat_map(Listed::libraries).map(String::from).collect()
+        listed.flat_map(|it| it.libraries()).map(String::from).collect()
     }
 
     pub(crate) fn remove(&mut self, module: &str) {

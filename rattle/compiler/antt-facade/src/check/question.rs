@@ -3,14 +3,15 @@
 
 //! What a check asks antt, as bytes.
 //!
-//! A finished project has two parts. The [`Question`] has all that a yes can hang on. The [`Places`] have the rest: where the files
-//! are, the host's location ids, and what the check only hands on. Both together make a new project that asks the same, and a sum
-//! over all of both projects shows whether the bytes have left anything out.
+//! A finished project has two parts. The [`Question`] has all that a yes can hang on, with a sum in place of each large value. The
+//! [`Places`] have those values and the rest: where the files are, the host's location ids, and what the check only hands on. Both
+//! together make a new project that asks the same, and a sum over all of both projects shows whether the bytes have left anything out.
 //!
 //! No answer is kept so far, and none is taken. [`both`] asks both ways and ends the process if they differ.
 
 pub(crate) mod both;
 mod bytes;
+pub(crate) mod fixed;
 pub(crate) mod folder;
 mod marks;
 mod own;
@@ -23,6 +24,7 @@ mod tests;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::ffi::OsString;
+use std::hash::Hash;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -39,6 +41,7 @@ use crate::handles::Handles;
 use crate::interface::Interface;
 use crate::library::Source;
 use crate::pieces::homes::Homes;
+use crate::pieces::homes::Listed;
 use crate::project::Project;
 use crate::records::IN_CACHE;
 use crate::records::Records;
@@ -46,6 +49,7 @@ use crate::records::Records;
 use bytes::AsBytes;
 use bytes::Reader;
 use bytes::Writer;
+use fixed::Fixed;
 use folder::Folder;
 use own::Own;
 use sum::Sums;
@@ -61,10 +65,11 @@ pub(super) struct Question {
     unnamed: Option<String>,
 }
 
-/// No yes hangs on these. They go into the new project as they were.
+/// These go into the new project as they were. If a yes can hang on one, the question has its sum.
 struct Places {
     folders: Vec<PathBuf>,
-    texts: Vec<Arc<Texts>>,
+    texts: Vec<Arc<Fixed<Texts>>>,
+    homes: Vec<Arc<Fixed<Listed>>>,
     caches: Vec<PathBuf>,
     /// Those of the caches that have a list.
     lists: Vec<Option<Arc<Folder>>>,
@@ -129,7 +134,7 @@ impl Question {
         own.to_string().write(&mut to);
         names.write(&mut to);
         let texts = &hashed.libraries;
-        BTreeMap::from_iter(texts.iter().map(|(name, it)| (name.clone(), sum::sum(it)))).write(&mut to);
+        sums_of(texts).write(&mut to);
         whole.write(&mut to);
         lists.write(&mut to);
         Vec::from_iter(interfaces.iter().map(|(it, is_passed_on)| (it.stated_hash(), *is_passed_on))).write(&mut to);
@@ -145,7 +150,7 @@ impl Question {
         described.write(&mut to);
         redirects.write(&mut to);
         floors.encode().write(&mut to);
-        homes.encode(|_| true).write(&mut to);
+        sums_of(&homes.0).write(&mut to);
         stand_in_tables.write(&mut to);
         typed_by.write(&mut to);
         greater_number.write(&mut to);
@@ -171,6 +176,7 @@ impl Question {
         let places = Places {
             folders,
             texts: texts.values().cloned().collect(),
+            homes: homes.0.values().cloned().collect(),
             caches: caches.clone(),
             lists: opened.into_iter().map(Result::ok).collect(),
             interfaces: interfaces.iter().map(|it| it.0.clone()).collect(),
@@ -200,11 +206,10 @@ impl Question {
         let _own = String::read(from)?;
 
         let names = Vec::<String>::read(from)?;
-        let texts = BTreeMap::<String, Digest>::read(from)?;
-        let has_all = names.len() == places.folders.len() && texts.len() == places.texts.len();
+        let has_all = names.len() == places.folders.len();
         let folders = Vec::from_iter(names.into_iter().zip(places.folders));
         let mut hashed = Hashed::default();
-        hashed.libraries = texts.into_keys().zip(places.texts).collect();
+        hashed.libraries = named(from, places.texts)?;
         let whole = AsBytes::read(from)?;
         let lists = places.caches.iter().cloned().zip(places.lists);
         hashed.caches = lists.filter_map(|(path, list)| Some((path, list?))).collect();
@@ -233,7 +238,7 @@ impl Question {
             handles: places.handles,
             redirects: AsBytes::read(from)?,
             floors: Floors::decode(&String::read(from)?)?,
-            homes: Homes::decode(&String::read(from)?)?,
+            homes: Homes(named(from, places.homes)?),
             stand_in_tables: AsBytes::read(from)?,
             typed_by: AsBytes::read(from)?,
             greater_number: AsBytes::read(from)?,
@@ -244,6 +249,16 @@ impl Question {
         let is_read = from.rest.is_empty() && from.location_ids.len() == 0;
         (is_written_here && has_all && is_read).then_some(project)
     }
+}
+
+fn sums_of<T: Hash>(all: &BTreeMap<String, Arc<Fixed<T>>>) -> BTreeMap<String, Digest> {
+    all.iter().map(|(name, it)| (name.clone(), it.sum())).collect()
+}
+
+/// The values, under the names that [`sums_of`] gave. Nothing if they aren't as many.
+fn named<T>(from: &mut Reader<'_>, all: Vec<Arc<T>>) -> Option<BTreeMap<String, Arc<T>>> {
+    let sums = BTreeMap::<String, Digest>::read(from)?;
+    (sums.len() == all.len()).then(|| sums.into_keys().zip(all).collect())
 }
 
 /// A checked folder that can't be read by a list, or whose records the project lacks.
