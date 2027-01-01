@@ -151,7 +151,10 @@ def choose(path, target, loads, folder):
     offered = sorted(steps(target, OTHER[loads]) & set(given))
     again = tenth(offered)
     hashes = [[step, *given[step][:2]] for step in offered]
-    Path(f"offered-{target}-{loads}.json").write_text(json.dumps(hashes), encoding="utf-8")
+    # The job's own limit can end this at any time. Half a list would spoil a report of steps that it then makes all itself.
+    new = Path(f"offered-{target}-{loads}.new")
+    new.write_text(json.dumps(hashes), encoding="utf-8")
+    new.replace(new.with_suffix(".json"))
     earlier.tell(f"The other job offers {len(offered)} steps. Making {len(again)} again: {', '.join(sorted(again))}")
     return shares.unpack(path, set(offered) - again, {it.step for it in shares.own_steps()}, folder)
 
