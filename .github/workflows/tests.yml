@@ -118,7 +118,7 @@ jobs:
         continue-on-error: true
         env:
           TARGETS: ${{ inputs.targets }}
-        run: tools/ci/kept_antt.py make
+        run: tools/ci/measure.py antt-made tools/ci/kept_antt.py make
 
       # Also one that this run took, since an artifact goes after a week.
       - name: Keep AnTT for later runs
@@ -135,7 +135,7 @@ jobs:
         if: ${{ steps.earlier.outputs.name }}
         env:
           FILES: ${{ steps.earlier.outputs.files }}
-        run: tools/ci/kept_antt.py take
+        run: tools/ci/measure.py antt-taken tools/ci/kept_antt.py take
 
       - name: Get proof steps that earlier trials kept
         id: kept
@@ -348,7 +348,7 @@ jobs:
         if: ${{ !steps.earlier.outputs.name }}
         continue-on-error: true
         timeout-minutes: 40
-        run: tools/ci/kept_antt.py make
+        run: tools/ci/measure.py antt-made tools/ci/kept_antt.py make
 
       # Later runs find it by its name, which has a hash of the sources. The jobs of this run take it from there too.
       - name: Keep the AnTT that this run built
@@ -478,8 +478,9 @@ jobs:
         env:
           FILES: ${{ needs.compile-antt.outputs.files }}
           MACHINE: ${{ inputs.machine }}
+          PART: ${{ matrix.part }}
         run: |
-          [ "$MACHINE" ] || exec tools/ci/kept_antt.py take
+          [ "$MACHINE" ] || exec tools/ci/measure.py "antt-$PART" tools/ci/kept_antt.py take
           tools/ci/kept_antt.py program # its Bazel compiles Rust with other options, so it has no use for the rest
           tools/ci/use-antt
 
@@ -670,6 +671,7 @@ jobs:
             profile-share-${{ matrix.part }}.gz
             profile-${{ matrix.part }}.gz
             proofs-${{ matrix.part }}.json.gz
+            costs-antt-${{ matrix.part }}.json.gz
             costs-prove-${{ matrix.part }}.json.gz
             costs-part-${{ matrix.part }}.json.gz
             costs-compared-${{ matrix.part }}.json.gz
@@ -930,7 +932,7 @@ jobs:
       - name: Put it where Bazel finds it, or compile it here
         env:
           FILES: ${{ needs.compile-antt.outputs.files }}
-        run: tools/ci/kept_antt.py take
+        run: tools/ci/measure.py antt-taken tools/ci/kept_antt.py take
 
       - name: Build the small compiler for ARM64 Linux
         if: matrix.target == 'aarch64-linux' && matrix.loads == 'plain'
@@ -1209,7 +1211,7 @@ jobs:
       - name: Put it where Bazel finds it, or compile it here
         env:
           FILES: ${{ needs.compile-antt.outputs.files }}
-        run: tools/ci/kept_antt.py take
+        run: tools/ci/measure.py antt-taken tools/ci/kept_antt.py take
 
       - name: Run the tests that a part left, for lack of AVX-512
         run: |

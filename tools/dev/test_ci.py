@@ -590,16 +590,18 @@ class Scripts(unittest.TestCase):
         """A server that starts in a step without it would have to end later, and what it has loaded would be lost."""
         text = (CI.parents[1] / ".github/workflows/tests.yml").read_text(encoding="utf-8").replace("\\\n", "")
         scripts = r"tests\.py|twins\.py all|(arm64_)?shares\.py prove|target_proofs\.py compare x86_64"  # they ask Bazel for steps
+        scripts += r"|kept_antt\.py (make|take|compare)"  # even if `take` builds nothing, it starts a server to ask for its folder
         asks = rf'bazelisk (build|test)|"\$\{{build\[@\]\}}"|tools/ci/({scripts})'
         builds = [line.strip() for line in text.splitlines() if re.search(asks, line)]
         self.assertEqual(
             [line for line in builds if "tools/ci/measure.py " not in line],
             [
                 "bazelisk build --noshow_progress @antt_src//:antt",  # this half of its job may not use sudo, and measure.py does
+                "run: tools/ci/kept_antt.py compare",  # it asks the server of the line above
                 "build=(env -C rattle bazelisk build --noshow_progress --norun_validations --define=target=aarch64-macos)",
             ],
         )
-        self.assertEqual(len(builds), 15)
+        self.assertEqual(len(builds), 22)
 
     def test_what_the_jobs_with_proofs_measure_is_kept(self):
         """Else the report of what cost the most leaves it out without a word. A step that fails keeps it too.
@@ -608,7 +610,7 @@ class Scripts(unittest.TestCase):
         """
         text = (CI.parents[1] / ".github/workflows/tests.yml").read_text(encoding="utf-8")
         text = re.sub(r"\$\{\{ matrix\.part \}\}", "$PART", text)
-        for job, count in (("test", 5), ("macos-std", 3), ("arm64", 3)):
+        for job, count in (("test", 6), ("macos-std", 3), ("arm64", 4)):
             [steps] = re.findall(rf"(?ms)^  {job}:\n(.*?)(?=^  \S)", text)
             steps = steps.split("\n      - ")
             measured = r'[ (]tools/ci/measure\.py "?([\w$-]+)'  # not ../tools, which would leave it in rattle/
@@ -2316,7 +2318,7 @@ esac
         workflow = (CI.parents[1] / ".github/workflows/tests.yml").read_text(encoding="utf-8")
         trial = workflow.partition("\n  trial:\n")[2].partition("\n  compiler:\n")[0]
         before = trial.partition("      - name: Test\n")[0]
-        actions = re.findall(r"^        run: tools/ci/kept_antt.py (\w+)$", trial, re.MULTILINE)
+        actions = re.findall(r"^        run: (?:tools/ci/measure.py antt-\w+ )?tools/ci/kept_antt.py (\w+)$", trial, re.MULTILINE)
         self.assertEqual(actions, ["find", "make", "take"])
         self.assertEqual(before.count("tools/ci/kept_antt.py"), 3)
         make, keep, take = re.search(
@@ -2442,7 +2444,7 @@ esac
         self.assertIn("        if: ${{ " + first.removesuffix(" && 'finished'") + " }}\n", looks)
         self.assertIn("        run: tools/ci/kept_antt.py find", looks)
         self.assertIn("        if: ${{ !steps.earlier.outputs.name }}\n", made)
-        self.assertIn("        run: tools/ci/kept_antt.py make", made)
+        self.assertIn("        run: tools/ci/measure.py antt-made tools/ci/kept_antt.py make", made)
         # tools/ci/ready.py reads from this step that a run on main took none.
         self.assertIn(
             "- name: Keep the AnTT that this run built\n        id: kept\n        if: ${{ steps.made.outputs.name }}\n", antt
