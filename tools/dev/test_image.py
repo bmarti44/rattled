@@ -83,6 +83,8 @@ class Image(unittest.TestCase):
                     ("antt/crates/a/src/new.txt", True),
                     ("antt/third_party/x/linked.rs", True),
                     ("x/facade/src/lib.rs", True),  # where nothing else looks
+                    ("x/facade/src/notes.md", True),  # a source may include it
+                    ("x/facade/src/tests/a.rs", True),
                     ("antt/.cargo/config.toml", True),  # it wasn't there before
                     (LIST, True),
                     ("antt/crates/a/tests/a.rs", False),
@@ -101,6 +103,46 @@ class Image(unittest.TestCase):
             before = key(folder, "image"), key(folder, "wide")
             commit(folder, **{"antt/docs/a.md": "x", "rattle/compiler/x.rt": "x"})
             self.assertEqual((key(folder, "image"), key(folder, "wide")), before)
+
+    def test_a_link_to_a_folder_is_no_source(self):
+        """The image's build follows every link, also those in a folder behind another one. Git follows only the first."""
+        listed = "antt/crates/a/src\nx/facade/src  facade/src\nx/absent/settings  -\n"
+        sources = {"antt/crates/a/src/lib.rs": "a", "x/facade/src/lib.rs": "x", "far/off.rs": "one", "far/deep/er.rs": "one"}
+        for case, links, files, refused in (
+            ("to a file", {"x/facade/src/off.rs": "../../../far/off.rs"}, {}, None),
+            ("to a link to a file", {"x/facade/src/off.rs": "../../other.rs", "x/other.rs": "../far/off.rs"}, {}, None),
+            ("to a file, through a folder's link", {"x/facade/src/off.rs": "../../way/off.rs", "x/way": "../far"}, {}, None),
+            # Its folder is counted. What the link in there leads to isn't.
+            ("to a folder", {"x/facade/src/way": "../../../near", "near/off.rs": "../far/off.rs"}, {}, "x/facade/src/way"),
+            ("to a folder of files alone", {"antt/crates/a/src/deep": "../../../../far"}, {}, "antt/crates/a/src/deep"),
+            ("to a link to a folder", {"x/facade/src/way": "../../on", "x/on": "../far"}, {}, "x/facade/src/way"),
+            ("out of the repository", {"x/facade/src/way.rs": "/etc/hosts"}, {}, "x/facade/src/way.rs"),
+            ("to nothing", {"x/facade/src/way.rs": "gone.rs"}, {}, "x/facade/src/way.rs"),
+            ("above a source", {"x/facade": "../y/facade"}, {"y/facade/src/lib.rs": "x"}, "x/facade"),
+            ("at the top", {"x": "y"}, {"y/facade/src/lib.rs": "x"}, "x"),
+            ("above what may be absent", {"x/absent": "../far"}, {}, "x/absent"),
+            ("a source itself", {"x/facade/src": "../../far"}, {}, "x/facade/src"),
+            ("the list itself", {LIST: "../../../list"}, {"list": listed}, LIST),
+            ("above the list", {"rattle/bootstrap": "../started"}, {"started/image/sources": listed}, LIST),
+        ):
+            with self.subTest(case), tempfile.TemporaryDirectory() as folder:
+                subprocess.run([*GIT, "init", "--quiet"], cwd=folder, check=True)
+                behind = tuple(f"{name}/" for name in links)
+                for name, target in links.items():
+                    Path(folder, name).parent.mkdir(parents=True, exist_ok=True)
+                    Path(folder, name).symlink_to(target)
+                kept = {LIST: listed, **sources, **files}
+                commit(folder, **{name: text for name, text in kept.items() if name not in links and not name.startswith(behind)})
+                for kind in ("image", "wide", ""):
+                    done = subprocess.run([CI / "compiler-inputs", kind], cwd=folder, capture_output=True, text=True)
+                    self.assertEqual((done.returncode != 0, not done.stdout), (bool(refused),) * 2, done.stderr)
+                    self.assertRegex(done.stderr, f"^error: {re.escape(refused)} .*\n$" if refused else "^$")
+                self.assertTrue(key(folder, "antt"))  # which is made from nothing of this
+                if not refused:
+                    before = [key(folder, kind) for kind in ("image", "wide", "")]
+                    commit(folder, **{"far/off.rs": "two"})
+                    for one, kind in zip(before, ("image", "wide", ""), strict=True):
+                        self.assertNotEqual(key(folder, kind), one, kind)
 
     def test_another_recipe_changes_the_wide_hash_alone(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -159,6 +201,43 @@ class Image(unittest.TestCase):
         scripts = {LIST, "rattle/bootstrap/image.sh", "rattle/bootstrap/for-musl.sh", "rattle/bazel/rust.bzl"}
         settings = {".cargo", "antt/.cargo", "antt/rust-toolchain", "antt/rust-toolchain.toml"}
         self.assertEqual(scripts | settings, {it[0] for it in lines if it[-1] == "-"})
+
+    def test_a_change_of_any_source_publishes_a_compiler(self):
+        """The workflow leaves out some endings and folders, but not where the list has them. Else main would have a compiler that
+        nobody published, and each run would make it again."""
+        text = (ROOT / ".github/workflows/compiler.yml").read_text(encoding="utf-8")
+        filters = [entry.strip().strip('"') for entry in text.partition("    paths: [")[2].partition("]")[0].split(",")]
+        ways = (("**/", "(?:.*/)?"), ("**", ".*"), ("*", "[^/]*"))
+
+        def matches(pattern, path):
+            words = re.split(r"(\*\*/|\*\*|\*)", pattern)
+            return re.fullmatch("".join(dict(ways).get(word, re.escape(word)) for word in words), path)
+
+        def publishes(path):
+            found = [one for one in filters if matches(one.removeprefix("!"), path)]
+            return bool(found) and not found[-1].startswith("!")  # as GitHub decides it
+
+        for path, expected in (
+            ("rattle/compiler/cli/rattle/src/lib.rt", True),
+            ("rattle/docs/a.rt", False),
+            ("rattle/tests/a.rt", False),
+            ("rattle/compiler/cli/tests/deep/a.rt", False),
+            ("rattle/compiler/README.md", False),
+            ("antt/README.md", False),
+            ("docs/a.txt", False),
+        ):
+            self.assertEqual(publishes(path), expected, path)
+        # What each of them leaves out, as it would be in a folder of the list: `x.md`, `docs/x`, `tests/x`, `seed`...
+        left_out = {"/".join(one.split("/")[-2 if one.endswith("/**") else -1 :]) for one in filters if one.startswith("!")}
+        left_out = {name.removeprefix("!").replace("**", "x") for name in left_out}
+        self.assertLessEqual({"x.md", "docs/x", "examples/x", "tests/x", "recheck/x", "seed"}, left_out)
+        sources = {line.split()[0] for line in (ROOT / LIST).read_text().splitlines() if line and line[0] != "#"}
+        self.assertGreater(len(sources), 50)
+        for source in sorted(sources):
+            self.assertTrue(publishes(source) or (ROOT / source).is_dir() or source == ".cargo", source)
+            if (ROOT / source).is_dir() or Path(source).name == ".cargo":  # which isn't there today
+                for name in ("x.rs", *sorted(left_out)):
+                    self.assertTrue(publishes(f"{source}/{name}"), f"{source}/{name}")
 
     def layout(self, folder, listed, script, **files):
         """Runs a script with the real functions in a checkout that has these files."""

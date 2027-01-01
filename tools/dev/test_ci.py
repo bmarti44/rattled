@@ -29,6 +29,8 @@ from unittest import mock
 
 CI = Path(__file__).resolve().parents[1] / "ci"
 sys.path.insert(0, str(CI))
+import before_a_merge  # noqa: E402
+import costs  # noqa: E402
 import diff  # noqa: E402
 import earlier  # noqa: E402
 import kept_proofs  # noqa: E402
@@ -610,8 +612,8 @@ class Scripts(unittest.TestCase):
         """
         text = (CI.parents[1] / ".github/workflows/tests.yml").read_text(encoding="utf-8")
         text = re.sub(r"\$\{\{ matrix\.part \}\}", "$PART", text)
-        for job, count in (("test", 6), ("macos-std", 3), ("arm64", 4)):
-            [steps] = re.findall(rf"(?ms)^  {job}:\n(.*?)(?=^  \S)", text)
+        for job, count in (("trial", 3), ("compile-antt", 1), ("test", 6), ("macos-std", 3), ("arm64", 4), ("all-tests", 2)):
+            [steps] = re.findall(rf"(?ms)^  {job}:\n(.*?)(?=^  \S|\Z)", text)
             steps = steps.split("\n      - ")
             measured = r'[ (]tools/ci/measure\.py "?([\w$-]+)'  # not ../tools, which would leave it in rattle/
             names = [(at, name) for at, step in enumerate(steps) for name in re.findall(measured, step)]
@@ -621,6 +623,43 @@ class Scripts(unittest.TestCase):
                 kept = [step for step in kept if {f"costs-{name}.json.gz", "costs-*.json.gz"} & {*step.split()}]
                 self.assertEqual(len(kept), 1, name)
                 self.assertRegex(kept[0], r"\n        if: (always\(\)|\$\{\{ .*!cancelled\(\).* \}\})\n", name)
+            if job == "trial":
+                self.assert_the_ledgers_outlive_the_cleaning(steps, [name for _, name in names])
+            if job == "all-tests":
+                self.assert_the_report_has_its_own_jobs_ledgers(steps, [name for _, name in names])
+        named = [costs.called(it) for it in ("part-rest", "costs-all-tests", "costs-compile-antt", "part-3", "first")]
+        self.assertEqual(named, ["all tests", "all tests", "compile-antt", "test (3)", "test (1)"])
+
+    def assert_the_ledgers_outlive_the_cleaning(self, steps, names):
+        [clean] = [line.strip() for step in steps for line in step.splitlines() if " git clean " in line]
+        with tempfile.TemporaryDirectory() as folder:
+            subprocess.run(["git", "init", "--quiet"], cwd=folder, check=True)
+            kept = {*(f"costs-{name}.json.gz" for name in names), "rattle/build/rattle", "rattle/build/checked/a.tar"}
+            for name in (*kept, "rattle/build/cargo/x", "rattle/build/costs-x.json.gz", "x/costs-x.json.gz"):
+                Path(folder, name).parent.mkdir(parents=True, exist_ok=True)
+                Path(folder, name).touch()
+            subprocess.run(["bash", "-euc", clean], cwd=folder, check=True)
+            left = {str(it.relative_to(folder)) for it in Path(folder).rglob("*") if it.is_file()}
+            self.assertEqual({it for it in left if not it.startswith(".git/")}, kept)
+
+    def assert_the_report_has_its_own_jobs_ledgers(self, steps, names):
+        """These aren't ledgers, so the report says that they are no use. It says nothing of one that it doesn't look at."""
+        [step] = [step for step in steps if step.startswith("name: Say what cost the most\n")]
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, "tools").symlink_to(CI.parent)
+            for name in names:
+                Path(folder, f"costs-{name}.json.gz").write_text("x")
+            for name, script in (("gh", "mkdir -p costs"), ("timeout", 'shift; exec "$@"')):
+                file = Path(folder, "bin", name)
+                file.parent.mkdir(exist_ok=True)
+                file.write_text(f"#!/bin/sh\n{script}\n")
+                file.chmod(0o755)
+            env = {"PATH": f"{folder}/bin:{os.environ['PATH']}", "GITHUB_RUN_ID": "1", "GITHUB_REPOSITORY": "a/b"}
+            script = textwrap.dedent(step.partition("        run: |\n")[2])
+            done = subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=folder, env=env, capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            for name in names:
+                self.assertIn(f"costs-all-tests/costs-{name}.json.gz is no use", done.stdout)
 
     def test_a_machine_without_systemd_says_so_and_starts_nothing(self):
         """As on a Mac. It would have no limit, and nobody would notice."""
@@ -2350,7 +2389,7 @@ esac
         words = re.split(r"^  ([\w-]+):\n", jobs.partition("\njobs:\n")[2], flags=re.MULTILINE)
         jobs = dict(zip(words[1::2], words[2::2]))
         needed = re.search(r"^    needs: \[(.*)\]", jobs["all-tests"], re.MULTILINE)[1].split(", ")
-        self.assertEqual({*needed}, jobs.keys() - {"all-tests", "trial"})
+        self.assertEqual({*needed}, jobs.keys() - {"all-tests", "before-a-merge", "trial"})
         # A run has either the trial or all the others.
         conditions = {name: re.findall(r"^    if: (.*)$", job, re.MULTILINE) for name, job in jobs.items()}
         # ./dev merge reads the two last ones. GitHub skips a job if one that it needs has failed, unless its condition names
@@ -2360,6 +2399,8 @@ esac
             "antt": "${{ !inputs.targets && !inputs.checked_by }}",
             "model": "${{ !inputs.targets && !inputs.checked_by }}",
             "same-compiler": "${{ !cancelled() && !inputs.targets }}",
+            # It names no status, and nobody needs it. So it runs only if same-compiler passed, and can't make a run red.
+            "before-a-merge": "${{ needs.same-compiler.outputs.first == 'passed' }}",
             "all-tests": "${{ !cancelled() && !inputs.targets }}",
         }
         conditions = {name: [condition.partition(" #")[0] for condition in found] for name, found in conditions.items()}
@@ -2367,7 +2408,19 @@ esac
         # Neither independent build may run anything from an earlier run before it compares the bytes.
         # A merge waits for both comparisons, even when the test results are already there.
         same = jobs["same-compiler"]
-        self.assertIn("    name: ${{ inputs.machine && 'before a merge' || 'same-compiler' }}\n", same)
+        self.assertIn("\n    outputs:\n      first: ${{ steps.first.outputs.first }}\n", same)
+        self.assertNotRegex(same, r"(?m)^    name:")  # ./dev merge may take no other job for the one below
+        early = jobs["before-a-merge"]
+        self.assertTrue(early.startswith(f"    name: {merge.FIRST}\n"))
+        self.assertRegex(early, r"\n    needs: same-compiler\n")
+        # Only the step that gives the large machine's Bazel the compared AnTT says that it did, and only if it is there.
+        steps = jobs["test"].split("\n      - ")
+        [number] = [n for n, step in enumerate(steps) if step.startswith(f"name: {before_a_merge.TAKEN}\n")]
+        self.assertRegex(
+            steps[number], r"\n        if: \$\{\{ steps\.antt\.outputs\.program \}\}\n        run: tools/ci/use-antt(\n\n|\Z)"
+        )
+        self.assertRegex(steps[number - 1], r"\n        id: antt\n(.*\n)*.* tools/ci/kept_antt\.py program( |$)")
+        self.assertEqual(jobs["test"].count("use-antt"), 1)
         self.assertRegex(same, r"\n    needs: compiler( #|\n)")
         self.assertIn("\n    runs-on: ubuntu-24.04 #", same)
         steps = dict(re.findall(r"      - name: (.*)\n((?:(?!      - ).*\n)*)", same))
@@ -2383,6 +2436,7 @@ esac
         )
         found = [condition for step in steps.values() for condition in re.findall(r"^        if: (.*?)(?: #|$)", step, re.M)]
         self.assertEqual(found, ["${{ inputs.machine }}"])
+        self.assertIn("        id: first\n", steps["Wait for the first part of the tests"])
         self.assertIn("run: tools/ci/before_a_merge.py wait", steps["Wait for the first part of the tests"])
         independent, loading, _ = jobs["macos-std"].partition("      - name: Get its compiler\n")
         self.assertTrue(loading)
@@ -2427,8 +2481,8 @@ esac
         self.assertEqual(*(keep.partition("        with:\n")[2] for keep in keeps))
         # A request for main's compiler must rule out saving it even if the step omits its commit from the report.
         self.assertEqual(re.findall(r" if: (.*?\}\})", keeps[0]), ["${{ !inputs.checked_by }}"])
-        # Bazel finds nothing else of what the compiler's build left.
-        clean = "git clean -ffdxq -e /rattle/build/rattle -e '/rattle/build/checked*'\n"
+        # Bazel finds nothing else of what the compiler's build left, and the ledgers lie outside of its workspace.
+        clean = "git clean -ffdxq -e /rattle/build/rattle -e '/rattle/build/checked*' -e '/costs-*.json.gz'\n"
         self.assertLess(jobs["trial"].index(clean), jobs["trial"].index('tools/ci/tests.py 1 1 "${targets[@]}"'))
         # GitHub skips a job if one that it needs failed, was cancelled or was skipped, unless its condition says otherwise.
         self.assertNotRegex(same, "download-artifact|continue-on-error|sudo")
@@ -2961,8 +3015,9 @@ esac
         full = "!inputs.targets"  # the compiler's job, which was cut off above, has this too
         checks = "needs.needed.outputs.needed || inputs.machine"
         self.assertEqual(conditions, {"test": [full], "model": [f"{full} && !inputs.checked_by"], "checks": [checks]})
+        # There it does nothing at all, not even what could fail.
         idle = [step for step in takes["checks"].split("\n      - ")[1:] if "needs.needed.outputs.needed" not in step]
-        self.assertEqual([step.partition("\n")[0] for step in idle], ["name: Get the commit", "if: ${{ !inputs.machine }}"])
+        self.assertEqual([step.partition("\n")[0] for step in idle], ["if: ${{ !inputs.machine }}"])
         # One Bazel would run those with this tag one by one, once all others have ended. What a test reserves can keep it alone
         # on a small machine: Bazel gives two thirds of the memory, there 10.7 GB, and starts one that wants more by itself.
         files = subprocess.run(

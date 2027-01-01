@@ -152,8 +152,10 @@ jobs:
     if: ${{ needs.needed.outputs.needed || inputs.machine }}
     runs-on: ${{ inputs.machine || 'ubuntu-24.04' }}
     timeout-minutes: 350
-    # GitHub puts the outputs of all parts together, and of one name keeps the last. So each part speaks for itself. For the tests
-    # below one name will do, since their accounts show whether a part is missing.
+    # GitHub puts the outputs of all parts together, and of one name keeps the last that isn't empty. So each part speaks for itself.
+    # If only one is started again, the other keeps what it said. For the tests below one name will do, since their accounts show
+    # whether a part is missing. https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idoutputs
+    # and https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs
     outputs:
       ran_all: ${{ steps.part.outputs.ran_all }}
       ran_1: ${{ steps.part.outputs.ran_1 }}
@@ -164,6 +166,7 @@ jobs:
         part: ${{ fromJSON(inputs.machine && '["all"]' || '[1, 2]') }}
     steps:
       - name: Get the commit
+        if: ${{ needs.needed.outputs.needed }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
