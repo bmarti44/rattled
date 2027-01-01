@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project to propagate ownership while writing child indices.
 
 //! The BINARY form of a sequence of admitted kernel items — what a checked-module artifact's body
 //! holds (antt-elab's `artifact.rs`, docs/packaging.md §4.3a) in place of core text, so that
@@ -143,8 +144,9 @@ fn as_written(ts: &Terms, roots: &[TmId]) -> (Vec<TmId>, Map<TmId, u32>) {
     (written, places)
 }
 
-/// Which of a definition's `nodes`, which stand [`as_written`] at `places`, get [`tag::OWN`].
-fn its_own(ts: &Terms, roots: &[TmId], nodes: &[TmId], places: &Map<TmId, u32>) -> Vec<bool> {
+/// Roots and children under binders get [`tag::OWN`]. Mark all of them before
+/// writing the first node, since a later binder may name an earlier shared child.
+fn own_roots(ts: &Terms, roots: &[TmId], nodes: &[TmId], places: &Map<TmId, u32>) -> Vec<bool> {
     let (mut own, mut children) = (vec![false; nodes.len()], Vec::new());
     (roots.iter()).for_each(|root| own[places[root] as usize] = true);
     for &t in nodes {
@@ -152,11 +154,6 @@ fn its_own(ts: &Terms, roots: &[TmId], nodes: &[TmId], places: &Map<TmId, u32>) 
         ts.push_children_under(t, 0, &mut children);
         let bound = |&(_, binders): &(TmId, u32)| binders > 0 || a_record_type;
         (children.drain(..).filter(bound)).for_each(|(c, _)| own[places[&c] as usize] = true);
-    }
-    for (at, &t) in nodes.iter().enumerate() {
-        let mut it = own[at];
-        ts.each_child(t, &mut |c| it = it || own[places[&c] as usize]);
-        own[at] = it;
     }
     own
 }
@@ -368,14 +365,28 @@ impl<'g> Encoder<'g> {
         }
         put_uint(out, nodes.len() as u64);
         // (only a definition has a first root, its type; the other items share nothing)
-        let own = (first > 0).then(|| its_own(self.g.terms, roots, &nodes, &index));
+        let mut own = (first > 0).then(|| own_roots(self.g.terms, roots, &nodes, &index));
+        // Check every definition in the codec tests against the original separate walk.
+        #[cfg(test)]
+        let expected = own.clone().map(|mut marks| {
+            for (at, &t) in nodes.iter().enumerate() {
+                let mut it = marks[at];
+                self.g
+                    .terms
+                    .each_child(t, &mut |c| it = it || marks[index[&c] as usize]);
+                marks[at] = it;
+            }
+            marks
+        });
         for (i, &t) in nodes.iter().enumerate() {
             let at = out.len();
-            self.encode_node(out, t, i as u32, &index, item)?;
+            self.encode_node(out, t, i as u32, &index, item, own.as_deref_mut())?;
             if own.as_ref().is_none_or(|own| own[i]) {
                 out[at] |= tag::OWN;
             }
         }
+        #[cfg(test)]
+        assert_eq!(own, expected);
         Ok(index)
     }
 
@@ -386,12 +397,17 @@ impl<'g> Encoder<'g> {
         me: u32,
         index: &Map<TmId, u32>,
         item: &str,
+        mut own: Option<&mut [bool]>,
     ) -> Result<(), NotEncodable> {
         let ts = self.g.terms;
         // a child: its back-distance (children are earlier in the file by construction)
-        let ch = |out: &mut Vec<u8>, c: TmId| {
+        let mut ch = |out: &mut Vec<u8>, c: TmId| {
             let ci = index[&c];
             debug_assert!(ci < me, "a child is written before its parent");
+            // The child's mark is final. This node inherits it along every edge.
+            if let Some(marks) = own.as_deref_mut() {
+                marks[me as usize] |= marks[ci as usize];
+            }
             put_uint(out, u64::from(me - ci));
         };
         macro_rules! node {
@@ -400,7 +416,7 @@ impl<'g> Encoder<'g> {
                 $( ch(out, $c); )*
             }};
         }
-        let args_run = |out: &mut Vec<u8>, a: antt_terms::syntax::Args| {
+        let mut args_run = |out: &mut Vec<u8>, a: antt_terms::syntax::Args| {
             put_uint(out, a.len() as u64);
             for k in 0..a.len() {
                 ch(out, ts.arg(a, k));
