@@ -230,11 +230,11 @@ def check_unended(*options):
                     shutil.copy(records[0], arrived)
                     subprocess.run([*command, f"//{kind}/passes"], cwd=top, check=True)
                     [*_, last] = [it for it in receipts.read(top)[0] if it.what == "taken"] or [None]
-                    if not last or (last.step, last.key, last.archive) != (step, made.key, sha256(arrived)):
-                        sys.exit(f"error: the step took {arrived}, but its receipt says {last}")
+                    if not last or last != made._replace(id=last.id, what="taken", archive=sha256(arrived)):
+                        sys.exit(f"error: the step took {arrived}, which {made} says what is in, but its receipt says {last}")
                     check_fits(top, "after a step was taken", without=made)
                     shutil.rmtree(top / "build/run-steps")
-                    print("  and one that is taken leaves one with the SHA-256 of what arrived")
+                    print("  and one that is taken leaves one with the SHA-256 of what arrived, and of each file that was in it")
         finally:
             subprocess.run([bazel[0], "clean", "--expunge"], cwd=top)
 

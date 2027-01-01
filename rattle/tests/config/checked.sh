@@ -230,7 +230,7 @@ left() {
     [ "${number:=${BASH_REMATCH[1]}}" = "${BASH_REMATCH[1]}" ] || { echo "two numbers: ${files[*]}"; exit 1; }
     archive=- output=-
     [ "$what" = began ] || [ "$2" = - ] || archive=$(hash < "$2")
-    [ "$what" != made ] || output=$out
+    [ "$what" = began ] || output=$out
     diff <(printf '%s\n' bin out "$1" "$archive" "$output  out") "$file" || { echo "a wrong receipt .$what"; exit 1; }
   done
   rm receipts/*

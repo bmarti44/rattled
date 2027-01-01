@@ -12,7 +12,8 @@ has the same id. If it was refused, died or was stopped, there is only the first
     the step, by its first output
     its key, a hash of all that it reads and of how it runs, or `-`
     the SHA-256 of the archive that it made or took, or `-`
-    and for each output its SHA-256 and path: of a file that whole file's, of a folder one for all its files, or `-`
+    and for each output its SHA-256 and path: of a file that whole file's, of a folder one for all its files, or `-` if it only
+    began
 
 A step without a key has no archive. In one run it still has the same inputs in each job with the same options.
 
@@ -67,7 +68,7 @@ def checked(it):
         and it.step in it.outputs
         and not any(not path or path.startswith("/") or ".." in path.split("/") for path in it.outputs)
         and all(HASH.fullmatch(digest) for digest in hashes if digest)
-        and all(bool(digest) == (it.what == "made") for digest in it.outputs.values())
+        and all(bool(digest) == (it.what != "began") for digest in it.outputs.values())
         and bool(it.archive) == (bool(it.key) and it.what != "began")
         and (it.key or it.what != "taken")
         and isinstance(it.early, bool)
@@ -216,49 +217,47 @@ def reports(folder, prefix):
     return found, errors
 
 
-def disagree(why):
+def disagree(why, notice=STOP):
     """Leaves the notice. What another comparison of the same job wrote there stays."""
-    with open(f"{STOP}.txt", "a", encoding="utf-8") as notice:
-        notice.write(why + "\n")
+    with open(f"{notice}.txt", "a", encoding="utf-8") as file:
+        file.write(why + "\n")
     raise ValueError(f"{why}. Run all jobs again from scratch")
 
 
-def compare(reports, by_path=True):
-    """Compares all that is readable. Archives with one key have to be equal, whoever made, took or was offered them. So do
-    files at one path, if these jobs have the same commit, compiler and options (`by_path`). And nobody may have proved what
-    another one began and didn't end, or what the same one didn't end at first.
+def compare(reports, by_path=True, notice=STOP):
+    """Compares all that is readable. Archives with one key have to be equal, whoever made, took or was offered them. So do the
+    files at one path: of all jobs, if they have the same commit, compiler and options (`by_path`), or else of each job alone.
+    And nobody may have proved what another one began and didn't end, or what the same one didn't end at first.
 
     Gives the paths of the files that two jobs or more made.
     """
-    files, proved, twice, steps = {}, {}, set(), []
+    files, makers, steps = {}, {}, []
 
-    def see(name, key, digest, part, did):
-        proved.setdefault((name, key), (part, did))
-        if digest:
-            first, other, what = files.setdefault((name, key), (digest, part, did))
-            if first != digest:
-                why = f"part {part} {did.format(name)}, but part {other} {what.format('another file')}"
-                disagree(f"{why} with the same key {key}" if key else why)
-            if other != part and not key:
-                twice.add(name)
+    def see(name, key, which, digest, part, did):
+        first, other, what = files.setdefault((name, key, which), (digest, part, did))
+        if first != digest:
+            why = f"part {part} {did.format(name)}, but part {other} {what.format('another file')}"
+            disagree(f"{why} with the same key {key}" if key else why, notice)
 
     for part, data in reports.items():
-        took = "took {}" if data["shared"] else "took {} from an earlier run"
+        took, which = "took {}" if data["shared"] else "took {} from an earlier run", "" if by_path else part
         for step, key, digest in data["offered"]:
-            see(step, key, digest, part, "was offered {}")
+            see(step, key, "", digest, part, "was offered {}")
         for it in data["steps"]:
-            steps.append((part, it))
+            steps.append((part, which, it))
             if it.what == "began":
                 continue
             did = "made {}" if it.what == "made" else took
             if it.key:
-                see(it.step, it.key, it.archive, part, did)
-            for path, digest in it.outputs.items() if by_path else ():
-                see(it.place(path), "", digest, part, did)
-    for part, it in steps:
-        for name, key in ((it.step, it.key), (it.place() if by_path else "", "")):
-            if it.what == "began" and (name, key) in proved:
-                other, did = proved[name, key]
+                see(it.step, it.key, "", it.archive, part, did)
+            for path, digest in it.outputs.items():
+                see(it.place(path), "", which, digest, part, did)
+                if it.what == "made":
+                    makers.setdefault((it.place(path), which), set()).add(part)
+    for part, which, it in steps:
+        for name, key, whose in ((it.step, it.key, ""), (it.place(), "", which)):
+            if it.what == "began" and (name, key, whose) in files:
+                _, other, did = files[name, key, whose]
                 why = f"part {part} began {name} and didn't end it, but part {other} {did.format('it')}"
-                disagree(f"{why} with the same key {key}" if key else why)
-    return twice
+                disagree(f"{why} with the same key {key}" if key else why, notice)
+    return {path for (path, _), parts in makers.items() if len(parts) > 1}
