@@ -1,13 +1,9 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
 name: Diff
 
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
 
 permissions:
   contents: read
@@ -17,36 +13,85 @@ defaults:
     shell: bash
 
 jobs:
-  diff:
+  arms:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 90
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
+          fetch-depth: 7
+      - run: bash trial/job.sh check
+      - name: Make room
+        run: |
+          source tools/ci/make-room 8
+          wait "$!"
+      - name: Build this commit's compiler
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
+        run: bash trial/job.sh compiler
+      - name: Hand it to the other jobs
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: difference
-          path: difference
+          name: trial-new
+          path: arms/new
+          retention-days: 1
+          if-no-files-found: error
+      - name: Build it once more with the elaborator as it was
+        id: old
+        continue-on-error: true # Without it the others still measure what the files cost, and say that the older one is missing.
+        run: bash trial/job.sh before
+      - name: Hand that on too
+        if: ${{ steps.old.outcome == 'success' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: trial-old
+          path: arms/old
+          retention-days: 1
+          if-no-files-found: error
+      - name: Keep the results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: trial-built
+          path: times
+          retention-days: 7
+          if-no-files-found: ignore
+
+  steps:
+    needs: arms
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        crate: [simplify, proof_terms, resolve]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 7
+      - run: bash trial/job.sh check
+      - name: Make room
+        run: |
+          source tools/ci/make-room 20
+          wait "$!"
+      - name: Get the compilers
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: trial-{new,old}
+          merge-multiple: true
+          path: arms
+      - run: bash trial/job.sh take
+      - name: Make the theorem as a build does
+        run: bash trial/job.sh build ${{ matrix.crate }}
+      - name: Time its step with files and without
+        run: bash trial/job.sh pairs ${{ matrix.crate }}
+      - name: Keep the results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: trial-step-${{ matrix.crate }}
+          path: times
+          retention-days: 30
+          if-no-files-found: ignore
