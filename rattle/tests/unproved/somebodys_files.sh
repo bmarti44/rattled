@@ -108,6 +108,20 @@ for before in none own another cut system imports empty link dangling; do
     if [[ $before == link ]]; then stays text.out && stays text.out.rtc; fi
     [[ ! -e absent ]] || fail "it wrote where a link leads"
 done
+# What an interrupted step left is in nobody's way, and a step that isn't incremental knows nothing of it.
+for it in out.0.partial out.partial; do
+    put $it
+    takes out interface "${options[@]}" --output out app.rt
+    stays $it
+done
+# On a Mac a file without contents can have a second fork with some.
+if [[ $OSTYPE == darwin* ]]; then
+    : > out
+    echo kept > out/..namedfork/rsrc
+    ! step interface "${options[@]}" --crate-name app --output out app.rt 2> errors || fail "it began over a second fork"
+    [[ $(< out/..namedfork/rsrc) == kept ]] || fail "the second fork is gone"
+    rm out
+fi
 put out
 takes out expand "${options[@]}" --output out app.rt
 takes out expand "${options[@]}" --output out app.rt

@@ -73,13 +73,17 @@ cmp "$app" "$work/unchanged"
 rm -rf "$work/session"
 
 # Nor may it remove a file of somebody's own that came there after its answer, or begin over one in the first place.
+# Beside its output it uses nothing but the cache.
 echo mine > "$work/note"
 mkdir "$work/session"
+cp "$work/note" "$result.partial"
 coproc "$RATTLE" "${theorem[@]}" --incremental --output "$result" 2> "$work/session.errors"
 input=${COPROC[1]} process=$COPROC_PID
 exec {hear}<&"${COPROC[0]}"
 while read -r -t 300 said <&"$hear" && [ "$said" != ok ]; do :; done
 [ "$said" = ok ] && [ -s "$result" ]
+cmp "$result.partial" "$work/note"
+cp "$result" "$work/newer"
 cp "$work/note" "$result"
 echo >&"$input"
 exec {input}>&-
@@ -92,6 +96,27 @@ cmp "$result" "$work/note"
 if "$RATTLE" "${theorem[@]}" --output "$result" 2> "$work/errors"; then echo "a step removed somebody's own file"; exit 1; fi
 grep -F "writing $result would overwrite a file that isn't an earlier output" "$work/errors"
 cmp "$result" "$work/note"
+cmp "$result.partial" "$work/note"
+rm -rf "$work/session"
+
+# An answer that can't be written takes its theorem away again, but not a newer one. This one waits in a full pipe meanwhile.
+mkdir "$work/session"
+mkfifo "$work/full"
+exec {full}<>"$work/full"
+dd if=/dev/zero of="$work/full" bs=1 oflag=nonblock 2> /dev/null || true
+(trap '' PIPE && exec "$RATTLE" "${theorem[@]}" --incremental --output "$result" < /dev/null > "$work/full" 2> "$work/errors" {full}>&-) &
+process=$!
+until [ -s "$result" ]; do
+  kill -0 "$process"
+  sleep 0.1
+done
+echo 'a later line' >> "$work/newer"
+cp "$work/newer" "$result.new"
+mv "$result.new" "$result"
+exec {full}>&-
+if wait "$process"; then echo 'nobody heard the answer, but the step passed'; exit 1; fi
+grep -F "can't use a standard stream" "$work/errors"
+cmp "$result" "$work/newer"
 rm -rf "$work/session"
 heard=0
 again='' fixed='' misplaced=''

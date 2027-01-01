@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: `is_same_file` and `left_out_beside`, the target may need another file
 // than the linker's, but not in place of a joined one, the process may hold a file that it reads in parts, and only a
-// session gives its helper's program its last name. No writer replaces a file, and `outputs` removes the old ones.
+// session gives its helper's program its last name. A file gets its name once it is whole, and
+// `outputs` says what it may replace.
 
 //! Reading inputs and writing outputs.
 
@@ -11,7 +12,7 @@ use crate::stored;
 use encoding::catalog::{Catalog, Run};
 use crate::header::{self, Kind};
 use crate::messages;
-use crate::outputs::{self, Form, Own};
+use crate::outputs::{self, Own};
 use base::Name;
 use encoding::Encode;
 use executable_file::for_target;
@@ -351,14 +352,18 @@ pub fn write_chunks(path: &str, chunks: &[Vec<u8>]) -> Result<(), String> {
 
 const TAIL_LENGTH_BYTES: usize = 8;
 
+/// The rights of a new file, before the user's mask takes some.
+const FOR_ALL_TO_START: u32 = 0o777;
+const FOR_ALL_TO_READ: u32 = 0o666;
+
 /// Ends the file with bytes that another reader is to find there, and their length.
 #[unconfined]
-pub fn write_with_tail(path: &str, head: &[Vec<u8>], tail: &[u8]) -> Result<(), String> {
+pub fn write_with_tail(path: &str, head: &[Vec<u8>], tail: &[u8]) -> Result<Own, String> {
     let len = (tail.len() as u64).to_le_bytes();
     let mut chunks: Vec<&[u8]> = head.iter().map(|it| it.as_slice()).collect();
     chunks.push(tail);
     chunks.push(&len);
-    write_each(path, &chunks).map(|_| ())
+    write_each(path, &chunks)
 }
 
 /// Returns what is before the tail, and the tail's length. A file of another kind gives some bytes from
@@ -423,73 +428,62 @@ pub fn left_out_beside(executable: &str) -> String {
     format!("{executable}.left_out")
 }
 
-/// Another step can have left them at any time, and they say nothing of the next program there.
-#[unconfined]
-pub fn take_lists_away(executable: &str) -> Result<(), String> {
-    for (path, form) in [(axioms_beside(executable), Form::Axioms), (left_out_beside(executable), Form::LeftOut)] {
-        if let Ok(Some(it)) = outputs::find_old(&path, form) {
-            it.take_away()?;
-        }
-    }
-    Ok(())
-}
-
 #[unconfined]
 pub fn write_executable(path: &str, linked: &Rope) -> Result<(), String> {
-    write_for_target(path, linked, false).map(|_| ())
+    publish(path, write_beside(path, linked)?.0).map(|_| ())
 }
 
 /// The same for a process that works for a session. Leave it under the partial name, even on success.
 #[unconfined]
 pub fn write_executable_for_session(path: &str, linked: &Rope) -> Result<(), String> {
-    write_for_target(path, linked, true).map(|_| ())
+    let (program, number) = write_beside(path, linked)?;
+    apart::say(Said::Ready(number, program.stamp()))
+        .map_err(|error| outputs::without(&[program], cannot("name", path, &error)))
 }
 
-/// Gives it back, so that a session knows its program.
+/// Leaves it under a partial name, and gives that name's number too.
 #[unconfined]
-pub fn write_for_target(path: &str, linked: &Rope, asks_session: bool) -> Result<Own, String> {
+pub fn write_beside(path: &str, linked: &Rope) -> Result<(Own, u32), String> {
     let other = for_target(path, linked)?;
-    write_whole(path, other.as_ref().unwrap_or(linked), asks_session)
+    write_whole(path, other.as_ref().unwrap_or(linked))
 }
 
 /// For a file that the target's loader starts as it is, such as one with foreign code, or any other that gets its name only once
 /// it is whole.
 #[unconfined]
 pub fn write_joined(path: &str, bytes: &Rope) -> Result<(), String> {
-    write_whole(path, bytes, false).map(|_| ())
+    publish(path, write_whole(path, bytes)?.0).map(|_| ())
 }
 
 #[unconfined]
-fn write_whole(path: &str, bytes: &Rope, asks_session: bool) -> Result<Own, String> {
-    let (mut file, partial, number) = begin_numbered(path)?;
-    let mut outcome = write_rope(&mut file, bytes).map_err(|error| cannot("write", path, &error));
-    if asks_session && outcome.is_ok() {
-        let stamp = file.metadata().map(|it| apart::FileStamp::of(&it));
-        match stamp.and_then(|it| apart::say(Said::Ready(number, it)).map(|()| it)) {
-            Ok(it) => return Ok(Own::new(&partial, it)),
-            Err(error) => outcome = Err(cannot("name", path, &error)),
-        }
-    }
-    end_executable(path, file, &partial, outcome)
+fn write_whole(path: &str, bytes: &Rope) -> Result<(Own, u32), String> {
+    let (mut file, partial, number) = begin_numbered(path, FOR_ALL_TO_START)?;
+    let outcome = write_rope(&mut file, bytes).map_err(|error| cannot("write", path, &error));
+    Ok((outputs::finish(&partial, file.metadata(), outcome)?, number))
+}
+
+#[unconfined]
+fn publish(path: &str, new: Own) -> Result<Own, String> {
+    new.publish(path).map_err(|message| outputs::without(&[new], message))
 }
 
 /// Gives a new, empty file, which no other build has, and its name. It gets its last name only once it is
 /// whole, since an executable has no checksum.
 #[unconfined]
 pub fn begin_executable(path: &str) -> Result<(File, String), String> {
-    let (file, partial, _) = begin_numbered(path)?;
+    let (file, partial, _) = begin_numbered(path, FOR_ALL_TO_START)?;
     Ok((file, partial))
 }
 
 #[unconfined]
-fn begin_numbered(path: &str) -> Result<(File, String, u32), String> {
-    if fs::metadata(path).is_ok_and(|old| !old.is_file()) {
+fn begin_numbered(path: &str, mode: u32) -> Result<(File, String, u32), String> {
+    if is_special(path) {
         return Err(format!("error: {path} isn't a regular file"));
     }
 
     for number in 0..u32::MAX {
         let partial = numbered_path(path, number);
-        match create_executable(&partial) {
+        match OpenOptions::new().write(true).create_new(true).mode(mode).open(&partial) {
             Ok(file) => return Ok((file, partial, number)),
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
             Err(error) => return Err(cannot("create", &partial, &error)),
@@ -504,12 +498,8 @@ pub fn numbered_path(path: &str, number: u32) -> String {
 }
 
 #[unconfined]
-fn create_executable(path: &str) -> io::Result<File> {
-    OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o777)
-        .open(path)
+fn is_special(path: &str) -> bool {
+    fs::metadata(path).is_ok_and(|it| !it.is_file())
 }
 
 /// Names the file, or removes it after an error.
@@ -520,14 +510,10 @@ pub fn end_executable(
     partial: &str,
     outcome: Result<(), String>,
 ) -> Result<Own, String> {
-    let partial = outputs::finish(partial, file.metadata(), Ok(()))?;
+    let new = outputs::finish(partial, file.metadata(), outcome)?;
     // Nobody can start a program that is open for writing.
     drop(file);
-    let outcome = outcome.and_then(|()| partial.publish(path));
-    if outcome.is_err() {
-        let _ = partial.take_away();
-    }
-    outcome
+    publish(path, new)
 }
 
 /// An executable's name while it is being patched.
@@ -538,7 +524,25 @@ pub fn partial_path(path: &str) -> String {
 /// Gives it back, so that a step that fails later can take it away.
 #[unconfined]
 pub fn write_each(path: &str, chunks: &[&[u8]]) -> Result<Own, String> {
-    let (mut file, mut short, mut outcome) = (outputs::create(path)?, Vec::new(), Ok(()));
+    write_over(path, chunks, None)
+}
+
+/// Writes it whole beside `path`, where only `old` may lie. A device or a pipe takes it as it is.
+#[unconfined]
+pub fn write_over(path: &str, chunks: &[&[u8]], old: Option<&Own>) -> Result<Own, String> {
+    let is_special = is_special(path);
+    let (mut file, partial) = if is_special {
+        let file = OpenOptions::new().write(true).open(path).map_err(|error| cannot("write", path, &error))?;
+        // A file can have come there since.
+        if file.metadata().is_ok_and(|it| it.is_file()) {
+            return Err(format!("error: can't write {path}: something else lies there"));
+        }
+        (file, String::from(path))
+    } else {
+        let (file, partial, _) = begin_numbered(path, FOR_ALL_TO_READ)?;
+        (file, partial)
+    };
+    let (mut short, mut outcome) = (Vec::new(), Ok(()));
     for chunk in chunks {
         if short.len().saturating_add(chunk.len()) > BUFFER_BYTES {
             outcome = file.write_all(&short);
@@ -556,7 +560,11 @@ pub fn write_each(path: &str, chunks: &[&[u8]]) -> Result<Own, String> {
     if outcome.is_ok() {
         outcome = file.write_all(&short);
     }
-    outputs::finish(path, file.metadata(), outcome)
+    let new = outputs::finish(&partial, file.metadata(), outcome.map_err(|error| cannot("write", path, &error)))?;
+    if is_special {
+        return Ok(new);
+    }
+    new.name(path, old).map_err(|message| outputs::without(&[new], message))
 }
 
 #[unconfined]
