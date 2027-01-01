@@ -145,10 +145,14 @@ take() (
   echo "$hashes"
 )
 
-# run ARGUMENT..: the step itself, and the hashes of what it leaves.
+# run ARGUMENT..: the step itself, and the hashes of what it leaves. It can write into RECORD too, so that is emptied first.
 run() {
   receipt began
   bash -c "$command" - "$@"
+  if [ "$record" ]; then
+    rm -rf "$record"
+    mkdir "$record"
+  fi
   hashes=$(hashes_in "$bin") || refuse "${results[0]} isn't there, or has a link or something else that is no file"
 }
 
@@ -176,9 +180,6 @@ elif [ -z "$record" ]; then
 fi
 
 run "$@"
-# The step can write here too.
-rm -rf "$record"
-mkdir "$record"
 # An entry ends with its own hash and those of its files. So one shows that is cut or renamed, and so does a file that came out of
 # it with other bytes. Nobody may make that one again and compare.
 last=$(mktemp -d)
