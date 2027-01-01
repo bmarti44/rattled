@@ -140,7 +140,7 @@ class FullRun(unittest.TestCase):
     def test_a_run_with_shared_steps_compares_some(self):
         root = Path(__file__).resolve().parents[2]
         jobs = (root / ".github/workflows/tests.yml").read_text(encoding="utf-8")
-        job = jobs.partition("\n  test:\n")[2].partition("\n  before-a-merge:\n")[0]
+        job = jobs.partition("\n  test:\n")[2].partition("\n  antt:\n")[0]
         self.assertIn("--define=twins=together", tests.EVERYTHING)
         ran, compared = job.index('tools/ci/tests.py "$PART"'), job.index("tools/ci/twins.py ")
         self.assertLess(ran, compared)

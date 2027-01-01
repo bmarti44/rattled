@@ -9,8 +9,9 @@
 # compiler, byte for byte, so one serves every such commit. It reads only git's objects, so uncommitted changes don't
 # count, and neither do the user's settings of git. It leaves out what the bootstrap doesn't read, but for what image/sources
 # lists, which the compiler's hash and the wide one count wherever it is. Some of AnTT's own sources name files in its tests
-# folders, so those count, and so does what a link leads to, wherever that is. Among the image's sources that has to be a file,
-# and a link to anything else is an error. The get-compiler beside this script counts too, and earlier.py which it uses, or a
+# folders, so those count, and so does what a link leads to, wherever that is. Among the image's sources a link has to lead
+# straight to a file, and that has to count by itself too, or it is an error. Else an edit of that file would publish no compiler
+# (compiler.yml). The get-compiler beside this script counts too, and earlier.py which it uses, or a
 # change to how it builds would be tested with a compiler that it didn't build. The file rattle/bootstrap/seed doesn't, as the
 # compiler comes out the same from any seed. So the commit that pins a seed needs no other compiler than the commit that the
 # seed was made from.
@@ -47,11 +48,12 @@ for part in lib port; do
   fi
 done
 
-# only_links_to_files LIST FILES: fails unless each link among the image's sources leads to a file of this commit. FILES are the
-# lines of ls-tree for LIST. The build copies all that a folder behind a link has, and follows the links in there too, but git
-# says only which folder it is. And of a path that goes through a link, git finds nothing.
+# only_links_to_files LIST FILES: fails unless each link among the image's sources leads to a file of this commit, through no
+# other link, and that file is one of these sources or of all that `paths` and `left_out` count. FILES are the lines of ls-tree
+# for LIST. The build copies all that a folder behind a link has, and follows the links in there too, but git says only which
+# folder it is. And of a path that goes through a link, git finds nothing.
 only_links_to_files() {
-  local entry path above
+  local entry path above found file
   above=$(awk -F / '{ path = $1; for (i = 2; i <= NF; i++) { print "HEAD:" path, path; path = path "/" $i } }' <<< "$1" | sort -u |
     git cat-file --batch-check='%(objecttype) %(rest)' | sed -n 's/^blob //p')
   if [ "$above" ]; then
@@ -59,8 +61,14 @@ only_links_to_files() {
     return 1
   fi
   while IFS=$'\t' read -r entry path; do
-    if [[ $entry == "120000 "* && $(git cat-file --batch-check='%(objecttype)' --follow-symlinks <<< "HEAD:$path") != blob ]]; then
-      echo "error: $path is a source of the compiler's image, so this link has to lead to a file of the commit" >&2
+    [[ $entry == "120000 "* ]] || continue
+    found=$(git -c core.quotePath=false ls-tree HEAD -- "${path%/*}/$(git cat-file blob "HEAD:$path")" 2> /dev/null) || found=
+    file=${found#*$'\t'}
+    if [[ $found != 100???" blob $(git cat-file --batch-check='%(objectname)' --follow-symlinks <<< "HEAD:$path")"$'\t'* ]]; then
+      echo "error: $path is a source of the compiler's image, so this link has to lead straight to a file of the commit" >&2
+      return 1
+    elif ! grep -qxF -- "$found" <<< "$2" && [[ ! $file =~ ^(\.cargo|antt|x86-model|rattle)/ || $file =~ ^($left_out) ]]; then
+      echo "error: $path is a source of the compiler's image, and an edit of $file, where it leads, would publish no compiler" >&2
       return 1
     fi
   done <<< "$2"

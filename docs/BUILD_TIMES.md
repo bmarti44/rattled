@@ -134,14 +134,13 @@ These trials answer an author. Using the published compiler leaves changes to th
 - Making the proofs and keeping them took 1,192 seconds. Building again took 104. All 176 files matched.
 - Inserting a comment before the list in `resolve/proofs/Lib.antt` made the compiler prove `resolve` again. It took the theorem of `typeck` from disk. The build took 446 seconds, against 1,131 starting from nothing after the same edit. All 176 files matched again.
 
-## The full run and the merge check
+## The full run
 
-Compare each job from runner start to finish. Report the wait for a runner separately. For the whole build, follow the longest chain of dependent jobs and count each job's running time once. The historical totals below also show how long the author waited from dispatch, including queues. The [merge rules](WORKING.md#fast) depend on the kind of run.
+Compare each job from runner start to finish. Report the wait for a runner separately. For the whole build, follow the longest chain of dependent jobs and count each job's running time once. The historical totals below also show how long the author waited from dispatch, including queues.
 
 | Run | What finished | Elapsed |
 |---|---|---:|
-| [Large machine with GitHub runners](https://github.com/bmarti44/rattled/actions/runs/52594148863) | `before a merge` | 17 min 45 s |
-| Same run | `all tests` | 63 min 20 s |
+| [Large machine with GitHub runners](https://github.com/bmarti44/rattled/actions/runs/52594148863) | `all tests` | 63 min 20 s |
 | [Ordinary GitHub machines, 0.3 candidate](https://github.com/bmarti44/rattled/actions/runs/52696929288) | `all tests`, 5,154 tests passed and 5,058 other targets built | 3 h 00 min 43 s |
 
 The 20-minute goal applies to the full run. The release has additional work, including independent builds, native tests, packaging, rechecks and installation. These measurements give no release time.
@@ -287,7 +286,7 @@ The last job of a [full run](WORKING.md#fast) ranks everything that ran, over al
 To get all of it as `costs.json`, for a comparison with another run, or to rank a run whose last job didn't get that far, run
 
 ```sh
-gh run download RUN --dir costs --pattern first --pattern 'part-*' --pattern 'arm64-*' --pattern macos-std --pattern 'costs-*'
+gh run download RUN --dir costs --pattern 'part-[0-9]*' --pattern 'arm64-*' --pattern macos-std --pattern 'costs-*'
 gh api --paginate "repos/bmarti44/rattled/actions/runs/RUN/jobs?per_page=100" --jq '.jobs[]' > jobs.jsonl
 python3 tools/ci/costs.py costs jobs.jsonl
 ```
@@ -483,7 +482,7 @@ We also tried [seven library answers](https://github.com/bmarti44/rattled/commit
 
 ### How much did direct answers save on Linux?
 
-This separate benchmark built the proofs of three crates and their tests, six theorem actions in all. With prerequisites, it took 24 min 45 s before the edits and 23 min 39 s after them. The [full runs above](#the-full-run-and-the-merge-check) predate the edits. We have yet to measure their effect on a full run.
+This separate benchmark built the proofs of three crates and their tests, six theorem actions in all. With prerequisites, it took 24 min 45 s before the edits and 23 min 39 s after them. The [full runs above](#the-full-run) predate the edits. We have yet to measure their effect on a full run.
 
 [Two builds on one Xeon Platinum 8573C](https://github.com/bmarti44/rattled/actions/runs/52836499962) used the same four processors and the same compiler. We ran the [edited proofs](https://github.com/bmarti44/rattled/commit/8e1605049837f87a47af3bd532b607f7cf37d32e) first, then restored the 71 changed proof files from [the earlier commit](https://github.com/bmarti44/rattled/commit/6528550c5361a4780b53f854d0d0c274720cdc03). Each build had a new Bazel output directory. The [script](https://github.com/bmarti44/rattled/blob/ecd46186e34c0f0f8ccb1cf205317bdbe2223bcd/trial/job.sh) asked for `own_proofs` with `--define=checked=off --define=proof_times=off`. The Bazel profiles show a fresh subprocess for each theorem, including the three test theorems that wrote empty markers.
 

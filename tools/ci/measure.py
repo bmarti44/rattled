@@ -189,19 +189,8 @@ def fenced(name, command):
     # The usual share is 100, and GitHub's agent has it too, in a group of its own beside this one. That is enough for it. In run
     # 53050788859 a task there got 99% of a processor beside 8 busy ones in such a scope, on 4 processors. A lower share for the
     # scope gave it no more. Where the 8 ran in the agent's own group, it got 33%.
-    # On the large machine AnTT's own tests and the model run alongside the tests that a merge waits for. Give those
-    # tests twice the usual share when steps contend for a processor. Each can still take every free processor.
-    first = name == "part-first"
-    scope += [f"--property=MemoryMax={allowed_kib()}K", f"--property=CPUWeight={200 if first else 100}"]
-    try:
-        yield ["sudo", "--preserve-env", *scope, "env", f"PATH={os.environ['PATH']}", *command]
-    finally:
-        # The same Bazel serves the second part. It stays in this scope even after the first client leaves.
-        if first and not subprocess.run(["systemctl", "is-active", "--quiet", unit]).returncode:
-            # It can also end between the two calls. Always report the command's own exit status and measurements.
-            restored = subprocess.run(["sudo", "systemctl", "set-property", "--runtime", unit, "CPUWeight=100"])
-            if restored.returncode:
-                print(f"Could not restore the usual share for {unit}. Bazel may already have stopped", flush=True)
+    scope += [f"--property=MemoryMax={allowed_kib()}K", "--property=CPUWeight=100"]
+    yield ["sudo", "--preserve-env", *scope, "env", f"PATH={os.environ['PATH']}", *command]
 
 
 def processor(file="/proc/cpuinfo"):

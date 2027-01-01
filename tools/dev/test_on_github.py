@@ -2,11 +2,9 @@
 """tools/ci/tests.py divides the tests over the machines and records each failure. ./dev test shows the first."""
 
 import contextlib
-import importlib
 import io
 import json
 import os
-import re
 import subprocess
 import tempfile
 import unittest
@@ -15,11 +13,8 @@ from itertools import chain, permutations, product
 from pathlib import Path
 from unittest import mock
 
-import merge
 import on_github
 from on_github import tests as upstream
-
-first = importlib.import_module("before_a_merge")  # beside tests.py, whose folder on_github has added
 
 WEIGHTS = {f"//{folder}:{name}_test": weight for folder in "abcdefg" for name, weight in (("x", 1), ("y", 10), ("z", 3))}
 LOG = "\n".join(
@@ -335,6 +330,7 @@ class OnGithub(unittest.TestCase):
         ):
 
             def bazel(command, ran=ran, **_):
+                self.assertEqual(Path("events.json").read_bytes(), b"")  # so nothing of an earlier Bazel is counted
                 Path("events.json").write_text("\n".join(json.dumps(summary(label)) for label in ran))
                 self.command = command
                 return mock.Mock(returncode=0)
@@ -350,7 +346,8 @@ class OnGithub(unittest.TestCase):
             asked = Path("targets").read_text().split()
             self.assertEqual(asked, [*rules] if parts == 1 else ["//a:x_test"])
             self.assertEqual({*upstream.EVERYTHING} <= {*self.command}, parts == 1)
-            self.assertEqual(upstream.TOGETHER in self.command, parts == 1)  # nobody would compare those of a part
+            defined = [word for word in self.command if word.startswith("--define")]
+            self.assertEqual(defined, [upstream.TOGETHER] * (parts == 1))  # nobody would compare the twins of a part
             self.assertEqual(red, asked != ran)
             if parts == 1:
                 found, whole = upstream.gathered(".")
@@ -359,6 +356,9 @@ class OnGithub(unittest.TestCase):
                 Path("results-1-of-1.json").unlink()
         self.main("//a:x_test")
         self.assertTrue({*upstream.EVERYTHING}.isdisjoint(self.ran.call_args[0][0]))  # a trial's machine is small
+        self.assertIn(upstream.PIPELINED, upstream.EVERYTHING)
+        self.assertEqual(upstream.EVERYTHING.count("--nobuild_runfile_links"), 1)
+        self.assertNotIn("--nobuild_runfile_manifests", upstream.EVERYTHING)  # local tests need their manifests
 
     def test_a_machine_that_needs_the_memory_for_the_build(self):
         with (
@@ -430,6 +430,41 @@ class OnGithub(unittest.TestCase):
                 with self.assertRaises(SystemExit):
                     on_github.test(*words)
                 started.assert_called_with("tests.yml", *fields)
+
+    def test_a_test_that_no_machine_ran_is_no_pass(self):
+        """A part without AVX-512 leaves some, and the last job runs them. If its results are gone, nobody knows how that went."""
+        label, left = "//a:x_test", {"status": upstream.NOT_RUN}
+        for green, rest, first, others in (
+            (True, {label: {"status": "PASSED"}}, "PASS 2 targets: 2 PASSED, ", []),
+            (True, None, "FAIL 2 targets: ", [f"  NO RESULT: {label}"]),
+            (True, {"//b:y_test": {"status": "PASSED"}}, "FAIL 2 targets: ", [f"  NO RESULT: {label}"]),
+            (False, None, "FAIL, though no target did, of 2 targets: ", []),  # the last job didn't get to them
+        ):
+
+            def github(*command, rest=rest):
+                if command[:3] != ("gh", "run", "download"):
+                    return ""
+                folder = Path(command[command.index("--dir") + 1])
+                for name, found in (
+                    ("1-of-2", {label: left}),
+                    ("2-of-2", {"//b:y_test": {"status": "PASSED"}}),
+                    ("rest-of-1", rest),
+                ):
+                    if found:
+                        (folder / name).mkdir()
+                        (folder / name / f"results-{name}.json").write_text(json.dumps(found))
+                return ""
+
+            said = io.StringIO()
+            with (
+                mock.patch.object(on_github, "started", return_value=(green, "7", "the run", "at abc")),
+                mock.patch.multiple(on_github, run=github, tried=github),
+                contextlib.redirect_stdout(said),
+            ):
+                self.assertEqual(bool(on_github.test()), not first.startswith("PASS"))
+            lines = said.getvalue().splitlines()
+            self.assertTrue(lines[0].startswith(first), lines)
+            self.assertEqual([line for line in lines if "NO RESULT: " in line], others)
 
     def test_times_of_proofs_are_for_a_full_run(self):
         with mock.patch.object(on_github, "started") as started:
@@ -758,245 +793,6 @@ class OnGithub(unittest.TestCase):
 def answer(status, conclusion="", commit="mine", code=0):
     text = json.dumps({"status": status, "conclusion": conclusion, "headSha": commit})
     return subprocess.CompletedProcess([], code, stdout=text, stderr="no network")
-
-
-class BeforeAMerge(unittest.TestCase):
-    def graph(self, *steps):
-        """Bazel's list of steps, each with its kind, its target, what it writes, and the files that it reads."""
-        files = {file: number for number, file in enumerate(sorted({it for step in steps for it in (step[2], *step[3])}), 1)}
-        targets = {label: number for number, label in enumerate(sorted({step[1] for step in steps}), 1)}
-        return {
-            "targets": [{"id": number, "label": label} for label, number in targets.items()],
-            "actions": [
-                {"mnemonic": kind, "targetId": targets[label], "outputIds": [files[output]], "inputDepSetIds": [2 * number + 2]}
-                for number, (kind, label, output, _) in enumerate(steps)
-            ],
-            # Each step's files are a set within a set, as Bazel has them.
-            "depSetOfFiles": [
-                piece
-                for number, step in enumerate(steps)
-                for piece in (
-                    {"id": 2 * number + 1, "directArtifactIds": [files[it] for it in step[3]]},
-                    {"id": 2 * number + 2, "transitiveDepSetIds": [2 * number + 1]},
-                )
-            ],
-        }
-
-    def test_a_test_that_needs_a_proof_waits(self):
-        graph = self.graph(
-            ("RattleTheorem", "//a:x", "x.theorem", ["x.rt"]),
-            ("RattleVerdict", "//a:x", "x", ["x.theorem"]),
-            ("RattleBodies", "//a:x", "x.rtb", ["x.rt"]),
-            ("RattleEarly", "//a:x_test", "x.early", ["x.rtb"]),
-            ("TestRunner", "//a:x_test", "1.log", ["x.early"]),
-            ("TestRunner", "//a:verdict_test", "2.log", ["x"]),
-            ("TestRunner", "//a:sharded_test", "3.log", ["x.rtb"]),
-            ("TestRunner", "//a:sharded_test", "4.log", ["x.rtb", "x"]),
-        )
-        self.assertEqual(first.without_proofs(graph), {"//a:x_test"})
-
-    def test_a_test_that_reads_the_checked_logic_and_core_does_not(self):
-        graph = self.graph(
-            ("RattleLogic", "//bazel:checked_linux_logic", "logic", ["Lib.antt"]),
-            ("RattleTheorem", "//library/core:core", "core.theorem", ["logic"]),
-            ("Symlink", "//tests/made:core", "made", ["core.theorem"]),
-            ("RattleTheorem", "//library/std:std", "std.theorem", ["core.theorem"]),
-            ("TestRunner", "//tests/prover:refusals_test", "1.log", ["logic"]),
-            ("TestRunner", "//tests/prover:paths_test", "2.log", ["logic", "made"]),
-            ("TestRunner", "//tests/release:run_test", "3.log", ["std.theorem"]),
-        )
-        self.assertEqual(first.without_proofs(graph), {"//tests/prover:refusals_test", "//tests/prover:paths_test"})
-
-    def test_the_list_of_steps_is_of_the_build_that_follows(self):
-        """With another option for rules in one of the two, Bazel would analyse all targets twice."""
-        asked = []
-
-        def bazel(command, **_):
-            asked.extend(command)
-            return mock.Mock(stdout="{}")
-
-        self.addCleanup(os.chdir, os.getcwd())
-        with tempfile.TemporaryDirectory() as folder, mock.patch.object(first.subprocess, "run", bazel):
-            os.chdir(folder)
-            self.assertEqual(first.steps_for({"//a:x": {}}), {})
-            os.chdir("/")
-        for option in (*first.EARLY, *upstream.EVERYTHING):
-            if option.startswith(("--define", "--@", "--//")):
-                self.assertIn(option, asked)
-        self.assertIn(upstream.PIPELINED, upstream.EVERYTHING)
-        for options in (asked, upstream.EVERYTHING):
-            self.assertEqual(options.count("--nobuild_runfile_links"), 1)
-            self.assertNotIn("--nobuild_runfile_manifests", options)  # local tests need their manifests
-
-    def test_what_the_set_has(self):
-        kinds = {"//a:x": "_library", "//a/b:y": "_binary", "//a/b:y_test": "_run_test", "//c:z": "_library"}
-        kinds |= {"//d:foreign": "_conditional_binary", "//d:most": "limit"}
-        rules = {label: rule(kind) for label, kind in kinds.items()} | dict.fromkeys(first.LIBRARY, rule("_library"))
-        rules |= dict.fromkeys((*upstream.COMPILERS, *upstream.LONG), rule("_binary"))
-        always = {*first.LIBRARY, *first.FIRST, "//c:z_test"}
-        compiler, arm64 = upstream.COMPILERS[0], "//targets/cpu/arm64/x:x"
-        for files, more, later in (
-            ([], set(), []),
-            (["docs/a.md", "README.md", "rattle/README.md"], set(), []),
-            (["rattle/a/b/src/deep/main.rt"], {"//a/b:y"}, ["//a/b:y_test"]),
-            (["rattle/d/src/main.rt"], set(), ["//d:foreign"]),
-            (["rattle/a/specs/X.antt", "rattle/a/b/BUILD.bazel"], {"//a:x", "//a/b:y"}, ["//a/b:y_test"]),
-            ([f"rattle/{compiler[2:].partition(':')[0]}/src/main.rt"], set(), [compiler]),  # its proof takes an hour
-            (["rattle/targets/cpu/arm64/x/src/lib.rt", "rattle/a/b/z"], {"//a/b:y"}, [arm64, "//a/b:y_test"]),
-        ):
-            found = first.chosen(rules, [arm64], {"//c:z_test", upstream.LONG[0]}, files)
-            self.assertEqual(found, (sorted(always | more), later), files)
-
-    def test_what_the_set_leaves_open_is_said(self):
-        found = {"//a:x_test": {"status": "PASSED"}, "//a:y_test": {"status": "FAILED"}}
-        lines = first.said(found, ["//b:b"])
-        self.assertTrue(lines[0].startswith("FAIL 2 targets"))
-        self.assertEqual(lines[1], first.WORDS)
-        self.assertEqual((lines[2], lines[-1]), ("- FAILED: `//a:y_test`", "- `//b:b`"))
-        self.assertNotIn("AVX-512", "".join(lines))
-        found["//a:y_test"]["status"] = upstream.NOT_RUN
-        lines = first.said(found, [])
-        self.assertTrue(lines[0].startswith("PASS"))
-        self.assertIn("only built here", lines[2])
-        self.assertEqual(len(lines), 3)
-
-    def test_the_first_part_and_the_rest_are_two_builds_in_one_place(self):
-        self.addCleanup(os.chdir, os.getcwd())
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        os.chdir(folder.name)
-        rules = {label: rule("_run_test") for label in ("//a:x_test", "//b:y_test")}
-        known = {
-            "all_targets": lambda _: rules,
-            "features": set,
-            "query": lambda _: [],
-            "COMPILERS": (),
-            "LONG": (),
-            "NEED_MODULES": set(),
-        }
-        commands = []
-
-        def choose(_, base):
-            self.assertEqual(base, "main")
-            Path(first.LATER).write_text("[]")
-            return ["//b:y_test"]
-
-        def bazel(command, **_):
-            self.assertEqual(Path("events.json").read_bytes(), b"")  # so nothing of an earlier Bazel is counted
-            self.assertIn(IN_MEMORY.options[0], command)
-            commands.append(command)
-            asked = Path("targets").read_text().split()
-            Path("events.json").write_text("\n".join(json.dumps(summary(label)) for label in asked))
-            return mock.Mock(returncode=0)
-
-        with (
-            mock.patch.multiple(upstream, **known),
-            mock.patch.object(first, "choose", choose),
-            mock.patch.object(upstream.subprocess, "run", bazel),
-            mock.patch.object(upstream.sandboxes, "for_machine", return_value=IN_MEMORY),
-        ):
-            self.assertFalse(upstream.main("first", "main"))
-            self.assertFalse(upstream.main("1", "1"))
-        early, whole = commands
-        self.assertEqual({*first.EARLY, *upstream.EVERYTHING} - {*early}, set())
-        self.assertLessEqual({*upstream.EVERYTHING}, {*whole})
-        defined = [word for word in whole if word in first.EARLY or word.startswith("--define")]
-        self.assertEqual(defined, ["--define=twins=together"])  # which twins.py compares with separate steps
-        self.assertEqual([*json.loads(Path("first.json").read_text())], ["//b:y_test"])
-        # The last job counts the whole run's results alone, so what comes first can't stand for a target that is missing.
-        self.assertEqual(sorted(upstream.gathered(".")[0]), [*rules])
-
-    def test_the_job_that_a_merge_waits_for(self):
-        self.addCleanup(os.chdir, os.getcwd())
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        os.chdir(folder.name)
-        Path("first").mkdir()
-        good, bad = {"//a:x_test": {"status": "PASSED"}}, {"//a:x_test": {"status": "FAILED"}}
-
-        def tests(end, status="in_progress", whole=None, checked="success", taken="success"):
-            """The job `test`, including its test and upload steps."""
-            named = ((first.TAKEN, taken), (first.TESTED, checked), (first.KEPT, end))
-            steps = [{"name": name, "conclusion": conclusion} for name, conclusion in named if conclusion != "no such step"]
-            return {"name": "test (1)", "status": status, "conclusion": whole, "steps": steps}
-
-        def comparison(end, status="in_progress", whole=None):
-            steps = [{"name": first.COMPARED, "conclusion": end}]
-            return {"name": "macos-std", "status": status, "conclusion": whole, "steps": steps}
-
-        def both(**options):
-            return [tests("success", **options), comparison("success")]
-
-        never = [[]] * 160  # as often as it asks
-        wrong = ("failure", "cancelled", "skipped", "timed_out")
-        missing = "reported success, but its first results could not be read"
-        incomplete = "reported success, but its first results were incomplete"
-        for jobs, result, said in (
-            ([[], [tests(None), comparison("success")], both()], good, "test: success, after 1.0 minutes"),
-            ([[tests("success")], [tests("success"), comparison(None)], both()], good, "test: success, after 1.0 minutes"),
-            ([both()], good, "test: success, after 0.0 minutes"),
-            ([both(checked="failure")], bad, "- FAILED: `//a:x_test`"),
-            ([[tests("success", checked="failure"), comparison(None)]], bad, "- FAILED: `//a:x_test`"),
-            ([[tests("success", checked="failure")]], None, "reported failure, but its first results could not be read"),
-            ([both()], None, missing),
-            ([both()], "missing later", missing),
-            ([both()], "invalid JSON", missing),
-            ([both()], {}, incomplete),
-            ([both()], {"//a:x_test": {}}, incomplete),
-            ([both()], "wrong later", incomplete),
-            *(([[tests("success", checked=end)]], good, "FAIL 1 targets") for end in wrong),
-            ([[tests("success", checked=None)], both()], good, "test: success, after 0.5 minutes"),
-            ([both()], bad, "FAIL 1 targets"),
-            *(([both(checked=end)], good, "FAIL 1 targets") for end in (*wrong, None)),
-            *(([[tests("success"), comparison(end)]], good, f"`macos-std` ended with: {end}") for end in wrong),
-            ([[tests("success"), comparison(None, "completed", "success")]], good, "success before it had results"),
-            ([[tests("success")]] * 160, good, "no result after 80 minutes of the job `macos-std`"),
-            ([[comparison("success")]] * 160, good, "no result after 80 minutes of the job `test`"),
-            *(([[tests(end)]], good, f"`test` ended with: {end}") for end in wrong),
-            ([[tests(None, "completed", "cancelled")]], good, "ended with: cancelled before it had results"),
-            ([[tests(None)]] * 160, good, "no result after 80 minutes of the job `test`"),
-            (never, good, "no result after 80 minutes of the job `test`"),
-            # The machine compiled its own AnTT. The run goes on, but the merge doesn't.
-            *(([both(taken=how)], good, first.ALONE) for how in ("skipped", None, "failure", "no such step")),
-            ([both(taken="skipped")], bad, "FAIL 1 targets"),
-            ([[tests("success", taken="skipped"), comparison("failure")]], good, "`macos-std` ended with: failure"),
-        ):
-            red = "success, after" not in said and said != first.ALONE
-            if result is None:
-                Path("first/first.json").unlink(missing_ok=True)
-            elif result == "invalid JSON":
-                Path("first/first.json").write_text("{")
-            else:
-                Path("first/first.json").write_text(json.dumps(good if isinstance(result, str) else result))
-            if result == "missing later":
-                Path("first", first.LATER).unlink(missing_ok=True)
-            else:
-                Path("first", first.LATER).write_text("[null]" if result == "wrong later" else '["//b:b"]')
-            answers = iter(jobs)
-            answer = lambda *words, answers=answers: json.dumps({"jobs": next(answers)}) if words[0] == "api" else ""  # noqa: E731
-            run = {"GITHUB_REPOSITORY": "a/b", "GITHUB_RUN_ID": "1", "GITHUB_RUN_ATTEMPT": "1"}
-            with (
-                mock.patch.object(first, "ask", answer),
-                mock.patch.object(first.time, "sleep"),
-                mock.patch.dict(os.environ, run),
-                contextlib.redirect_stdout(io.StringIO()) as log,
-            ):
-                os.environ.pop("GITHUB_STEP_SUMMARY", None)
-                os.environ["GITHUB_OUTPUT"] = "output"
-                Path("output").write_text("")
-                ended = first.main()
-            self.assertEqual(Path("output").read_text(), "" if red or said == first.ALONE else "first=passed\n", said)
-            self.assertEqual(bool(ended), red, said)
-            self.assertIn(said, f"{log.getvalue()}{ended}")
-        workflow = (upstream.RATTLE.parent / ".github/workflows/tests.yml").read_text(encoding="utf-8")
-        self.assertEqual(workflow.count(f"- name: {first.TESTED}\n"), 1)
-        self.assertEqual(workflow.count(f"- name: {first.KEPT}\n"), 1)
-        self.assertEqual(workflow.count(f"- name: {first.COMPARED}\n"), 1)
-        self.assertIn(f"- name: {first.COMPARED}\n", workflow.partition("\n  macos-std:\n")[2].partition("\n  arm64:\n")[0])
-        self.assertEqual(workflow.count(f"    name: {merge.FIRST}\n"), 1)
-        kept = workflow.partition(f"- name: {first.KEPT}\n")[2].partition("\n\n")[0]
-        for line in ("name: first", "overwrite: true", "first.json", first.LATER):
-            self.assertRegex(kept, rf"(?m)^ +{re.escape(line)}( #|$)")
 
 
 class Waiting(unittest.TestCase):

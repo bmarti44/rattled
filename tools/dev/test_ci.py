@@ -29,7 +29,6 @@ from unittest import mock
 
 CI = Path(__file__).resolve().parents[1] / "ci"
 sys.path.insert(0, str(CI))
-import before_a_merge  # noqa: E402
 import costs  # noqa: E402
 import diff  # noqa: E402
 import earlier  # noqa: E402
@@ -367,9 +366,8 @@ class Scripts(unittest.TestCase):
             if wrong:
                 self.assertIn(wrong[0], ended.exception.code)
 
-    def test_only_the_first_part_gets_a_larger_share_of_the_processors(self):
-        command = ["tools/ci/tests.py", "first", "origin/main"]
-        unit = f"rattled-part-first-{os.getpid()}.scope"
+    def test_each_command_gets_a_limit_and_the_usual_share_of_the_processors(self):
+        command = ["tools/ci/tests.py", "1", "17"]
         with (
             mock.patch.object(measure, "memory_kib", return_value={"MemTotal": 16 * 2**20}),
             mock.patch.object(measure, "BOOTED", Path(__file__).parent),
@@ -377,31 +375,12 @@ class Scripts(unittest.TestCase):
             mock.patch.object(measure.subprocess, "run") as run,
         ):
             for name in ("part-1", "antt", "model", "trial"):
-                with measure.fenced(name, command) as ordinary:
-                    self.assertIn("--property=MemoryMax=15204352K", ordinary)
-                    self.assertIn("--property=CPUWeight=100", ordinary)  # the usual share
-                    self.assertIn(f"--unit=rattled-{name}-{os.getpid()}.scope", ordinary)
+                with measure.fenced(name, command) as words:
+                    self.assertEqual(words[-len(command) :], command)
+                    self.assertIn("--property=MemoryMax=15204352K", words)
+                    self.assertIn("--property=CPUWeight=100", words)
+                    self.assertIn(f"--unit=rattled-{name}-{os.getpid()}.scope", words)
             run.assert_not_called()
-            # Both on success and on failure, return the scope to its usual share if Bazel is still in it.
-            active = mock.call(["systemctl", "is-active", "--quiet", unit])
-            restore = mock.call(["sudo", "systemctl", "set-property", "--runtime", unit, "CPUWeight=100"])
-            for ended in (False, True):
-                run.reset_mock()
-                run.return_value.returncode = 3 if ended else 0
-                with measure.fenced("part-first", command) as first:
-                    self.assertEqual(first[-len(command) :], command)
-                    self.assertEqual(
-                        [word for word in first if word not in ordinary], [f"--unit={unit}", "--property=CPUWeight=200"]
-                    )
-                    run.assert_not_called()
-                self.assertEqual(run.call_args_list, [active] if ended else [active, restore])
-            run.reset_mock()
-            run.side_effect = [mock.Mock(returncode=0), mock.Mock(returncode=1)]  # the scope has ended since is-active
-            said = io.StringIO()
-            with self.assertRaises(KeyboardInterrupt), contextlib.redirect_stdout(said), measure.fenced("part-first", command):
-                raise KeyboardInterrupt
-            self.assertEqual(run.call_args_list, [active, restore])
-            self.assertIn("Bazel may already have stopped", said.getvalue())
 
     SERVERS, LIMIT = staticmethod(measure.servers), staticmethod(measure.limit_kib)
 
@@ -603,7 +582,7 @@ class Scripts(unittest.TestCase):
                 "build=(env -C rattle bazelisk build --noshow_progress --norun_validations --define=target=aarch64-macos)",
             ],
         )
-        self.assertEqual(len(builds), 22)
+        self.assertEqual(len(builds), 21)
 
     def test_what_the_jobs_with_proofs_measure_is_kept(self):
         """Else the report of what cost the most leaves it out without a word. A step that fails keeps it too.
@@ -612,7 +591,7 @@ class Scripts(unittest.TestCase):
         """
         text = (CI.parents[1] / ".github/workflows/tests.yml").read_text(encoding="utf-8")
         text = re.sub(r"\$\{\{ matrix\.part \}\}", "$PART", text)
-        for job, count in (("trial", 3), ("compile-antt", 1), ("test", 6), ("macos-std", 3), ("arm64", 4), ("all-tests", 2)):
+        for job, count in (("trial", 3), ("compile-antt", 1), ("test", 5), ("macos-std", 3), ("arm64", 4), ("all-tests", 2)):
             [steps] = re.findall(rf"(?ms)^  {job}:\n(.*?)(?=^  \S|\Z)", text)
             steps = steps.split("\n      - ")
             measured = r'[ (]tools/ci/measure\.py "?([\w$-]+)'  # not ../tools, which would leave it in rattle/
@@ -627,8 +606,8 @@ class Scripts(unittest.TestCase):
                 self.assert_the_ledgers_outlive_the_cleaning(steps, [name for _, name in names])
             if job == "all-tests":
                 self.assert_the_report_has_its_own_jobs_ledgers(steps, [name for _, name in names])
-        named = [costs.called(it) for it in ("part-rest", "costs-all-tests", "costs-compile-antt", "part-3", "first")]
-        self.assertEqual(named, ["all tests", "all tests", "compile-antt", "test (3)", "test (1)"])
+        named = [costs.called(it) for it in ("costs-all-tests", "costs-compile-antt", "part-3")]
+        self.assertEqual(named, ["all tests", "compile-antt", "test (3)"])
 
     def assert_the_ledgers_outlive_the_cleaning(self, steps, names):
         [clean] = [line.strip() for step in steps for line in step.splitlines() if " git clean " in line]
@@ -2389,7 +2368,7 @@ esac
         words = re.split(r"^  ([\w-]+):\n", jobs.partition("\njobs:\n")[2], flags=re.MULTILINE)
         jobs = dict(zip(words[1::2], words[2::2]))
         needed = re.search(r"^    needs: \[(.*)\]", jobs["all-tests"], re.MULTILINE)[1].split(", ")
-        self.assertEqual({*needed}, jobs.keys() - {"all-tests", "before-a-merge", "trial"})
+        self.assertEqual({*needed}, jobs.keys() - {"all-tests", "trial"})
         # A run has either the trial or all the others.
         conditions = {name: re.findall(r"^    if: (.*)$", job, re.MULTILINE) for name, job in jobs.items()}
         # ./dev merge reads the two last ones. GitHub skips a job if one that it needs has failed, unless its condition names
@@ -2399,29 +2378,16 @@ esac
             "antt": "${{ !inputs.targets && !inputs.checked_by }}",
             "model": "${{ !inputs.targets && !inputs.checked_by }}",
             "same-compiler": "${{ !cancelled() && !inputs.targets }}",
-            # It names no status, and nobody needs it. So it runs only if same-compiler passed, and can't make a run red.
-            "before-a-merge": "${{ needs.same-compiler.outputs.first == 'passed' }}",
             "all-tests": "${{ !cancelled() && !inputs.targets }}",
         }
         conditions = {name: [condition.partition(" #")[0] for condition in found] for name, found in conditions.items()}
         self.assertEqual(conditions, {name: [others.get(name, "${{ !inputs.targets }}")] for name in jobs})
+        # ./dev merge goes by this name, so no other job may have it.
+        named = [name for name, job in jobs.items() if re.search(rf"^    name: {merge.ALL}$", job, re.MULTILINE)]
+        self.assertEqual(named, ["all-tests"])
         # Neither independent build may run anything from an earlier run before it compares the bytes.
-        # A merge waits for both comparisons, even when the test results are already there.
         same = jobs["same-compiler"]
-        self.assertIn("\n    outputs:\n      first: ${{ steps.first.outputs.first }}\n", same)
-        self.assertNotRegex(same, r"(?m)^    name:")  # ./dev merge may take no other job for the one below
-        early = jobs["before-a-merge"]
-        self.assertTrue(early.startswith(f"    name: {merge.FIRST}\n"))
-        self.assertRegex(early, r"\n    needs: same-compiler\n")
-        # Only the step that gives the large machine's Bazel the compared AnTT says that it did, and only if it is there.
-        steps = jobs["test"].split("\n      - ")
-        [number] = [n for n, step in enumerate(steps) if step.startswith(f"name: {before_a_merge.TAKEN}\n")]
-        self.assertRegex(
-            steps[number], r"\n        if: \$\{\{ steps\.antt\.outputs\.program \}\}\n        run: tools/ci/use-antt(\n\n|\Z)"
-        )
-        self.assertRegex(steps[number - 1], r"\n        id: antt\n(.*\n)*.* tools/ci/kept_antt\.py program( |$)")
-        self.assertEqual(jobs["test"].count("use-antt"), 1)
-        self.assertRegex(same, r"\n    needs: compiler( #|\n)")
+        self.assertIn("\n    needs: compiler\n", same)
         self.assertIn("\n    runs-on: ubuntu-24.04 #", same)
         steps = dict(re.findall(r"      - name: (.*)\n((?:(?!      - ).*\n)*)", same))
         self.assertEqual(
@@ -2431,13 +2397,9 @@ esac
                 "Get the commit",
                 "Make the compiler again",
                 "Compare the compiler with the one that the tests run with",
-                "Wait for the first part of the tests",
             ],
         )
-        found = [condition for step in steps.values() for condition in re.findall(r"^        if: (.*?)(?: #|$)", step, re.M)]
-        self.assertEqual(found, ["${{ inputs.machine }}"])
-        self.assertIn("        id: first\n", steps["Wait for the first part of the tests"])
-        self.assertIn("run: tools/ci/before_a_merge.py wait", steps["Wait for the first part of the tests"])
+        self.assertNotRegex(same, r"(?m)^        if:")
         independent, loading, _ = jobs["macos-std"].partition("      - name: Get its compiler\n")
         self.assertTrue(loading)
         self.assertIn("\n    needs: [compiler, compile-antt]\n", independent)
@@ -2724,7 +2686,7 @@ esac
     def test_a_workflow_can_start_each_script(self):
         scripts = [file for file in CI.iterdir() if file.is_file() and file.read_bytes().startswith(b"#!")]
         self.assertEqual([file.name for file in scripts if not os.access(file, os.X_OK)], [])
-        self.assertIn(CI / "before_a_merge.py", scripts)
+        self.assertIn(CI / "kept_antt.py", scripts)
 
     def test_the_last_job_adds_up_what_the_machines_of_antts_gate_ran(self):
         folder = CI.parents[1] / ".github/workflows"
@@ -3015,9 +2977,13 @@ esac
         full = "!inputs.targets"  # the compiler's job, which was cut off above, has this too
         checks = "needs.needed.outputs.needed || inputs.machine"
         self.assertEqual(conditions, {"test": [full], "model": [f"{full} && !inputs.checked_by"], "checks": [checks]})
-        # There it does nothing at all, not even what could fail.
-        idle = [step for step in takes["checks"].split("\n      - ")[1:] if "needs.needed.outputs.needed" not in step]
-        self.assertEqual([step.partition("\n")[0] for step in idle], ["if: ${{ !inputs.machine }}"])
+        # There it does nothing at all, not even what could fail. So the whole condition of each step counts.
+        when = [re.search(r"(?m)^ *if: \$\{\{ (.*) \}\}$", step) for step in takes["checks"].split("\n      - ")[1:]]
+        needed = "needs.needed.outputs.needed"
+        kept = f"!cancelled() && {needed}"
+        self.assertEqual(
+            [it and it[1] for it in when], [needed, "!inputs.machine", needed, kept, kept, f"{kept} && inputs.machine"]
+        )
         # One Bazel would run those with this tag one by one, once all others have ended. What a test reserves can keep it alone
         # on a small machine: Bazel gives two thirds of the memory, there 10.7 GB, and starts one that wants more by itself.
         files = subprocess.run(
@@ -3206,7 +3172,7 @@ esac
         mac = (folder / "macos.yml").read_text(encoding="utf-8")
         # A named trial fills the cache that the full run and the two cross builds can read.
         self.assertEqual(tests.count("image=$(tools/ci/compiler-inputs image)"), 2)
-        for commit in ('main=$(cd "$base" && ', "current=$("):  # the job that a merge waits for goes by the wide one
+        for commit in ('main=$(cd "$base" && ', "current=$("):  # the job that makes the compiler again goes by the wide one
             self.assertIn(f"{commit}tools/ci/compiler-inputs wide)\n", tests)
         self.assertEqual(tests.count('=parts-$image"'), 2)
         self.assertEqual(tests.count("name: ${{ steps.build.outputs.parts }}"), 2)

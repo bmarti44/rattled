@@ -56,6 +56,7 @@ GATES = {
 GATE_AT_ONCE = {"antt / checks (all)"}  # on a large machine
 # The steps of tests.yml, in `compiler` and `compile-antt`, which it skips if it took what an earlier run finished.
 KEEPS = ("Keep the compiler", "Keep the AnTT that this run built")
+REST = "part-rest"  # where the last job of tests.yml keeps the results of the tests that it ran itself
 LOOKUP = "Look for library proofs from a full run of a commit in main"
 SHARED = "Take the library to compare with fresh proofs"
 COMPILER_PROOFS = "Look for compiler theorems from a full run that reached main"
@@ -262,8 +263,16 @@ class Run:
         listed = github.all(f"actions/runs/{number}/artifacts", "artifacts")
         self.artifacts = {it["name"]: it for it in sorted(listed, key=lambda it: it.get("created_at") or "")}
         if self.file == "tests.yml":
-            # A missing job and its missing lookup could agree above. Each numbered upload needs its own
-            # successful job. The final job can also upload part-rest when it repeats tests needing AVX-512.
+            last = [job for job in jobs if job["name"] == merge.ALL] or [{}]
+            if len(last) > 1:
+                self.wrong.append(f"{self.name} has {len(last)} jobs `{merge.ALL}`, and one has to judge all others")
+                return
+            # That job uploads part-rest if it repeats tests needing AVX-512. What an earlier attempt of it kept stays if it
+            # had none to repeat, or if it lost them. Only its own can say something of this run's other results.
+            rest, since, until = self.artifacts.get(REST), last[0].get("started_at"), last[0].get("completed_at")
+            if rest and not (since and until and since <= (rest.get("created_at") or "") <= until):
+                del self.artifacts[REST]
+            # A missing job and its missing lookup could agree above. Each numbered upload needs its own successful job.
             for name in self.artifacts:
                 part = re.fullmatch(r"part-([1-9][0-9]*)", name)
                 if part and self.jobs.get(f"test ({part[1]})") != "success":
@@ -432,7 +441,7 @@ class Report:
     def tests(self, row):
         """The results of all tests on x86-64 Linux."""
         run = self.run(row, "tests.yml")
-        if not run or not row.needs(run.jobs.get("all tests") == "success", f"{run.name} didn't run all tests"):
+        if not run or not row.needs(run.jobs.get(merge.ALL) == "success", f"{run.name} didn't run all tests"):
             return {}
         names = sorted(name for name in run.artifacts if name.startswith("part-"))
         row.needs(names, f"{run.name} has no results any more")

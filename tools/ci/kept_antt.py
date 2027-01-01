@@ -6,7 +6,7 @@
     kept_antt.py find       takes the one that an earlier run of ours kept, if there is one
     kept_antt.py make       compiles it from source and packs it. With TARGETS, only if one of these needs it
     kept_antt.py take       puts it where Bazel finds it, before the first build. If it can't, it compiles AnTT here
-    kept_antt.py program    unpacks only the program, for use-antt, and says so to the job. If it can't, the job compiles AnTT
+    kept_antt.py program    unpacks only the program, for use-antt, and tells the job its hash. If it can't, the job compiles AnTT
     kept_antt.py compare    after a build from source, fails unless that gave the files of the list, or if there is no list
 
 A build of @antt_src//:antt compiles the program, all of AnTT's libraries, which the compiler's facade links too, and a few
@@ -239,10 +239,11 @@ def program():
         if not (listed := os.environ.get("FILES")):
             raise ValueError("no job handed it over")
         with tempfile.TemporaryDirectory(dir=RATTLE / "build") as work:
-            unpack(Path(work), listed, wanted=lambda name: name.endswith(PROGRAM))
+            text = unpack(Path(work), listed, wanted=lambda name: name.endswith(PROGRAM))
             [file] = Path(work, OUTPUTS).glob(f"*{PROGRAM}")
             file.rename(RATTLE / "build/antt")
-        output(program="taken")
+        [digest] = [digest for path, digest in read(text).items() if path.endswith(PROGRAM)]
+        output(program=f"{digest}  antt")
     except WRONG as why:
         earlier.tell(f"This job compiles AnTT itself: {why}")
     finally:
@@ -253,7 +254,7 @@ def compare():
     text = written()
     print(text, system(), sep="\n")
     if not (listed := os.environ.get("FILES")):
-        # A green step would look like a comparison, and a merge waits for one.
+        # A green step would look like a comparison, and the last job waits for one.
         sys.exit("error: no job made a list of AnTT's files to compare these with. If you start all jobs again, it is made again")
     elif hashed(text) == listed:
         earlier.tell(f"Compiled again, AnTT has the same bytes in all {len(contents(text))} files")
