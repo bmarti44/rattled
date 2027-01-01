@@ -1,7 +1,7 @@
 """One division of the tests for the whole run, even if a part runs again on a different machine.
 
 Only the independent job that lists the targets reads the job list, once in attempt one. It publishes the
-relative times, including zeros for late machines. A retry reads that same artifact or fails. A later view of
+relative times and starts, including how long machines were still queued. A retry reads that same artifact or fails. A later view of
 the job list can never change the division. No label or test result comes from the artifact.
 """
 
@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 import earlier
@@ -29,10 +29,10 @@ def relative(processor):
     return next((time for name, time in MODELS.items() if name in model), 100)
 
 
-def roster(jobs, parts):
-    """Only machines that prepared in the first two minutes exchange folders. Never wait for a late machine."""
+def roster(jobs, parts, *, observed=None):
+    """Freeze the information available now. Without a snapshot time only exchange work among the first machines."""
     names = {f"test ({part})": part for part in range(1, parts + 1)}
-    read, starts, ends, seen = {}, [], {}, set()
+    read, starts, ends, seen = {}, {}, {}, set()
     for job in jobs:
         if job["name"] not in names:
             continue
@@ -41,7 +41,7 @@ def roster(jobs, parts):
             return {}
         seen.add(part)
         if job.get("started_at") and job.get("status") != "queued":
-            starts.append(datetime.fromisoformat(job["started_at"].replace("Z", "+00:00")))
+            starts[part] = datetime.fromisoformat(job["started_at"].replace("Z", "+00:00"))
         steps = [step for step in job.get("steps") or () if step["name"].startswith(MARK)]
         if len(steps) > 1:
             return {}
@@ -55,16 +55,28 @@ def roster(jobs, parts):
         ends[part] = datetime.fromisoformat(step["completed_at"].replace("Z", "+00:00"))
     if len(seen) != parts or len(read) < 2:
         return {}
-    first = min(starts)
+    first = min(starts.values())
+    if observed is not None:
+        for part in seen:
+            delay = min(3600, int((starts.get(part, observed) - first).total_seconds()))
+            if delay > 0 and (part in read or part not in starts):
+                read[part] = f"{read.get(part, 0)}+{delay}"
+        return read
     early = {part: time for part, time in read.items() if (ends[part] - first).total_seconds() <= 120}
     return early if len(early) >= 2 else {}
 
 
 def decode(text, parts):
     values = text.split()
-    if len(values) != parts or not set(values) <= {"0", *map(str, MODELS.values())}:
+    if len(values) != parts:
         raise ValueError("invalid test division")
-    return {p: int(value) for p, value in enumerate(values, 1) if value != "0"}
+    for value in values:
+        rate, plus, delay = value.partition("+")
+        if rate not in {"0", *map(str, MODELS.values())} or (
+            plus and not (delay.isascii() and delay.isdecimal() and 0 < int(delay) <= 3600)
+        ):
+            raise ValueError("invalid test division")
+    return {p: value if "+" in value else int(value) for p, value in enumerate(values, 1) if value != "0"}
 
 
 def times(parts):
@@ -120,7 +132,8 @@ def main(arg, role=None):
     publish = role == "publish" and os.environ["GITHUB_RUN_ATTEMPT"] == "1"
     if publish:
         try:
-            readings = roster(earlier.listing(f"runs/{run}/attempts/1/jobs?per_page=100", "jobs"), parts)
+            jobs = earlier.listing(f"runs/{run}/attempts/1/jobs?per_page=100", "jobs")
+            readings = roster(jobs, parts, observed=datetime.now(timezone.utc))
         except (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError) as error:
             print(f"Keeping the original folders. Could not read processor times. {error}")
             readings = {}
@@ -140,7 +153,7 @@ def main(arg, role=None):
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as file:
             print(f"times={values}", file=file)
         return
-    print("First attempt, time per part relative to 100 (0 keeps its folders):", values)
+    print("First attempt, relative time + seconds after first start (0+delay still queued, 0 stays put):", values)
     with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as file:
         print(f"PART_TIMES={values}", file=file)
 

@@ -54,11 +54,11 @@ import receipts
 import shared_library as library
 import target_proofs
 import tests
+from balance import BEFORE_PROOFS
 
 RATTLE = kept_proofs.RATTLE
 TABLE = tests.SHARES  # the groups, with what each crate's theorem costs in processor seconds
 MODE = tests.SHARING
-BEFORE_PROOFS = "//tests/before_proofs:before_proofs"
 GRAPH = ("--output=streamed_jsonproto", "--keep_going")
 HANDING = "Hand them to the other parts"  # the step of tests.yml after which a job has nothing more to give
 GIVEN, TAKEN = "build/given-steps", "build/run-steps"
