@@ -11,6 +11,7 @@ import pace
 # seconds. The fixed amount per part includes its proof, waiting and work without a matching stem, expressed
 # in processor seconds at 3.4 busy processors. A price never adds or removes a target.
 PRICES = Path(__file__).with_name("programs.json")
+SHARES = Path(__file__).with_name("shares.json")  # the crates whose proofs the parts hand each other
 BEFORE_PROOFS = "//tests/before_proofs:before_proofs"
 
 
@@ -70,6 +71,14 @@ def families(rules, through=()):
         yield sorted(name for name in group if name in rules)
 
 
+def proves(label, rule, given):
+    """Whether building this target checks a proof that no other part hands over."""
+    if rule["ruleClass"] == "_theorem_test":
+        return given.isdisjoint(rule["ruleInput"])
+    is_proved = any(it["name"] == "proved" and it.get("booleanValue") for it in rule.get("attribute", ()))
+    return is_proved and rule["ruleClass"] in ("_binary", "_conditional_binary", "_library") and label not in given
+
+
 def machine(value):
     time, _, delay = str(value).partition("+")
     return int(time), int(delay or 0)
@@ -87,7 +96,13 @@ def divide(rules, initial, readings, pinned, through=()):
     # Processor seconds times relative time. Allow 3.4 busy processors per machine.
     load = {p: prices["fixed"][p - 1] * duration[p] + 340 * delay[p] for p in speed}
     left = dict.fromkeys(speed, 0)
-    moves, chosen = {}, {}
+    moves, stays, chosen = {}, {}, {}
+
+    def put(group, dest):
+        load[dest] += moves[group] * duration[dest]
+        left[dest] -= moves[group]
+        chosen.update(dict.fromkeys(group, dest))
+
     for group in families(rules, through):
         bases = {stem(label, rules) for label in group}
         costs = {name: prices["units"].get(name, prices["classes"].get(rules[name]["ruleClass"], 0)) for name in bases}
@@ -98,26 +113,29 @@ def divide(rules, initial, readings, pinned, through=()):
                 if p in load:
                     load[p] += cost * duration[p]
             continue
-        cost = sum(costs.values())
+        moves[tuple(group)] = cost = sum(costs.values())
         for name, weight in costs.items():
             left[owners[name]] += weight
         if fixed or not cost:
-            dest = next(iter(fixed), owners[group[0]])
-            load[dest] += cost * duration[dest]
-            left[dest] -= cost
-            chosen.update(dict.fromkeys(group, dest))
-        else:
-            moves[tuple(group)] = cost
+            stays[tuple(group)] = next(iter(fixed), owners[group[0]])
+    # A part without a target is red. So is one whose receipts name no proof that it made (receipts.report), and part 11 has
+    # no share, nor has any part if all jobs start again. So each keeps its cheapest program with such a proof, if it has one.
+    given = {label for group in json.loads(SHARES.read_text(encoding="utf-8")) for label in group}
+    own = {label for label, rule in rules.items() if proves(label, rule, given)}
+    keeps = set()
+    for group in sorted(moves, key=lambda group: (own.isdisjoint(group), group not in stays, moves[group], group)):
+        if (part := stays.get(group, owners[group[0]])) not in keeps:
+            keeps.add(part)
+            stays[group] = part
+    for group, part in stays.items():
+        put(group, part)
     # left tracks how much of the original cost has yet to be reassigned, including the work that stays put.
     if any(left[p] < 0 for p in left if not speed[p]):
         return initial
-    for group in sorted(moves, key=lambda group: (-moves[group], group)):
+    for group in sorted(moves.keys() - stays.keys(), key=lambda group: (-moves[group], group)):
         old, cost = owners[group[0]], moves[group]
         possible = (p for p in load if speed[p] or left[p] >= cost)
-        dest = min(possible, key=lambda p: (load[p] + cost * duration[p], p != old, p))
-        left[dest] -= cost
-        load[dest] += cost * duration[dest]
-        chosen.update(dict.fromkeys(group, dest))
+        put(group, min(possible, key=lambda p: (load[p] + cost * duration[p], p != old, p)))
     # Charge four seconds per job of observing and reading the plan at four processors.
     saved = sum(amount * (speed[p] or min(pace.MODELS.values())) for p, amount in left.items())
     if saved <= 100 * 4 * 4 * (len(initial) + 1):
@@ -126,4 +144,7 @@ def divide(rules, initial, readings, pinned, through=()):
     for i, labels in enumerate(initial, 1):
         for label in labels:
             result[chosen.get(label, i) - 1].append(label)
+    # All that a part had can belong to the programs of others.
+    if any((old and not new) or (own.intersection(old) and own.isdisjoint(new)) for old, new in zip(initial, result)):
+        return initial
     return result

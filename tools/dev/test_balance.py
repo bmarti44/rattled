@@ -17,11 +17,13 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/ci"))
 import balance  # noqa: E402
 import pace  # noqa: E402
+import receipts  # noqa: E402
 import tests  # noqa: E402
+from receipts_for_tests import row  # noqa: E402
 
 
-def rule(kind, *inputs):
-    return {"ruleClass": kind, "ruleInput": list(inputs)}
+def rule(kind, *inputs, proved=False):
+    return {"ruleClass": kind, "ruleInput": list(inputs), "attribute": [{"name": "proved", "booleanValue": proved}]}
 
 
 class Starts(unittest.TestCase):
@@ -117,3 +119,94 @@ class Programs(unittest.TestCase):
             self.assertNotEqual(plan["parts"], tests.groups(rules, needed, 17, True))
             os.environ["RESTORED_DIVISION"] = speeds
             self.assertEqual(plan["parts"], tests.groups(dict(reversed(rules.items())), needed, 17, False))
+
+
+class Sound(unittest.TestCase):
+    """A run in which every target passes is green, whatever the readings say."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.folder = Path(temp.name)
+        prices = self.folder / "prices.json"
+        prices.write_text(json.dumps({"fixed": [100] * 17, "classes": {"_binary": 100}, "units": {}}))
+        patch = mock.patch.object(balance, "PRICES", prices)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.rules = {f"//p{i:03}:p": rule("_binary") for i in range(340)}
+        self.rules.update({label: rule("sh_test") for label in [*tests.LONG, tests.NAMES, *tests.COMPILERS]})
+        self.large = f"{tests.LONELY}:large_code_test"
+        self.rules[self.large] = rule("_run_test")
+
+    def plan(self, late):
+        """What the independent job lists if the machine of part `late` comes twenty minutes after the others."""
+        speeds = " ".join("127+1200" if part == late else "100" for part in range(1, 18))
+        needed, file = {name: {name} for name in tests.COMPILERS}, self.folder / "targets-of-17.json"
+        with (
+            mock.patch.dict(os.environ, PART_TIMES=speeds),
+            mock.patch.multiple(tests, all_targets=lambda _: self.rules, users=lambda _: needed, through=tuple),
+            mock.patch.object(tests, "Path", lambda _: file),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            tests.planned(17, tests.SHARING)
+        return file, json.loads(file.read_text())["parts"]
+
+    def verdict(self, part, labels):
+        """The results of a part in which Bazel builds and passes all that the part asked for."""
+        targets = {label: tests.hoped(self.rules[label], set()) for label in labels}
+        events = self.folder / "events.json"
+        with events.open("w") as file:
+            for label, hoped in targets.items():
+                event = {"id": {"targetCompleted": {"label": label}}, "completed": {"success": True}}
+                if hoped == "PASSED":
+                    event = {"id": {"testSummary": {"label": label}}, "testSummary": {"overallStatus": "PASSED"}}
+                file.write(json.dumps(event) + "\n")
+        found = tests.results(events, targets, 0)
+        if tests.VARIANTS in found:
+            found[tests.VARIANTS]["variants"] = tests.variants_of(part)
+        (self.folder / f"results-{part}-of-17.json").write_text(json.dumps(found))
+        return tests.report(found)[0]
+
+    def test_a_part_with_only_consumers_of_other_programs_keeps_the_first_division(self):
+        rules = {f"//p:{i}": rule("_binary") for i in range(60)} | {"//q:test": rule("sh_test", "//p:1")}
+        initial = [[f"//p:{i}" for i in range(30)], [f"//p:{i}" for i in range(30, 60)], ["//q:test"]]
+        late = {1: 127, 2: 81, 3: "127+1200"}
+        self.assertEqual(balance.divide(rules, initial, late, set()), initial)
+        mine = [f"//q:{i}" for i in range(20)]
+        initial[2] += mine
+        after = balance.divide(rules | {label: rule("_binary") for label in mine}, initial, late, set())
+        self.assertEqual(after[2], mine[:1])
+
+    def test_a_late_machine_keeps_a_target(self):
+        for late in (1, 11, 12, 17):
+            with self.subTest(late), contextlib.redirect_stdout(io.StringIO()) as said:
+                listed, parts = self.plan(late)
+                verdicts = [self.verdict(part, labels) for part, labels in enumerate(parts, 1)]
+                self.assertEqual([it for it in verdicts if not it.startswith("PASS")], [])
+                self.assertEqual(tests.counted(self.folder, listed), 0, said.getvalue())
+                self.assertTrue(tests.gathered(self.folder)[1])
+
+    def test_the_part_without_a_share_keeps_a_proof(self):
+        """Its large programs need none, and a job whose receipts name no proof of its own is red."""
+        program, theorem = f"{tests.LONELY}:proved", f"{tests.LONELY}:theorem_test"
+        self.rules[program] = rule("_binary", proved=True)
+
+        def faults(labels, *own):
+            steps = [row("taken", "a.theorem"), *(row("made", label) for label in own if label in labels)]
+            receipts.report(self.folder / "steps-11.json", 11, "success", steps, found := [])
+            return found
+
+        before = self.plan(None)[1]
+        self.assertEqual(faults([self.large], program), ["no receipt says that this job made a proof"])
+        self.assertEqual(faults(before[10], program), [])
+        late = self.plan(11)[1]
+        self.assertEqual(faults(late[10], program), [])
+        self.assertLess(len(late[10]), len(before[10]))
+        # With a theorem that costs nothing all its programs can go.
+        self.rules[theorem] = rule("_theorem_test", f"{tests.LONELY}:crate")
+        after = self.plan(11)[1]
+        self.assertEqual(faults(after[10], theorem), [])
+        self.assertNotIn(program, after[10])
+        # It doesn't count if another part can hand over its crate.
+        self.rules[theorem] = rule("_theorem_test", next(iter(json.loads(tests.SHARES.read_text())[0])))
+        self.assertIn(program, self.plan(11)[1][10])
