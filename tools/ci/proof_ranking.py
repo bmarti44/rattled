@@ -63,7 +63,7 @@ class Step:
 def steps(lines, problems):
     """Each command in the log. Bazel names the step before its rows. Without that, a crate and its phases say where one begins.
 
-    AnTT's rows come before the compiler's row for `prove`. Steps that only check logic or typing have no row of the compiler's.
+    AnTT's rows come before the compiler's row for `prove`. Typing steps and older logic steps have no compiler rows.
     """
     name, kind, step, checks, families = "", "", None, [], []
 
