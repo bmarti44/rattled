@@ -160,7 +160,7 @@ class Pretended:
         mac += ["verdict", "run-proved (macos-15)", "run-proved (macos-26)"]
         native = {
             MACOS: [*mac, "antt-build", "antt-tests (1)", "antt-tests (2)", "antt-tests (3)"],
-            ARM: [*both, "antt (1)", "antt (2)", "antt (3)", "antt (4)"],
+            ARM: [*both, "antt (1)", "antt (2)", "antt (3)", "antt (4)", "antt-accounts"],
         }
         proved += "".join(f",macos / {job}" for job in native[MACOS]) + "".join(f",arm64 / {job}" for job in native[ARM])
         kinds = ("programs", "others", "variants")
