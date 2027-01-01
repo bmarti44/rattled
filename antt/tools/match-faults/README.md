@@ -90,7 +90,8 @@ The line then says `control bites`; otherwise the run ends `COULD NOT RUN` and c
 
 1. The check states a clause's left side from the text and reads the body again in the clause's own variables. So it sees the faults that are planted in the crate, and those in how a leaf binds names, serves calls and applies `where` functions.
 2. A tactic's call is made once, and the check takes its term from the leaf. So it does not see `g2` in a call's text (`T9`).
-   *Changed by the Rattled project:* nor does it see `g2` in a function of one clause of names, about which nothing is asked (s4 R4.9.3).
+   *Changed by the Rattled project:* nor does it see `g2` in a function of one clause of names that is read directly (s4 R4.9.3), since no separate question is asked about that clause.
+   The kernel still checks the term, so an exchange there goes in unseen only if it's well typed.
    `fixtures/surface/accept/clauses/AWhereFunctionsArgumentsKeepTheirPlaces.antt` has both places, and turns red under that fault.
 3. Where it goes by the leaf, a wrong label with a right function (`mL`) is a false alarm.
 4. `m5` and `m5a` drop written text from the term, which AnTT's guard for such text sees also with the check off.

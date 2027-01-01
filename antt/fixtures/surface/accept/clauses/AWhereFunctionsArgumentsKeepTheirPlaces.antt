@@ -5,8 +5,8 @@
 -- which have one type. If a call exchanged them, each function would still be well typed, and would give `y` for `x`. Each lemma
 -- is then false.
 -- AnTT asks the kernel whether a clause holds (s6 §6.8), and that question doesn't see such an exchange in two places. It takes a
--- tactic's term from the first reading (R6.8.4): the first six functions. And one clause of names is read directly (R4.9.3), so nothing
--- is asked about it: the other five. tools/match-faults plants the exchange (`g2`; its T9 is `after_an_unfold`).
+-- tactic's term from the first reading (R6.8.4): the first six functions. And one clause of names is read directly (R4.9.3), so no
+-- separate question is asked about it: the other five. tools/match-faults plants the exchange (`g2`; its T9 is `after_an_unfold`).
 -- The exchanged lemmas are in reject/clauses/AWhereFunctionsArgumentsKeepTheirPlacesTwin.antt.
 
 data ℕ : Type 0 where

@@ -1,9 +1,11 @@
 -- expect: accept
+-- nf: konst
 -- By the Rattled project.
 -- SPDX-License-Identifier: Apache-2.0
 -- One clause of names is read directly (s4 R4.9.3), and the kernel isn't asked whether it holds. Both arguments have one type, so if
 -- the names were exchanged, each function would still be well typed and would give the other argument. Each lemma is then false.
--- tools/statement-faults plants that exchange for a function with the name `konst` (`v1`), so keep the name.
+-- tools/statement-faults plants that exchange only for a function with the name `konst` (`v1`). So keep the name. The line `-- nf:`
+-- turns this fixture red if nothing has it.
 -- The exchanged lemma is in reject/clauses/AClauseOfNamesKeepsTheirPlacesTwin.antt.
 
 data ℕ : Type 0 where
