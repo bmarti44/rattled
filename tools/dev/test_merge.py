@@ -5,6 +5,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import subprocess
 import tempfile
 import unittest
@@ -350,6 +351,31 @@ class MovingMain(unittest.TestCase):
         again = self.after(6, self.third, "cancelled", attempt=2, paths=[merge.TESTS], jobs=[(merge.ALL, "skipped")])
         said = self.judge(code, comments=[INTENT, JUDGE], after=[*native, *again, *green])[0]
         self.assertIn("tests.yml isn't green on main, in run 6", said, "a red one that was started again and cancelled")
+
+    def test_a_green_run_that_asked_antt_both_ways_lets_no_code_in(self):
+        """It tests nothing, though all its jobs pass. They come from the workflow, so a condition that goes missing there shows
+        here."""
+        text = (Path(merge.__file__).resolve().parents[2] / merge.TESTS).read_text(encoding="utf-8")
+        parts, jobs = re.split(r"^  ([\w-]+):\n", text.partition("\njobs:\n")[2], flags=re.MULTILINE), {}
+        for job, about in zip(parts[1::2], parts[2::2]):
+            name, when = ("".join(re.findall(rf"^    {word}: (.*)$", about, re.MULTILINE)) for word in ("name", "if"))
+            name = merge.FIRST if merge.FIRST in name else name or job  # as it is called at worst
+            jobs[name] = "skipped" if job == "trial" or "!inputs.both_ways" in when else "success"
+        self.assertEqual({jobs["both ways"], jobs["test"]}, {"success"})
+        code, _ = self.code()
+        judged, older = {"comments": [INTENT, JUDGE]}, self.after(5, self.third)
+
+        def said(jobs):
+            return self.judge(code, [PASSED[0], *jobs.items()], **judged, after=older)[0]
+
+        self.assertIn(f"it hasn't passed '{merge.FIRST}' on GitHub", said(jobs))
+        self.assertEqual(said(jobs | {merge.ALL: "success"}), "", "what would let it in")
+        # A difference between the two ways stops its commit, even beside a green run of all tests.
+        self.assertIn("both ways says failure", said(jobs | {merge.ALL: "success", "both ways": "failure"}))
+        # Main waits for its own run of all tests, and doesn't take this one for that.
+        both = self.after(9, self.third, paths=[merge.TESTS], jobs=jobs.items())
+        said = self.judge(code, **judged, after=[*self.after(5, self.third, paths=merge.NATIVE), *both])[0]
+        self.assertIn("no run of tests.yml has ended on main", said)
 
     def test_no_code_goes_in_a_day_after_the_last_green_run(self):
         judged = {"comments": [INTENT, JUDGE]}

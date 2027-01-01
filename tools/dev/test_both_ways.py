@@ -90,8 +90,8 @@ class BothWays(unittest.TestCase):
         self.assertEqual({numbers[CORE][name] for name in ("checks", "bytes")}, {2, 4_000_000_000})
         # Both checks are of one process, so its peak isn't the sum.
         self.assertEqual((numbers[CORE]["most-by-bytes-kb"], numbers[CORE]["today-us"]), (9437184, 8_000_000))
-        lines, is_whole = both_ways.report(self.rattle, 3, "0")
-        self.assertTrue(is_whole)
+        lines, fault = both_ways.report(self.rattle, 3, "0")
+        self.assertEqual(fault, "")
         self.assertIn("2 steps asked AnTT both ways, 1 of their 3 checks by the bytes first", lines[0])
         self.assertIn(f"9.0 GiB after both ways, 8.0 after one: {CORE}", lines)
         self.assertEqual(json.loads(Path("both-3.json").read_text())["steps"], found)
@@ -132,21 +132,28 @@ class BothWays(unittest.TestCase):
                 leave()
                 found, _, errors, differed = self.looked_at("//library/std:std")
                 self.assertEqual((errors, differed, list(found["wrong"])), ([f"{CORE} {expected}"], [], [CORE]))
-                lines, is_whole = both_ways.report(self.rattle, 3, "0")
-                self.assertFalse(is_whole)
+                lines, fault = both_ways.report(self.rattle, 3, "0")
+                self.assertEqual(fault, f"error: {CORE} {expected}")
                 self.assertIn(f"- NOT COMPARED: {CORE} {expected}", lines)
 
     def test_a_step_whose_two_ways_differ_says_so(self):
         """It doesn't end, so Bazel leaves nothing of it. Its mark is all that shows that this was no lack of memory."""
         self.compared("library/std/std.typing")
-        why = "antt answers a check and the bytes of its question differently: it accepts the check"
-        self.mark(CORE, more=f"question-us 7\nfault {why}")
+        why = "antt answers a check and the bytes of its question differently: it accepts both, with other interface"
+        file = self.mark(CORE, more=f"question-us 7\nfault {why}")
         found, _, *wrong = self.looked_at()
-        self.assertEqual((list(found), wrong), (["both"], [[], [f"{BIN}/{CORE}.cache: {why}"]]))
-        lines, is_whole = both_ways.report(self.rattle, 3, "0")
-        self.assertFalse(is_whole)
-        self.assertIn(f"- DIFFERENT: {BIN}/{CORE}.cache: {why}", lines)
-        self.assertEqual(json.loads(Path("both-3.json").read_text())["differed"], wrong[1])
+        self.assertEqual((list(found), wrong), (["both"], [[], [f"{CORE}: {why}"]]))
+        kept = Path(both_ways.DIFFERS, file.name.removesuffix(".ended"))
+        (file.parent / kept).mkdir(parents=True)
+        self.step("tests/a/a.verdict")  # which wasn't compared, and that matters less
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            lines, fault = both_ways.report(self.rattle, 3, "0")
+        differs = f"{CORE}: {why}, with both outputs in {kept}"
+        self.assertEqual(fault, f"error: {differs}, and 1 more")
+        self.assertIn(f"- DIFFERENT: {differs}", lines)
+        self.assertEqual(said.getvalue(), f"::error title=The two ways of asking AnTT differ::{differs}\n")
+        self.assertEqual(json.loads(Path("both-3.json").read_text())["differed"], [differs])
 
     def test_marks_that_nobody_understands_make_the_job_red(self):
         cases = {
@@ -161,9 +168,9 @@ class BothWays(unittest.TestCase):
                 self.setUp()
                 self.compared(CORE)
                 leave()
-                lines, is_whole = both_ways.report(self.rattle, 3, "0")
-                self.assertFalse(is_whole)
+                lines, fault = both_ways.report(self.rattle, 3, "0")
                 self.assertIn(expected, "\n".join(lines))
+                self.assertIn(expected, fault)
 
     def test_these_need_not_be_compared_here(self):
         self.step("library/core/core.typing", record="1" * 64 + ".taken")
@@ -280,10 +287,11 @@ class Jobs(unittest.TestCase):
     def test_named_targets_are_tested_and_take_no_earlier_proof(self):
         words, _ = self.run_by(tests.main, 1, 1, "//a:a_test")
         self.assertIn("--define=checked=keep", words)
-        words, is_red = self.run_by(tests.main, 1, 1, "--define=both_ways=0", "//a:a_test")
+        words, fault = self.run_by(tests.main, 1, 1, "--define=both_ways=0", "//a:a_test")
         self.assertEqual((words[0], [word for word in words if word.startswith("--define=checked=")]), ("test", []))
         self.assertFalse([word for word in words if word.startswith("--define=asked_once=")])
-        self.assertTrue(is_red)  # since no step went both ways
+        # Python writes what `main` returns as the last line, and ends with status 1.
+        self.assertEqual(fault, "error: no step went both ways")
         self.assertIn("no step went both ways", Path("both-1.json").read_text())
         words, said = self.run_by(tests.main, 1, 1, "--define=both_ways=0", "--define=checked=keep", "//a:a_test")
         self.assertEqual(
@@ -301,6 +309,9 @@ class Jobs(unittest.TestCase):
             keeps = rf"\n          name: both-{re.escape(proving.get(name, ''))}-\$\{{\{{ github.run_attempt \}}\}}( #.*)?\n"
             keeps += r"          path: both-\*\.json\n          if-no-files-found: error\n"
             self.assertEqual(len(re.findall(keeps, steps)), name in proving, name)
+            keeps = f"\n          name: {both_ways.DIFFERS}-{proving.get(name, '1')}-${{{{ github.run_attempt }}}}\n"
+            keeps += f"          path: rattle/{both_ways.MARKS}/{both_ways.DIFFERS}\n"
+            self.assertEqual(steps.count(keeps), name in (*proving, "trial"), name)
         # The last job of all tests lets a merge go on and later runs take the proofs. The one of such a run has another name.
         for name in ("same-compiler", "model", "all-tests"):
             [when] = re.findall(r"^    if: .*$", jobs[name], re.MULTILINE)
@@ -312,8 +323,9 @@ class Jobs(unittest.TestCase):
             self.assertRegex(
                 steps[name], r"\n        if: \$\{\{ !cancelled\(\) && steps.checkout.outcome == 'success'( && .*)? \}\}\n"
             )
-        for command in ("both_ways.py compare both found", "shares.py compare found", "arm64_shares.py compare loads"):
-            self.assertEqual(last.count(f"\n        run: python3 tools/ci/{command}\n"), 1)
+        # Whoever opens the last job sees at its end which step differs, and in what.
+        commands = ["shares.py compare found", "arm64_shares.py compare loads", "both_ways.py compare both found"]
+        self.assertEqual(re.findall(r"\n        run: python3 tools/ci/(.*)", last), commands)
         # The test jobs look for earlier proofs only if they don't share, and then such a run stops at once.
         whether, *others = (
             f"\n      - name: {it}\n"
@@ -425,7 +437,8 @@ class LastJob(unittest.TestCase):
         self.attempt(10, "2", self.data())
         self.compare()
         self.attempt(9, "2", dict(self.data(), differed=["a step: it accepts the bytes"]))
-        self.is_red("2: a step: it accepts the bytes")
+        self.reports["1"] = dict(self.data(), errors=["the machine was full"])
+        self.is_red("error: a step: it accepts the bytes (in the artifact differs-2-9), and 1 more")
 
 
 if __name__ == "__main__":

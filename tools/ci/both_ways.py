@@ -21,7 +21,8 @@ The turn, 0 or 1, says which half of the questions goes by its bytes first. Both
 each question has gone each way in a process that had nothing of the other yet.
 
 If the two ways ever differ, the run stays red, also after a job that was started again: each attempt keeps its report, and no
-attempt may have found such a fault. Only a new commit can mend it.
+attempt may have found such a fault. Only a new commit can mend it. The last words of the job name the step and what differs. Both
+outputs are in the artifact differs-PART-ATTEMPT, of the first few such steps of a job.
 
 A run never asks for this on main or a tag, and verdict.sh, a release and the recheck don't know the option.
 """
@@ -38,6 +39,7 @@ import earlier
 
 ASKED = "--define=both_ways="
 MARKS = "build/questions"
+DIFFERS = "differs"  # the folder below that with both outputs, and the start of the artifact's name
 BOTH, AXIOM = "both", "it may rest on an axiom"
 KINDS = ("contracts", "typing", "linked-theorem", "theorem", "verdict")
 # The first part of a run proves a whole compiler, which needs them all.
@@ -116,7 +118,7 @@ def key_of(output):
 
 def marks(rattle):
     """What each check said: the folder in which it wrote, how it was answered, its numbers, and what differed."""
-    for file in sorted((rattle / MARKS).iterdir()):
+    for file in sorted(it for it in (rattle / MARKS).iterdir() if it.name != DIFFERS):
         if not (match := MARK.fullmatch(file.name)):
             raise ValueError(f"unknown mark {file.name}")
         place, how, *lines = [*file.read_text(encoding="utf-8").splitlines(), "", ""][: None if match[2] else 2]
@@ -137,12 +139,15 @@ def marks(rattle):
                 fault = rest
             elif word == "unnamed":
                 numbers.update([line])
-            elif word != "left":
+            elif word not in ("left", "unkept"):
                 raise ValueError(f"the mark {file.name} has the unknown line {line!r}")
         if not match[2]:
             why = ["it began and didn't end"]
         elif how not in ("both, by the bytes first", "both, by the bytes last") and (how != "today" or not why):
             raise ValueError(f"the mark {file.name} doesn't say how the check was answered, but {how!r}")
+        kept = file.name.removesuffix(".ended")
+        if fault and (rattle / MARKS / DIFFERS / kept).is_dir():
+            fault += f", with both outputs in {DIFFERS}/{kept}"
         yield place, "; ".join(why) or BOTH, numbers + Counter({"checks": 1, how: 1}), fault
 
 
@@ -164,7 +169,8 @@ def looked_at(rattle, once, axioms):
     said, counted, found, numbers, errors, differed = {}, {}, {}, {}, [], []
     for place, how, its, fault in marks(rattle):
         if fault:  # which ended the step
-            differed.append(f"{place}: {fault}")
+            step = re.sub(r"^bazel-out/[^/]+/bin/|\.cache$", "", place)
+            differed.append(f"{step}: {fault}")
             continue
         said.setdefault(place, set()).add(how)
         add(counted.setdefault(place, Counter()), its)
@@ -195,7 +201,7 @@ def looked_at(rattle, once, axioms):
 
 
 def report(rattle, part, asked, once=()):
-    """Writes both-PART.json. Returns what there is to say of it, and whether each step was compared that had to be."""
+    """Writes both-PART.json. Returns what there is to say of it, and then the worst fault, if there is any."""
     file = Path(f"both-{part}.json")
     file.unlink(missing_ok=True)
     try:
@@ -205,7 +211,15 @@ def report(rattle, part, asked, once=()):
     numbers = {step: its for step, its in numbers.items() if its}
     data = {"turn": asked, "errors": errors, "differed": differed, "steps": found, "numbers": numbers}
     file.write_text(json.dumps(data, sort_keys=True), encoding="utf-8")
-    return said_of([data]) + faults(errors, differed), not errors and not differed
+    return said_of([data]) + faults(errors, differed), last_words(errors, differed)
+
+
+def last_words(errors, differed):
+    """An error for the end of a job's log. A difference stands on the run's page too, since it's what such a run looks for."""
+    if differed:
+        print(f"::error title=The two ways of asking AnTT differ::{differed[0]}")
+    more = len(differed) + len(errors) - 1
+    return f"error: {[*differed, *errors][0]}{f', and {more} more' if more else ''}" if more >= 0 else ""
 
 
 def faults(errors, differed):
@@ -270,7 +284,12 @@ def compare(folder, found):
         name, _, attempt = file.parent.name.removeprefix("both-").rpartition("-")
         attempts.setdefault(name, {})[int(attempt)] = json.loads(file.read_text(encoding="utf-8"))
     reports = {name: its[max(its)] for name, its in sorted(attempts.items())}
-    differed = [f"{name}: {it}" for name, its in sorted(attempts.items()) for data in its.values() for it in data["differed"]]
+    differed = [
+        f"{it} (in the artifact {DIFFERS}-{name}-{attempt})"
+        for name, its in sorted(attempts.items())
+        for attempt, data in sorted(its.items())
+        for it in data["differed"]
+    ]
     [results] = Path(found).glob("results-1-of-*.json")
     parts = [str(part) for part in range(1, int(results.stem.rpartition("-")[2]) + 1)]
     # The same path is another step in another group, since that is for another target.
@@ -284,8 +303,8 @@ def compare(folder, found):
     for group in groups:
         errors += uncompared([reports[name] for name in group if name in reports])
     earlier.tell("\n".join(said_of(reports.values()) + faults(errors, differed)))
-    if all_faults := differed + errors:
-        raise SystemExit(f"error: {len(all_faults)} faults. {all_faults[0]}")
+    if words := last_words(errors, differed):
+        raise SystemExit(words)
 
 
 if __name__ == "__main__":

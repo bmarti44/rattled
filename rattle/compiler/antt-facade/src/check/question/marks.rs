@@ -6,6 +6,8 @@
 //! The file is called `NAME.XXXXXXXX`, where NAME is that of the question, or `none`. It is there before antt is asked, and once
 //! the check is through, the name ends in `.ended`, also if the two ways differ. The first line is the folder in which the check
 //! writes, and the second says how it is answered. Each other line has a word and then what that says.
+//!
+//! What the two ways left if they differ is in the folder `differs`, below the mark's name.
 
 use std::fs::File;
 use std::fs::OpenOptions;
@@ -25,6 +27,9 @@ pub(super) fn folder() -> Option<PathBuf> {
     std::env::var_os(FOLDER).map(PathBuf::from)
 }
 
+/// A fault of ours can make all steps differ, and a few of them say enough. Some leave over a gigabyte.
+const MOST_KEPT: usize = 3;
+
 pub(super) struct Mark(Option<PathBuf>);
 
 impl Mark {
@@ -39,6 +44,21 @@ impl Mark {
         // Whoever looks in between sees a whole mark or none.
         std::fs::rename(new, &mark)?;
         Ok(Mark(Some(mark)))
+    }
+
+    /// A new folder for what this check leaves, unless there is no mark or there are enough of them.
+    pub(super) fn place_to_keep(&self) -> io::Result<Option<PathBuf>> {
+        let Some(mark) = &self.0 else {
+            return Ok(None);
+        };
+        let all = mark.with_file_name("differs");
+        std::fs::create_dir_all(&all)?;
+        if all.read_dir()?.count() >= MOST_KEPT {
+            return Ok(None);
+        }
+        let place = all.join(mark.file_name().unwrap_or_default());
+        std::fs::create_dir(&place)?;
+        Ok(Some(place))
     }
 
     pub(super) fn end(self, lines: &[String]) -> io::Result<()> {
