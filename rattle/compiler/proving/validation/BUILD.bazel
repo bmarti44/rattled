@@ -1,6 +1,5 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project to use the caller's pool for validation.
 
 load("//bazel:rules.bzl", "rattle_library")
 load("//tests:defs.bzl", "theorem_test")
@@ -15,7 +14,6 @@ rattle_library(
         "//compiler/antt",
         "//compiler/base",
         "//compiler/lemmas/goals:goal_lemmas",
-        "//compiler/pool",
         "//compiler/proving/descriptions",
         "//compiler/proving/statements",
         "//compiler/types",

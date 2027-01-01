@@ -129,7 +129,13 @@ pub fn modules<'a>(
             own.push(closed.expect(it.id));
         }
     }
-    let (choices, faults) = validation::choices_for(&own, summaries, pool);
+    let bounds = pool.map(
+        &own,
+        |item|
+            panics_only_if { ⊥ }
+        { validation::bounds(*item, summaries) },
+    );
+    let (choices, faults) = validation::choices_for(&own, summaries, bounds);
     for (_, fault) in &faults {
         errors.push(String::from(fault.message()));
     }

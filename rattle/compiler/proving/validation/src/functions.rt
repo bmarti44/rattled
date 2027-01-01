@@ -30,6 +30,7 @@ pub struct Bounds {
     pub idle: Result<Vec<String>, Error>,
 }
 
+/// Only these names need scopes of their own, which can be built in any order and on any thread.
 pub fn bounds(item: ItemRef<'_>, summaries: &Summaries) -> Bounds {
     let mut names = Bounds {
         dangling: Ok(Vec::new()),

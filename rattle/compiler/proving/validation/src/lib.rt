@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: it works on every target with 64 bits.
-// The caller's workers can compute the independent function bounds.
+// The caller computes each function's bounds, so that it can share them among its workers.
 
 //! Proves that each statement is what its item's description means. antt checks the proofs, so this isn't
 //! trusted.
@@ -17,18 +17,19 @@ mod futures;
 use antt::Term;
 use base::ItemId;
 use descriptions::{Choices, Kind};
+pub use functions::{Bounds, bounds};
 pub use futures::{members_of, pick};
-use pool::Pool;
 use statements::{Error, Summaries, if_stated};
 use std::collections::{BTreeMap, BTreeSet};
 use types::{ItemRef, KindRef, OwnerRef};
 
 /// What `compiler/proving/statements` picked for these items, which are all of one crate.
+/// It takes the [`bounds`] of each item, in the same order.
 /// It also gives each item that has a fault, and so lacks its choices.
 pub fn choices_for(
     items: &[ItemRef<'_>],
     summaries: &Summaries,
-    pool: &Pool,
+    bounds: Vec<Bounds>,
 ) -> (Choices, Vec<(ItemId, Error)>) {
     let mut choices = Choices {
         late_lifetimes: BTreeMap::new(),
@@ -57,14 +58,7 @@ pub fn choices_for(
         }
     }
 
-    // Only these names depend on scopes we can build independently. Apply the choices and
-    // report faults in item order, including when several impls name the same trait.
-    let bounds = pool.map(
-        items,
-        |item|
-            panics_only_if { ⊥ }
-        { functions::bounds(*item, summaries) },
-    );
+    // In item order, also when several impls name the same trait.
     let mut faults = Vec::new();
     for (&item, names) in items.iter().zip(bounds) {
         if let Err(fault) = add_choices(&mut choices, item, &described, summaries, names) {
@@ -79,7 +73,7 @@ fn add_choices(
     item: ItemRef<'_>,
     described: &[ItemId],
     summaries: &Summaries,
-    names: functions::Bounds,
+    names: Bounds,
 ) -> Result<(), Error> {
     let id = item.id();
     match &item.kind() {
