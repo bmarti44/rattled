@@ -1,0 +1,13 @@
+diff --git a/rattle/compiler/proving/goals/src/plan.rt b/rattle/compiler/proving/goals/src/plan.rt
+index 9517ae2850..f7f08d2dd1 100644
+--- a/rattle/compiler/proving/goals/src/plan.rt
++++ b/rattle/compiler/proving/goals/src/plan.rt
+@@ -350,7 +350,7 @@ impl<'a> Plan<'a> {
+             inherited: BTreeMap::new(),
+             system_calls: system_calls::find_declarations(items),
+             offered: BTreeMap::new(),
+-            has_opaque: opaque::is_any_opaque(&all),
++            has_opaque: all.is_empty() && opaque::is_any_opaque(&all),
+         })
+     }
+ 
