@@ -479,9 +479,11 @@ class Take(Case):
         lines.insert(2, {"type": "GENERATED_FILE", "generatedFile": {"name": "//a:made", "generatingRule": "//a:a"}})
         with (
             mock.patch.object(shares.tests, "query", return_value=[*map(json.dumps, lines)]),
-            mock.patch.object(shares.tests, "labels_of", return_value=["//t:t_test"]),
+            mock.patch.object(shares.tests, "labels_of", return_value=["//t:t_test"]) as labels,
             mock.patch.object(shares, "table", return_value=groups),
         ):
+            self.assertEqual(shares.needed(1, 17), {CRATE, "//d:d"})
+            labels.return_value = [shares.BEFORE_PROOFS, "//t:t_test"]  # the part that builds it needs no proof for that either
             self.assertEqual(shares.needed(1, 17), {CRATE, "//d:d"})
 
     def test_who_may_still_hand_something_over(self):

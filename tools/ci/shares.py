@@ -282,9 +282,10 @@ def needed(part, parts):
     """The crates in the table that this part's targets need.
 
     A query follows both branches of a `select`, and one of them has BEFORE_PROOFS for nearly every test. That needs 51 of these
-    crates, and never a proof of them. So go down by hand and leave it out.
+    crates, and never a proof of them. So go down by hand and leave it out, also in the part that builds it: in run 53114260998
+    that one waited for 56 crates that no step of it used.
     """
-    waiting = tests.labels_of(int(part), int(parts))
+    waiting = [label for label in tests.labels_of(int(part), int(parts)) if label != BEFORE_PROOFS]
     below = {}
     for line in tests.query(f"deps(set({' '.join(waiting)}))", *GRAPH, check=False):
         target = json.loads(line)  # a rule, a file that a rule makes, or one of the sources, below which there is nothing
