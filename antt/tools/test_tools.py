@@ -566,15 +566,18 @@ class Faults(unittest.TestCase):
             (-9, True, "1 (e2,e3@BOOM:boom:in-a-broken-run)"),
             (1, True, "1 (e2,e3@BOOM:boom:in-a-broken-run)"),
             (-9, False, ""),
+            ("timeout", True, "1 (e2,e3@BOOM:boom:in-a-broken-run)"),
+            ("timeout", False, ""),
         ):
 
             def antt(command, env, status=status, admitted=admitted, **_):
                 if env.get(tool["faults"].SWITCH) != "e2,e3" or not command[-1].startswith("BOOM"):
                     return mock.Mock(returncode=-9, stdout=b"", stderr=b"")
                 boom = {"name": "boom", "span": {"bytes": [0, 1]}, "errors": [], "status": "admitted" if admitted else "rejected"}
-                return mock.Mock(
-                    returncode=status, stdout=json.dumps({"verdict": "accepted", "declarations": [boom]}).encode(), stderr=b""
-                )
+                said = json.dumps({"verdict": "accepted", "declarations": [boom]}).encode()
+                if status == "timeout":
+                    raise subprocess.TimeoutExpired(command, 120, output=said)
+                return mock.Mock(returncode=status, stdout=said, stderr=b"")
 
             with self.subTest(status=status, admitted=admitted), tempfile.TemporaryDirectory() as work:
                 score = tool["Score"]()

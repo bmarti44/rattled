@@ -384,8 +384,11 @@ class Runs:
                 capture_output=True,
                 timeout=SECONDS_A_RUN,
             )
-        except subprocess.TimeoutExpired:
-            return {"exit": "timeout", "verdict": "no-report", "declarations": {}}
+        except subprocess.TimeoutExpired as late:
+            # It can have told of something false before. That it ended so fits no verdict.
+            ran = subprocess.CompletedProcess(
+                late.cmd, "timeout", late.stdout or b"", late.stderr or b""
+            )
         open(os.path.join(self.reports, "%s@%s.json" % (on, short)), "wb").write(
             ran.stdout
         )
