@@ -217,9 +217,7 @@ jobs:
       library: ${{ steps.shared.outputs.library }}
       sharing: ${{ steps.sharing.outputs.sharing }}
       early: ${{ steps.shared.outputs.early }}
-      layers: ${{ steps.shared.outputs.layers || steps.published.outputs.artifact-id }}
-      made: ${{ steps.start.outcome == 'success' && 'yes' || '' }} # not from what it wrote, so a lost list can't pass for none
-      fresh: ${{ steps.layers.outputs.fresh }}
+      layers: ${{ steps.shared.outputs.layers }}
       restored: ${{ steps.restore.outputs.times }}
       attempt: ${{ steps.build.outputs.attempt }} # of this job. If only others are started again, it stays as it is
     steps:
@@ -305,21 +303,6 @@ jobs:
             fi
           fi
 
-      # Never execute a finished compiler here. The assembler of a new one can check these steps while
-      # uploading the compiler and Cargo files. A failed check, including a timeout, fails this job.
-      - name: Start the base logic and the contracts through std
-        id: start
-        if: ${{ steps.sharing.outputs.sharing && steps.build.outputs.built_with && !steps.build.outputs.taken && steps.shared.outputs.early }}
-        run: |
-          cd "$GITHUB_WORKSPACE"
-          export GITHUB_OUTPUT="$RUNNER_TEMP/layers.outputs"
-          unset GITHUB_STEP_SUMMARY
-          nohup bash -c '
-            status=0
-            tools/ci/measure.py layers timeout -k 30s 12m python3 tools/ci/layers.py make || status=$?
-            echo "$status" > "$RUNNER_TEMP/layers.status"
-          ' </dev/null >"$RUNNER_TEMP/layers.log" 2>&1 &
-
       - name: Hand the compiler to the other jobs
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -346,39 +329,6 @@ jobs:
           name: ${{ steps.build.outputs.parts }}
           path: rattle/build/kept
           retention-days: 7
-          if-no-files-found: ignore
-
-      - name: Require the base logic and contracts to have finished
-        id: layers
-        if: ${{ steps.start.outcome == 'success' }}
-        run: |
-          until [[ -s "$RUNNER_TEMP/layers.status" || $SECONDS -ge 780 ]]; do sleep 1; done
-          cat "$RUNNER_TEMP/layers.log"
-          test "$(< "$RUNNER_TEMP/layers.status")" = 0
-          cat "$RUNNER_TEMP/layers.outputs" >> "$GITHUB_OUTPUT"
-
-      - name: Hand the early steps to the test parts
-        id: published
-        if: ${{ steps.layers.outputs.name }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: ${{ steps.layers.outputs.name }}
-          path: rattle/build/early-steps
-          compression-level: 0
-          retention-days: 2
-          if-no-files-found: error
-
-      - name: Keep what the early steps cost
-        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
-        continue-on-error: true # it is only for the report of what cost the most
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: costs-compiler
-          path: |
-            layers.json
-            profile-layers.gz
-            costs-layers.json.gz
-          overwrite: true
           if-no-files-found: ignore
 
   # AnTT as Bazel compiles it, for all jobs that need it. It is beside the job above, which takes longer after a change of
@@ -619,14 +569,17 @@ jobs:
         # what has arrived whole stays. 137 is for one that didn't even end at its first signal, and has that minute to do so.
         run: timeout --signal=INT --kill-after=1m 29m python3 tools/ci/shares.py take "$PART" "$PARTS" || [[ $? = 124 || $? = 137 ]]
 
-      # With a finished compiler and no usable bundle, keep part 4's fresh steps for later runs.
+      # If the compiler job found no bundle, keep these fresh steps for later runs with this compiler. Nothing in this run waits for
+      # them, so it isn't red either if they can't be kept.
       - name: Pack the early steps from the library
         id: layers
         if: ${{ env.HANDING && needs.compiler.outputs.early && !needs.compiler.outputs.layers && matrix.part == 4 }}
+        continue-on-error: true
         run: python3 tools/ci/layers.py pack
 
       - name: Keep the early steps for this compiler
         if: ${{ steps.layers.outputs.name }}
+        continue-on-error: true
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: ${{ steps.layers.outputs.name }}
@@ -1314,9 +1267,6 @@ jobs:
 
       - name: Require two equal copies made in this run for each step taken
         id: shares
-        env:
-          MADE_LAYERS: ${{ needs.compiler.outputs.made }}
-          FRESH_LAYERS: ${{ needs.compiler.outputs.fresh }}
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && needs.compiler.outputs.sharing }}
         run: python3 tools/ci/shares.py compare found
 

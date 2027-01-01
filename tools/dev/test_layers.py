@@ -1,13 +1,13 @@
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
-"""The same base logic and seven contracts, with two fresh copies even on a warm run."""
+"""The base logic and seven contracts can come from an earlier run. Two parts of this one make them afresh, always."""
 
 import contextlib
 import io
 import json
 import os
+import re
 import shutil
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -17,7 +17,7 @@ from pathlib import Path
 from unittest import mock
 
 from contexts import enter, inside
-from receipts_for_tests import leave, row, say, sha
+from receipts_for_tests import forget, leave, row, say, sha
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/ci"))
@@ -52,6 +52,7 @@ class Layers(unittest.TestCase):
             "digest": f"sha256:{KEY}",
             "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         }
+        self.bundle = json.dumps({key: self.item[key] for key in ("id", "size_in_bytes", "digest")})
 
     def outputs(self):
         return dict(line.split("=", 1) for line in Path("out").read_text().splitlines())
@@ -60,32 +61,22 @@ class Layers(unittest.TestCase):
         for step in steps:
             leave(self.root, "made", step, KEY)
 
-    def test_only_contracts_in_the_same_mode_and_no_failed_step(self):
-        self.made()
-        with mock.patch.object(subprocess, "run") as build, mock.patch.dict(os.environ, PROOF_TIMES="on"):
-            layers.make()
-            command = build.call_args.args[0]
-            self.assertTrue(build.call_args.kwargs["check"])
-            self.assertEqual([word for word in command if word.startswith("//")], ["//library/std:std"])
-            profile = f"--profile={Path('profile-layers.gz').resolve()}"  # beside what measure.py writes, for the same report
-            for word in ("--output_groups=crate_contracts", "--define=proof_times=on", shares.MODE, shares.tests.shared(), profile):
-                self.assertIn(word, command)
-            self.assertEqual(set(json.loads(self.outputs()["fresh"])), set(STEPS))
-            self.assertTrue(self.outputs()["name"].endswith("-timed"))
-            leave(self.root, "began", "other/test.contracts", KEY)
-            with self.assertRaises(ValueError):
-                layers.make()
-
-    def test_neither_missing_nor_borrowed(self):
+    def test_part_4_keeps_all_eight_steps_and_only_what_it_made(self):
         self.made(STEPS[1:])
-        with mock.patch.object(subprocess, "run"):
-            with self.assertRaises(ValueError):
-                layers.make()
-            leave(self.root, "taken", LOGIC, KEY)
-            with self.assertRaises(ValueError):
-                layers.make()
-            with self.assertRaises(ValueError):
-                layers.pack()
+        with self.assertRaisesRegex(ValueError, "missing early steps"):
+            layers.pack()
+        shutil.rmtree(self.root / layers.FOLDER)
+        leave(self.root, "taken", LOGIC, KEY)
+        with self.assertRaisesRegex(ValueError, "wasn't made once"):
+            layers.pack()
+        self.assertFalse(Path("out").exists() and "name" in self.outputs())
+        shutil.rmtree(self.root / layers.FOLDER)
+        forget(self.root)
+        self.made()
+        with mock.patch.dict(os.environ, PROOF_TIMES="on"):
+            layers.pack()
+        self.assertTrue(self.outputs()["name"].endswith("-timed"))
+        self.assertEqual(json.loads((self.root / layers.FOLDER / "given.json").read_text()).keys(), set(STEPS))
 
     def test_only_a_recent_complete_supplier_under_this_compiler_key(self):
         old = (datetime.now(timezone.utc) - timedelta(days=3)).isoformat()
@@ -103,27 +94,24 @@ class Layers(unittest.TestCase):
             complete.return_value = True
             layers.find()
             lookup.assert_called_with(layers.name())
-            self.assertEqual(json.loads(self.outputs()["layers"]), {k: self.item[k] for k in ("id", "digest", "size_in_bytes")})
+            self.assertEqual(self.outputs()["layers"], self.bundle)
 
     def test_never_offer_steps_to_the_four_makers_or_delay_the_large_build(self):
-        with mock.patch.object(layers.earlier, "get") as get:
+        with mock.patch.object(layers.target_proofs, "download") as download:
             for part in (4, 7, 9, 10, 11):
-                layers.take(str(part), "11")
-            get.assert_not_called()
+                layers.take(str(part), self.bundle)
+            download.assert_not_called()
             self.assertFalse(self.taken.exists())
 
-    def test_wrong_run_or_digest_does_not_reach_bazel(self):
-        with (
-            mock.patch.object(layers.earlier, "get", return_value=json.dumps(self.item)) as get,
-            mock.patch.object(layers.target_proofs, "download", side_effect=ValueError("wrong digest")) as download,
-        ):
-            with mock.patch.dict(os.environ, GITHUB_RUN_ID="456"):
-                layers.take("1", "11")
-            download.assert_not_called()
-            layers.take("1", "11")
-            get.assert_called_with("artifacts/11")
-            download.assert_called_once()
-            self.assertFalse(self.taken.exists())
+    def test_a_wrong_bundle_does_not_reach_bazel(self):
+        with mock.patch.object(layers.target_proofs, "download", side_effect=ValueError("wrong digest")) as download:
+            layers.take("1", self.bundle)
+            download.assert_called_once_with(json.loads(self.bundle), mock.ANY, seconds=60)
+        with mock.patch.object(layers.target_proofs.subprocess, "run") as run:
+            for source in ("", "{", "11", "[]", "{}"):  # nothing that `find` gives
+                layers.take("1", source)
+            run.assert_not_called()
+        self.assertFalse(self.taken.exists())
 
     def test_archive_checks_and_later_shares_keep_the_original_inputs(self):
         self.made()
@@ -135,11 +123,9 @@ class Layers(unittest.TestCase):
             for file in made.rglob("*"):
                 if file.is_file():
                     bundle.write(file, file.relative_to(made))
-        with (
-            mock.patch.object(layers.earlier, "get", return_value=json.dumps(self.item)),
-            mock.patch.object(layers.target_proofs, "download", side_effect=lambda _, path, **kw: shutil.copyfile(archive, path)),
-        ):
-            layers.take("1", "11")
+        copy = mock.Mock(side_effect=lambda _, path, **kw: shutil.copyfile(archive, path))
+        with mock.patch.object(layers.target_proofs, "download", copy):
+            layers.take("1", self.bundle)
         self.assertFalse(list((self.taken / LOGIC).glob("*.tar")))
         for step in STEPS[1:]:
             self.assertEqual((self.taken / step / f"{KEY}.tar").read_bytes(), b"proof")
@@ -151,73 +137,64 @@ class Layers(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             shares.install(Path("later"))
 
-    def test_even_a_missed_upload_is_compared_and_cannot_be_a_second_maker(self):
-        self.made()
-        layers.pack()
-        offered = json.loads(self.outputs()["fresh"])
-        Path("results-1-of-2.json").touch()
-        plain = row("made", "compiler/front_logic.logic")
-        early = [row("made", step, KEY, early=True) for step in STEPS]
-        say("steps-1.json", 1, plain, *early)
-        say("steps-2.json", 2, plain, *early)
-        with mock.patch.dict(os.environ, FRESH_LAYERS=json.dumps(offered)):
-            shares.compare(".")
-            say("steps-2.json", 2, plain, *early[1:])
-            with self.assertRaisesRegex(ValueError, "two parts must also make"):
-                shares.compare(".")
-        offered[LOGIC][1] = sha(b"different")
-        with mock.patch.dict(os.environ, FRESH_LAYERS=json.dumps(offered)), self.assertRaisesRegex(ValueError, "same key"):
-            shares.compare(".")
-        self.assertTrue(Path(f"{shares.receipts.STOP}.txt").exists())
+    def test_two_parts_make_all_eight_afresh_with_and_without_a_bundle(self):
+        """Parts 1 and 2 have the library in their share, and part 3 hasn't. It takes the bundle, or makes the steps too."""
 
-    def test_a_lost_list_is_red_unless_the_compiler_job_made_none(self):
-        self.made()
-        layers.pack()
-        offered = json.loads(self.outputs()["fresh"])
-        # Of two entries for one step Python would take the last, which is what the two parts made.
-        twice = f'{{"{LOGIC}": {json.dumps([KEY, sha(b"different"), 1])}, {json.dumps(offered)[1:]}'
-        offered[LOGIC][1] = sha(b"different")
-        Path("results-1-of-2.json").touch()
-        for part in (1, 2):
-            steps = [row("made", step, KEY, early=True) for step in STEPS]
-            say(f"steps-{part}.json", part, row("made", "compiler/front_logic.logic"), *steps)
-        shares.compare(".")
-        short = {step: offered[step] for step in STEPS[1:]}
-        for fresh in ("", "{}", "{", json.dumps(short), json.dumps(offered)[:-9], twice):
-            with (
-                self.subTest(fresh),
-                mock.patch.dict(os.environ, MADE_LAYERS="yes", FRESH_LAYERS=fresh),
-                self.assertRaisesRegex(ValueError, "early steps"),
-            ):
-                shares.compare(".")
-        with mock.patch.dict(os.environ, MADE_LAYERS="yes"), self.assertRaisesRegex(ValueError, "early steps"):
+        def run(taken, part=0, step="", it=None):
+            reports = {maker: {name: row("made", name, KEY, early=True) for name in STEPS} for maker in (1, 2)}
+            reports[3] = {name: row("taken" if taken else "made", name, KEY) for name in STEPS}
+            if part:
+                reports[part][step] = it
+            for name, steps in reports.items():
+                say(f"steps-{name}.json", name, row("made", "compiler/front_logic.logic"), *filter(None, steps.values()))
             shares.compare(".")
-        self.assertFalse(Path(f"{shares.receipts.STOP}.txt").exists())  # no two files differ
-        workflow = (ROOT / ".github/workflows/tests.yml").read_text()
-        self.assertIn("made: ${{ steps.start.outcome == 'success' && 'yes' || '' }}", workflow)
-        self.assertIn("MADE_LAYERS: ${{ needs.compiler.outputs.made }}", workflow)
 
-    def test_logic_and_unlisted_contracts_still_need_two_early_makers_with_the_same_key(self):
         Path("results-1-of-3.json").touch()
-        plain = row("made", "compiler/front_logic.logic")
-        for step in (LOGIC, "library/access/access.contracts"):
-            made = row("made", step, KEY, early=True)
-            say("steps-1.json", 1, plain, made)
-            say("steps-2.json", 2, plain, made)
-            say("steps-3.json", 3, plain, row("taken", step, KEY))
-            shares.compare(".")
-            say("steps-2.json", 2, plain, made._replace(early=False))
-            with self.assertRaisesRegex(ValueError, "two parts have to make"):
-                shares.compare(".")
+        stop, other = Path(f"{shares.receipts.STOP}.txt"), sha(b"another input")
+        for taken in (False, True):
+            run(taken)
+            for step in STEPS:
+                two, differ = f"two parts must make {step} before their tests", "another file with the same key"
+                cases = {
+                    "one maker is missing": (2, None, two),
+                    "one maker was late": (2, row("made", step, KEY), two),
+                    "one maker had another key": (2, row("made", step, other, early=True), two),
+                    "the makers differ": (2, row("made", step, KEY, b"wrong", early=True), differ),
+                }
+                if taken:
+                    cases["a wrong bundle"] = 3, row("taken", step, KEY, b"wrong"), differ
+                    cases["a bundle for other inputs"] = (
+                        3,
+                        row("taken", step, other),
+                        "two parts have to make with this key .* not 0",
+                    )
+                for name, (part, it, why) in cases.items():
+                    with self.subTest(name, step=step, taken=taken):
+                        with self.assertRaisesRegex(ValueError, why):
+                            run(taken, part, step, it)
+                        self.assertEqual(stop.exists(), why == differ)
+                        stop.unlink(missing_ok=True)
 
-    def test_only_first_attempt_sharing_builds_or_takes_anything(self):
-        workflow = (ROOT / ".github/workflows/tests.yml").read_text()
+    def test_no_part_waits_for_a_bundle_that_nobody_makes(self):
+        workflow = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r"layers\.py (\w+)", workflow), ["find", "take", "pack"])
         compiler = workflow.split("\n  compiler:\n")[1].split("\n  compile-antt:\n")[0]
+        # What the parts get comes from the lookup alone, which looks only if the compiler was finished before.
+        self.assertIn("      layers: ${{ steps.shared.outputs.layers }}\n", compiler)
+        self.assertIn("FINISHED: ${{ (steps.build.outputs.taken || !steps.build.outputs.built_with) && 'yes' || '' }}\n", compiler)
+        self.assertRegex(compiler, r'if \[ "\$FINISHED" \]; then\n *tools/ci/proof-lookup 30s python3 tools/ci/layers\.py find ')
         test = workflow.split("\n  test:\n")[1].split("\n  antt:\n")[0]
-        start = compiler.split("id: start\n")[1].split("\n\n")[0]
-        self.assertIn("steps.sharing.outputs.sharing && steps.build.outputs.built_with && !steps.build.outputs.taken", start)
-        self.assertNotIn("GH_TOKEN", start)
-        self.assertLess(compiler.index("layers.py make"), compiler.index("Hand the compiler to the other jobs"))
-        self.assertIn("env.HANDING && needs.compiler.outputs.layers", test)
+        steps = {name: [step] for name in ("take", "pack") for step in test.split("\n\n") if f"layers.py {name}" in step}
+        [take], [pack] = steps["take"], steps["pack"]
+        self.assertIn("if: ${{ env.HANDING && needs.compiler.outputs.layers }}\n", take)
         self.assertLess(test.index("layers.py take"), test.index("shares.py prove"))
-        self.assertIn("FRESH_LAYERS: ${{ needs.compiler.outputs.fresh }}", workflow)
+        # Only part 4 keeps them, before any test runs there, and this run goes on if it can't.
+        early = "env.HANDING && needs.compiler.outputs.early && !needs.compiler.outputs.layers && matrix.part == 4"
+        self.assertIn(f"if: ${{{{ {early} }}}}\n        continue-on-error: true\n", pack)
+        self.assertLess(test.index("shares.py prove"), test.index("layers.py pack"))
+        self.assertLess(test.index("layers.py pack"), test.index("id: tested\n"))
+        keep = test.split("- name: Keep the early steps for this compiler\n")[1].split("\n\n")[0]
+        self.assertIn("continue-on-error: true\n", keep)
+        self.assertNotRegex(
+            test.split("steps:\n", 1)[0] + workflow.split("\n  all-tests:\n")[1], "LAYERS|outputs.fresh|outputs.made"
+        )
