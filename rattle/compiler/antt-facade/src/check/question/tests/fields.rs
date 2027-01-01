@@ -22,6 +22,7 @@ use crate::check::question::own::Own;
 use crate::check::question::sum::sum;
 use crate::check::question::tests::Build;
 use crate::check::question::tests::path;
+use crate::check::question::variable;
 use crate::floors::Floor;
 use crate::floors::Floors;
 use crate::floors::TypedBy;
@@ -586,6 +587,10 @@ fn a_question_says_what_it_does_not_name() {
     assert_eq!(unnamed(|_| {}, Own::Unknown), "what the step's own folder has");
     fs::write(build.place("checked").join(IN_CACHE), "{\"of\":\"Changed\"}\n").unwrap();
     assert_eq!(unnamed(|_| {}, Own::Nothing), "a checked folder's records");
+
+    let variable = |names: &[&str]| variable(names.iter().map(|it| it.into()));
+    assert_eq!(variable(&["PATH", "ANTT_TWO", "ANTT_ONE", "RUST_ANTT_ZERO"]), Some("the variable ANTT_ONE".to_string()));
+    assert_eq!(variable(&["PATH", "RUST_ANTT"]), None);
 }
 
 #[test]

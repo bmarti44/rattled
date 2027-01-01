@@ -4,8 +4,8 @@
 //! Leaves a file for each check, which says how it was answered. ../../../../../../tools/ci/both_ways.py reads them.
 //!
 //! The file is called `NAME.XXXXXXXX`, where NAME is that of the question, or `none`. It is there before antt is asked, and once
-//! the check is through, the name ends in `.ended`. The first line is the folder in which the check writes, and the second says how
-//! it is answered. Each other line has a word and then what that says.
+//! the check is through, the name ends in `.ended`, also if the two ways differ. The first line is the folder in which the check
+//! writes, and the second says how it is answered. Each other line has a word and then what that says.
 
 use std::fs::File;
 use std::fs::OpenOptions;
@@ -21,17 +21,17 @@ use antt_text::hash::Digest;
 /// The variable that names the marks' folder. Without it there are none.
 const FOLDER: &str = "RATTLED_QUESTIONS";
 
+pub(super) fn folder() -> Option<PathBuf> {
+    std::env::var_os(FOLDER).map(PathBuf::from)
+}
+
 pub(super) struct Mark(Option<PathBuf>);
 
 impl Mark {
-    pub(super) fn begin(name: Option<Digest>, lines: &[String]) -> io::Result<Mark> {
-        match std::env::var_os(FOLDER) {
-            Some(folder) => Mark::begin_in(folder.as_ref(), name, lines),
-            None => Ok(Mark(None)),
-        }
-    }
-
-    pub(super) fn begin_in(folder: &Path, name: Option<Digest>, lines: &[String]) -> io::Result<Mark> {
+    pub(super) fn begin(folder: Option<&Path>, name: Option<Digest>, lines: &[String]) -> io::Result<Mark> {
+        let Some(folder) = folder else {
+            return Ok(Mark(None));
+        };
         let (mut file, new, ending) = new_file_in(folder)?;
         write_all(&mut file, lines)?;
         let name = name.map_or("none".to_string(), |it| it.to_hex());

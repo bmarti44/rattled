@@ -22,6 +22,7 @@ mod tests;
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
+use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -164,7 +165,7 @@ impl Question {
                 .or_else(|| unlisted(&opened, records))
                 .or_else(|| matches!(own, Own::Unknown).then(|| "what the step's own folder has".to_string()))
                 .or_else(|| (!build_is_identified()).then(|| "which build antt is".to_string()))
-                .or_else(variable),
+                .or_else(|| variable(std::env::vars_os().map(|it| it.0))),
             bytes: to.bytes,
         };
         let places = Places {
@@ -260,8 +261,8 @@ fn unlisted(opened: &[Result<Arc<Folder>, String>], records: &Records) -> Option
 }
 
 /// antt has some for its own tests. A step gets none.
-fn variable() -> Option<String> {
-    let names = std::env::vars_os().map(|it| it.0.to_string_lossy().into_owned());
-    let set = BTreeSet::from_iter(names.filter(|it| it.starts_with("ANTT_")));
-    set.first().map(|it| format!("the variable {it}"))
+fn variable(names: impl Iterator<Item = OsString>) -> Option<String> {
+    let names = names.map(|it| it.to_string_lossy().into_owned());
+    let its = BTreeSet::from_iter(names.filter(|it| it.starts_with("ANTT_")));
+    its.first().map(|it| format!("the variable {it}"))
 }

@@ -13,6 +13,7 @@ use antt_elab::session::Archive;
 use antt_elab::session::FileBelow;
 use antt_terms::StackBudget;
 
+use crate::check::FAULT;
 use crate::check::question::Places;
 use crate::check::question::Question;
 use crate::check::question::both::ask;
@@ -20,11 +21,11 @@ use crate::check::question::both::both_ways;
 use crate::check::question::both::compared;
 use crate::check::question::both::difference;
 use crate::check::question::folder::LIST;
+use crate::check::question::marks::Mark;
 use crate::check::question::own::Own;
 use crate::check::question::tests::Build;
 use crate::check::question::tests::IS_SMALL;
 use crate::check::question::tests::path;
-use crate::check::FAULT;
 use crate::check::report_of;
 use crate::check::run;
 use crate::interface::Head;
@@ -62,11 +63,16 @@ fn taken_apart(project: &Project) -> (Question, Places) {
     Question::of(project, &Own::Nothing).unwrap()
 }
 
+/// Asks both ways, and leaves no mark.
+fn unmarked(project: Project, folder: &Path, threads: usize, by_bytes_first: bool) -> Result<Report, String> {
+    both_ways(project, folder, threads, None, |_| by_bytes_first)
+}
+
 /// Asks one project as today, and another question by its bytes.
-fn against(build: &Build, project: Project, (question, places): (&Question, Places), own: &str) -> Result<Report, String> {
+fn against(build: &Build, project: Project, question: (Question, Places), own: &str) -> Result<Report, String> {
     let (folder, second) = (build.place(own), build.place(&format!("{own}-second")));
     fs::create_dir_all(&second).unwrap();
-    compared(project, (question, places), (&folder, &second), 2, own.ends_with("first"), &mut Vec::new())
+    compared(project, question, (&folder, &second), 2, own.ends_with("first"), &mut Vec::new())
 }
 
 fn first_error(report: &Report) -> (u32, &str) {
@@ -129,7 +135,7 @@ fn asking_both_ways_changes_neither_the_answer_nor_the_files() {
         assert_eq!(today.is_accepted(), is_accepted, "{name}: {:?}", today.0.as_ref().err());
         for first in [false, true] {
             let own = format!("{name}-{first}");
-            let report = both_ways(project(), &build.place(&own), 2, |_| first).unwrap();
+            let report = unmarked(project(), &build.place(&own), 2, first).unwrap();
             assert_eq!(difference(&today, &report, (&build.place(name), &build.place(&own))), None, "{own}");
             assert!(build.files_in(name) == build.files_in(&own), "{own}");
         }
@@ -143,7 +149,7 @@ fn asking_both_ways_changes_neither_the_answer_nor_the_files() {
     let closed = build.place("closed");
     fs::create_dir_all(closed.join("own")).unwrap();
     fs::set_permissions(&closed, fs::Permissions::from_mode(0o555)).unwrap();
-    let report = both_ways(build.over("checked", IS_SMALL), &closed.join("own"), 2, |_| false);
+    let report = unmarked(build.over("checked", IS_SMALL), &closed.join("own"), 2, false);
     fs::set_permissions(&closed, fs::Permissions::from_mode(0o755)).unwrap();
     assert!(report.unwrap().is_accepted());
 
@@ -151,7 +157,7 @@ fn asking_both_ways_changes_neither_the_answer_nor_the_files() {
     let odd = build.place("odd");
     fs::create_dir_all(&odd).unwrap();
     std::os::unix::fs::symlink("/dev/null", odd.join("device")).unwrap();
-    assert!(both_ways(build.over("checked", IS_SMALL), &odd, 2, |_| false).unwrap().is_accepted());
+    assert!(unmarked(build.over("checked", IS_SMALL), &odd, 2, false).unwrap().is_accepted());
 
     let left = build.place("").read_dir().unwrap().map(|it| it.unwrap().file_name().into_string().unwrap());
     assert_eq!(left.filter(|it| it.contains("by-bytes")).count(), 0);
@@ -186,7 +192,7 @@ fn another_place_changes_no_question_and_still_places_its_errors() {
         assert_eq!(question.unnamed, None);
         names.push(question.name);
         for first in [false, true] {
-            let report = both_ways(project(), &build.place(&format!("above-{first}")), 2, |_| first).unwrap();
+            let report = unmarked(project(), &build.place(&format!("above-{first}")), 2, first).unwrap();
             let (at, message) = first_error(&report);
             assert_eq!(at, location_id);
             assert!(message.contains("omega"), "{message}");
@@ -209,8 +215,8 @@ fn a_text_is_another_question_as_a_lemma_and_only_a_lemma_may_choose() {
     let (lemma, spec) = ("../lemmas", "Lemmas");
     assert!(taken_apart(&project(lemma)).0.name != taken_apart(&project(spec)).0.name);
     for first in [false, true] {
-        assert!(both_ways(project(lemma), &build.place(&format!("lemma-{first}")), 2, |_| first).unwrap().is_accepted());
-        let refused = both_ways(project(spec), &build.place(&format!("spec-{first}")), 2, |_| first).unwrap();
+        assert!(unmarked(project(lemma), &build.place(&format!("lemma-{first}")), 2, first).unwrap().is_accepted());
+        let refused = unmarked(project(spec), &build.place(&format!("spec-{first}")), 2, first).unwrap();
         assert!(first_error(&refused).1.contains("chooses a value that others read"));
     }
 }
@@ -245,11 +251,10 @@ fn a_writer_that_loses_what_a_no_hangs_on_is_found_out() {
             };
             let (question, places) = taken_apart(&less());
             let lost = Question { bytes: question.bytes, ..taken_apart(&whole()).0 };
-            let why = against(&build, whole(), (&lost, places), &format!("{field}-sums-{order}")).err().unwrap();
+            let why = against(&build, whole(), (lost, places), &format!("{field}-sums-{order}")).err().unwrap();
             assert_eq!(why, format!("the bytes of a question lack some of the project's `{field}`"));
 
-            let (question, places) = taken_apart(&less());
-            let why = against(&build, whole(), (&question, places), &format!("{field}-{order}")).err().unwrap();
+            let why = against(&build, whole(), taken_apart(&less()), &format!("{field}-{order}")).err().unwrap();
             assert!(why.contains("differently: it accepts the bytes, and refuses the check with"), "{why}");
         }
     }
@@ -261,8 +266,7 @@ fn any_difference_is_an_error() {
     let build = with_logic("differs");
     let of = |text: &str| taken_apart(&build.over("checked", text));
     let differs = |text: &str, other: &str, own: &str, expected: &str| {
-        let (question, places) = of(other);
-        let why = against(&build, build.over("checked", text), (&question, places), own).err().unwrap();
+        let why = against(&build, build.over("checked", text), of(other), own).err().unwrap();
         assert!(why.contains(expected), "{why}");
     };
     differs(IS_SMALL, IS_BELOW, "no", "it accepts the check, and refuses the bytes with");
@@ -282,7 +286,7 @@ fn each_way_may_name_its_own_folder_and_no_other() {
         let own = build.place(&format!("own-{first}"));
         fs::create_dir_all(&own).unwrap();
         fs::write(own.join(FAULT), "").unwrap();
-        let report = both_ways(build.over("checked", IS_SMALL), &own, 2, |_| first).unwrap();
+        let report = unmarked(build.over("checked", IS_SMALL), &own, 2, first).unwrap();
         assert!(first_error(&report).1.ends_with(&format!("; remove {}", own.display())));
     }
 
@@ -331,7 +335,7 @@ fn a_checked_folder_that_is_not_as_listed_makes_the_two_differ() {
             fs::remove_dir_all(build.place("checked")).unwrap();
             copy(&kept, &build.place("checked"));
             change(&build.place("checked"));
-            let why = both_ways(build.over("checked", IS_SMALL), &build.place(&format!("{name}-{first}")), 2, |_| first);
+            let why = unmarked(build.over("checked", IS_SMALL), &build.place(&format!("{name}-{first}")), 2, first);
             let why = why.err().unwrap();
             assert!(why.contains("accepts the check, and refuses the bytes") && why.contains("isn't the file that"), "{why}");
         }
@@ -341,7 +345,7 @@ fn a_checked_folder_that_is_not_as_listed_makes_the_two_differ() {
     fs::remove_dir_all(build.place("checked")).unwrap();
     copy(&kept, &build.place("checked"));
     fs::write(build.place("checked").join("Logic.Stray.oantt"), "nothing").unwrap();
-    assert!(both_ways(build.over("checked", IS_SMALL), &build.place("stray"), 2, |_| false).unwrap().is_accepted());
+    assert!(unmarked(build.over("checked", IS_SMALL), &build.place("stray"), 2, false).unwrap().is_accepted());
 }
 
 /// The bytes name each interface by its hash and its place in the order.
@@ -364,7 +368,7 @@ fn an_interface_in_anothers_place_is_found_out() {
     };
     let (question, mut places) = taken_apart(&project());
     places.interfaces.swap(0, 1);
-    let why = against(&build, project(), (&question, places), "last").err().unwrap();
+    let why = against(&build, project(), (question, places), "last").err().unwrap();
     assert_eq!(why, "the bytes of a question lack some of the project's `interfaces`");
 }
 
@@ -405,7 +409,7 @@ fn threads_and_stacks_change_no_yes() {
     let of_one = build.check(build.over("checked", IS_SMALL), "one").unwrap();
     for threads in [1, 4, 12] {
         let own = format!("threads-{threads}");
-        let report = both_ways(build.over("checked", IS_SMALL), &build.place(&own), threads, |_| threads == 4).unwrap();
+        let report = unmarked(build.over("checked", IS_SMALL), &build.place(&own), threads, threads == 4).unwrap();
         assert_eq!(report.interface(), of_one);
         assert!(build.files_in("one") == build.files_in(&own), "{threads}");
     }
@@ -436,7 +440,7 @@ fn what_a_steps_own_folder_has_is_part_of_its_question() {
         let (question, _) = Question::of(&build.over("checked", text), &own).unwrap();
         (own.to_string(), question.unnamed.is_none().then_some(question.name))
     };
-    let both = |text: &str| both_ways(build.over("checked", text), &own, 2, |_| false).unwrap();
+    let both = |text: &str| unmarked(build.over("checked", text), &own, 2, false).unwrap();
 
     let (state, first) = named(IS_SMALL);
     assert_eq!(state, "nothing");
@@ -482,7 +486,7 @@ fn a_folder_that_an_earlier_step_listed_is_named_by_its_list() {
         project.check_whole("Logic");
         project
     };
-    assert!(both_ways(whole(), &more, 2, |_| true).unwrap().is_accepted());
+    assert!(unmarked(whole(), &more, 2, true).unwrap().is_accepted());
 
     for change in ["stray", "Logic.Limit.oantt"] {
         fs::remove_dir_all(&more).unwrap();
@@ -490,4 +494,105 @@ fn a_folder_that_an_earlier_step_listed_is_named_by_its_list() {
         fs::write(more.join(change), "something").unwrap();
         assert_eq!(state(), "unknown", "{change}");
     }
+}
+
+/// What each mark in a folder says, after the file's name without what makes it the only one of its name.
+fn marks_in(folder: &Path) -> Vec<(String, Vec<String>)> {
+    let marks = folder.read_dir().unwrap().map(|it| it.unwrap().path());
+    let mut found = Vec::from_iter(marks.map(|it| {
+        let name = it.file_name().unwrap().to_str().unwrap();
+        let (name, rest) = name.split_once('.').unwrap();
+        let (_, ending) = rest.split_at_checked(8).unwrap();
+        (format!("{name}{ending}"), fs::read_to_string(&it).unwrap().lines().map(String::from).collect())
+    }));
+    found.sort();
+    found
+}
+
+/// tools/ci/both_ways.py counts by these whether each check was compared, so none may look like another.
+#[test]
+fn a_mark_says_how_a_check_was_answered_and_what_that_took() {
+    let build = with_logic("marks");
+    let marks = build.place("marks");
+    let only_mark = |project: Project, own: &str, first: bool| {
+        _ = fs::remove_dir_all(&marks);
+        fs::create_dir(&marks).unwrap();
+        let report = both_ways(project, &build.place(own), 2, Some(&marks), |_| first).unwrap();
+        let [(name, lines)] = marks_in(&marks).try_into().unwrap();
+        assert_eq!(lines[0], build.folder(own));
+        (report.is_accepted(), name, lines[1..].to_vec())
+    };
+    let first_words = |lines: &[String]| {
+        let words = Vec::from_iter(lines.iter().map(|it| it.split(' ').next().unwrap().to_string()));
+        Vec::from_iter(words.into_iter().filter(|it| !it.ends_with("-kb")))
+    };
+    for (own, text, is_accepted) in [("yes", IS_SMALL, true), ("no", IS_BELOW, false)] {
+        let question = taken_apart(&build.over("checked", text)).0;
+        for (first, order) in [(false, "both, by the bytes last"), (true, "both, by the bytes first")] {
+            let (accepted, name, lines) = only_mark(build.over("checked", text), &format!("{own}-{first}"), first);
+            assert_eq!((accepted, name), (is_accepted, format!("{}.ended", question.name.to_hex())));
+            assert_eq!((lines[0].as_str(), &lines[2]), (order, &format!("bytes {}", question.bytes.len())));
+            assert_eq!(first_words(&lines[1..]), ["question-us", "bytes", "today-us", "project-us", "by-bytes-us", "compared"]);
+            let words = Vec::from_iter(lines.last().unwrap().split(' '));
+            let [_, bytes, "bytes", "of", "a", "checked", "folder", "in", took, "us"] = words[..] else { panic!("{lines:?}") };
+            assert!(bytes.parse::<u64>().unwrap() > 0 && took.parse::<u64>().is_ok());
+        }
+    }
+
+    // No name stands for all that these read. They're compared all the same.
+    let (accepted, name, lines) = only_mark(build.over("nowhere", IS_SMALL), "unlisted", false);
+    assert_eq!((accepted, name.as_str()), (true, "none.ended"));
+    assert!(lines[0] == "both, by the bytes last" && lines[1].starts_with("unnamed the files of a checked folder: "), "{lines:?}");
+
+    // And these aren't.
+    let mut assuming = build.over("checked", IS_SMALL);
+    assuming.accept_axiom("Prim.Axiom.lem");
+    let expected = ["today", "why it may rest on an axiom"].map(String::from).to_vec();
+    assert_eq!(only_mark(assuming, "assuming", false), (true, "none.ended".to_string(), expected));
+
+    // A step that can't say how it was answered doesn't end well.
+    fs::remove_dir_all(&marks).unwrap();
+    for name in ["checked", "nowhere"] {
+        let why = both_ways(build.over(name, IS_SMALL), &build.place("markless"), 2, Some(&marks), |_| false);
+        assert!(why.err().unwrap().starts_with("can't leave a mark: "));
+    }
+}
+
+#[test]
+fn a_mark_says_that_the_two_ways_differ() {
+    let build = with_logic("faults");
+    for first in [false, true] {
+        let (own, marks) = (format!("own-{first}"), build.place(&format!("marks-{first}")));
+        fs::create_dir(&marks).unwrap();
+        // Something writes beside antt, but only in the second folder.
+        let disturbed = |_: &Question| {
+            let mut beside = build.place("").read_dir().unwrap().map(|it| it.unwrap().path());
+            let second = beside.find(|it| it.to_str().unwrap().contains(&format!("{own}.by-bytes-"))).unwrap();
+            fs::write(second.join("stray"), "").unwrap();
+            first
+        };
+        let why = both_ways(build.over("checked", IS_SMALL), &build.place(&own), 2, Some(&marks), disturbed).err().unwrap();
+        assert!(why.contains("differently: only one of them leaves the file stray (see "), "{why}");
+        let [(name, lines)] = marks_in(&marks).try_into().unwrap();
+        assert!(name.ends_with(".ended"));
+        assert_eq!(lines.last(), Some(&format!("fault {why}")));
+        // Its numbers are there too, and both folders.
+        assert!(lines.iter().any(|it| it.starts_with("by-bytes-us ")));
+        assert!(build.place(&own).is_dir() && lines[0] == build.folder(&own));
+    }
+}
+
+/// Nobody can say more of a process that was stopped.
+#[test]
+fn a_mark_is_there_before_the_answer_and_beside_others_of_its_name() {
+    let build = Build::new("two-marks");
+    let marks = build.place("marks");
+    fs::create_dir(&marks).unwrap();
+    let begin = |line: &str| Mark::begin(Some(&marks), None, &[line.to_string()]).unwrap();
+    let (stopped, ended) = (begin("one"), begin("two"));
+    let lines = |of: &[&str]| Vec::from_iter(of.iter().map(|it| it.to_string()));
+    assert_eq!(marks_in(&marks), [("none".to_string(), lines(&["one"])), ("none".to_string(), lines(&["two"]))]);
+    ended.end(&["three\nand four".to_string()]).unwrap();
+    drop(stopped);
+    assert_eq!(marks_in(&marks), [("none".to_string(), lines(&["one"])), ("none.ended".to_string(), lines(&["two", "three and four"]))]);
 }

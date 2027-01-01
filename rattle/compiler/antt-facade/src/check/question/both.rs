@@ -21,6 +21,7 @@ use std::time::Instant;
 
 use crate::check::question::Places;
 use crate::check::question::Question;
+use crate::check::question::marks;
 use crate::check::question::marks::Mark;
 use crate::check::question::own::Own;
 use crate::check::question::own::files_below;
@@ -67,18 +68,19 @@ impl Turn {
 }
 
 pub(in crate::check) fn check(project: Project, folder: PathBuf, threads: usize, turn: Turn) -> Report {
-    let asked = both_ways(project, &folder, threads, |it| turn.has_first(it));
+    let asked = both_ways(project, &folder, threads, marks::folder().as_deref(), |it| turn.has_first(it));
     asked.unwrap_or_else(|why| crate::stacks::end(&why))
 }
 
-/// The error is that the two differ, or that no mark can be left.
+/// The error is that the two differ, or that no mark can be left in `marks`.
 pub(super) fn both_ways(
     project: Project,
     folder: &Path,
     threads: usize,
+    marks: Option<&Path>,
     by_bytes_first: impl Fn(&Question) -> bool,
 ) -> Result<Report, String> {
-    let began = Instant::now();
+    let (began, before) = (Instant::now(), held("before"));
     let own = Own::of(folder).unwrap_or(Own::Unknown);
     let parts = Question::of(&project, &own);
     let parts = parts.and_then(|it| Ok((it, copy_of(folder).map_err(cannot("copy", folder))?)));
@@ -87,7 +89,7 @@ pub(super) fn both_ways(
     let ((question, places), second) = match parts {
         Ok(parts) => parts,
         Err(why) => {
-            let mark = Mark::begin(None, &[place, "today".to_string(), format!("why {why}")]).map_err(no_mark)?;
+            let mark = Mark::begin(marks, None, &[place, "today".to_string(), format!("why {why}")]).map_err(no_mark)?;
             let report = ask(project, folder, threads);
             own.then(folder, None);
             mark.end(&[]).map_err(no_mark)?;
@@ -100,10 +102,18 @@ pub(super) fn both_ways(
     let order = if by_bytes_first { "both, by the bytes first" } else { "both, by the bytes last" };
     let mut lines = vec![place, order.to_string()];
     lines.extend(question.unnamed.iter().map(|it| format!("unnamed {it}")));
-    let mark = Mark::begin(name, &lines).map_err(no_mark)?;
+    let mark = Mark::begin(marks, name, &lines).map_err(no_mark)?;
 
     let mut lines = vec![took("question", began), format!("bytes {}", question.bytes.len())];
-    let report = compared(project, (&question, places), (folder, &second), threads, by_bytes_first, &mut lines)?;
+    lines.extend(before.into_iter().chain(held("question")));
+    let report = match compared(project, (question, places), (folder, &second), threads, by_bytes_first, &mut lines) {
+        Ok(report) => report,
+        Err(why) => {
+            lines.push(format!("fault {why}"));
+            mark.end(&lines).map_err(no_mark)?;
+            return Err(why);
+        }
+    };
     if let Err(error) = std::fs::remove_dir_all(&second) {
         lines.push(format!("left {}: {error}", second.display()));
     }
@@ -113,9 +123,10 @@ pub(super) fn both_ways(
 }
 
 /// `question` should be the project's, and `second` a copy of `folder`. It adds to `lines` what each way took, for the mark.
+/// Some questions have over a gigabyte, so nothing of one way stays longer than the other needs it.
 pub(super) fn compared(
     project: Project,
-    (question, places): (&Question, Places),
+    (question, places): (Question, Places),
     (folder, second): (&Path, &Path),
     threads: usize,
     by_bytes_first: bool,
@@ -126,27 +137,28 @@ pub(super) fn compared(
     let mut today = |project| {
         let (began, before) = (Instant::now(), spent_on(&interfaces));
         let report = ask(project, folder, threads);
-        lines.extend([took("today", began)].into_iter().chain(peak("after-today")));
+        lines.extend([took("today", began)].into_iter().chain(held("today")));
         lines.extend(reading("today", &interfaces, before));
         report
     };
     let mut by_bytes = Vec::new();
-    let mut other = |places| {
+    let mut other = |(question, places): (Question, Places)| {
         let began = Instant::now();
         let project = question.project(places)?;
-        by_bytes.push(took("project", began));
+        drop(question);
+        by_bytes.extend([took("project", began)].into_iter().chain(held("project")));
         let (began, before) = (Instant::now(), spent_on(&interfaces));
         let report = ask(project, second, threads);
-        by_bytes.extend([took("by-bytes", began)].into_iter().chain(peak("after-by-bytes")));
+        by_bytes.extend([took("by-bytes", began)].into_iter().chain(held("by-bytes")));
         by_bytes.extend(reading("by-bytes", &interfaces, before));
         Ok::<_, String>(report)
     };
     let (report, other) = match by_bytes_first {
         true => {
-            let other = other(places)?;
+            let other = other((question, places))?;
             (today(project), other)
         }
-        false => (today(project), other(places)?),
+        false => (today(project), other((question, places))?),
     };
     lines.extend(by_bytes);
     // Their threads began when the host named the interfaces, and today's way has waited for them.
@@ -267,11 +279,11 @@ fn line_on(what: &str, [bytes, reading, comparing]: Spent) -> Option<String> {
     (bytes > 0).then(|| format!("{what} {bytes} bytes of interfaces, read in {reading} us, xxh64 in {comparing} us"))
 }
 
-/// The most memory that the process has held so far, where the system says so.
-fn peak(when: &str) -> Option<String> {
+/// What the process holds, with its part of the swap, and the most that it has held outside of that. Only Linux says so.
+fn held(when: &str) -> Option<String> {
     let status = std::fs::read_to_string("/proc/self/status").ok()?;
-    let line = status.lines().find_map(|it| it.strip_prefix("VmHWM:"))?;
-    Some(format!("{when}-kb {}", line.trim().strip_suffix(" kB")?))
+    let kb = |name| status.lines().find_map(|it| it.strip_prefix(name))?.trim().strip_suffix(" kB")?.parse::<u64>().ok();
+    Some(format!("{when}-kb {} {}", kb("VmRSS:")? + kb("VmSwap:")?, kb("VmHWM:")?))
 }
 
 fn cannot<E: Display>(what: &str, folder: &Path) -> impl FnOnce(E) -> String {
