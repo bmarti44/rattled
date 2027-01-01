@@ -21,7 +21,7 @@ import contextlib
 import json
 import re
 import subprocess
-from collections import defaultdict
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
@@ -46,12 +46,17 @@ def text(content):
     )
 
 
-def lines(log):
-    for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
-        try:
-            yield json.loads(line)
-        except ValueError:
-            continue  # the last line of a session that is still going on
+def lines(log, *words):
+    """The first entry of a log, and each that has one of these words, line by line: one log can have several GB."""
+    begun = False
+    with log.open(encoding="utf-8", errors="replace") as file:
+        for whole in file:
+            if begun and not any(word in whole for word in words):
+                continue
+            for line in whole.splitlines():
+                with contextlib.suppress(ValueError):  # the last line of a session that is still going on
+                    yield json.loads(line)
+                    begun = True
 
 
 def moment(time):
@@ -66,7 +71,7 @@ def inside(root):
 def claude(log, root):
     """Each command of a task with its output and time, if it was about this repository."""
     commands = {}
-    for entry in lines(log):
+    for entry in lines(log, '"tool_use"', '"tool_result"'):
         content = (entry.get("message") or {}).get("content")
         if "timestamp" not in entry:
             continue  # a copy of what was sent to the model, which repeats every message
@@ -81,7 +86,7 @@ def claude(log, root):
 
 def codex(log, root):
     commands, here = {}, False
-    for entry in lines(log):
+    for entry in lines(log, '"session_meta"', "_call"):
         payload = entry.get("payload") or {}
         if entry.get("type") == "session_meta":
             here = inside(root).match(payload.get("cwd") or "")
@@ -99,19 +104,36 @@ def plain(output):
 
 
 def given(line):
+    if "{" not in line:
+        return [line]
     found = []
     with contextlib.suppress(ValueError):
         json.loads(line, object_hook=lambda it: found.append(it.get("output")))
     return [output for output in found if isinstance(output, str)] or [line]
 
 
-def tasks(home, root):
-    """What each session and each sub-agent did, by the name of its log."""
+def tasks(home, root, lessons):
+    """What each session and each sub-agent met, by the name of its log: the numbers of the lessons that it could have failed,
+    of those that it did fail, and its failures that no lesson is about. Nothing else of a step is kept: the logs have many GB."""
+    known = [
+        (re.compile(it["could"]), re.compile(it["failure"], re.MULTILINE), moment(it["since"]) if it.get("since") else None)
+        for it in lessons
+    ]
     found = {}
     for reader, pattern in ((claude, ".claude/projects/**/*.jsonl"), (codex, ".codex/sessions/**/*.jsonl")):
         for log in home.glob(pattern):
-            if steps := [step for step in reader(log, root) if not OWN.search(step[0])]:
-                found[log.stem] = steps
+            tried, failed, new, steps = set(), set(), set(), 0
+            for command, output, time in reader(log, root):
+                if OWN.search(command):
+                    continue
+                steps += 1
+                about = [(number, *rest) for number, (could, *rest) in enumerate(known) if could.search(command)]
+                able = [(number, failure) for number, failure, since in about if not since or time >= since]
+                tried.update(number for number, _ in able)
+                failed.update(number for number, failure in able if number not in failed and failure.search(output))
+                new.update(kind(it) for it in FAILURE.findall(output) if not any(failure.search(it) for _, failure, _ in about))
+            if steps:
+                found[log.stem] = tried, failed, new
     return found
 
 
@@ -122,11 +144,10 @@ def kind(line):
     return re.sub(r"\"[^\"]*\"|'[^']*'|`[^`]*`", "'…'", line)[:120]
 
 
-def measure(lesson, done):
+def measure(number, lesson, done):
     """How many tasks have had the failure, of those that could have, since the fix if there is one."""
-    failure, could, since = re.compile(lesson["failure"], re.MULTILINE), re.compile(lesson["could"]), lesson.get("since")
-    steps = [[s for s in task if could.search(s[0]) and (not since or s[2] >= moment(since))] for task in done.values()]
-    failed, tried = sum(any(failure.search(output) for _, output, _ in task) for task in steps), sum(map(bool, steps))
+    since = lesson.get("since")
+    tried, failed = (sum(number in task[which] for task in done.values()) for which in (0, 1))
     # Old logs get deleted, so what was counted once stays counted.
     before = lesson.get("measured", {})
     if before.get("since") == since:
@@ -144,16 +165,10 @@ def status(lesson, failed, tried):
     return "solved" if tried >= ENOUGH else "measuring"
 
 
-def new_failures(lessons, done):
+def new_failures(done):
     """Failures of two tasks or more that no lesson is about, the most common first."""
-    known = [(re.compile(lesson["could"]), re.compile(lesson["failure"], re.MULTILINE)) for lesson in lessons]
-    met = defaultdict(set)
-    for name, task in done.items():
-        for command, output, _ in task:
-            for line in FAILURE.findall(output):
-                if not any(could.search(command) and failure.search(line) for could, failure in known):
-                    met[kind(line)].add(name)
-    return sorted(((len(names), line) for line, names in met.items() if len(names) > 1), reverse=True)
+    met = Counter(line for *_, new in done.values() for line in new)
+    return sorted(((number, line) for line, number in met.items() if number > 1), reverse=True)
 
 
 def main(home=None):
@@ -161,18 +176,18 @@ def main(home=None):
     if not (folder / "learn-here").exists():
         print("Learning is off here. To let it read this account's agent logs, create the file .agent/learn-here")
         return 0
-    done = tasks(home or Path.home(), str(folder.parent))
     lessons = json.loads(LESSONS.read_text(encoding="utf-8"))
+    done = tasks(home or Path.home(), str(folder.parent), lessons)
     changed = False
-    for lesson in lessons:
-        now = measure(lesson, done)
+    for number, lesson in enumerate(lessons):
+        now = measure(number, lesson, done)
         changed = changed or now != lesson.get("measured")
         lesson["measured"] = now
         if now["status"] != "solved":
             print(f"{now['status']:10} {lesson['id']}: {now['failed']} of {now['tried']} tasks")
     if changed:
         LESSONS.write_text(json.dumps(lessons, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    for number, line in new_failures(lessons, done)[:10]:
+    for number, line in new_failures(done)[:10]:
         print(f"new        {number} of {len(done)} tasks: {line}")
     runs = ["gh", "run", "list", "--branch", "main", "--status", "completed", "--limit", "100"]
     asked = subprocess.run(
