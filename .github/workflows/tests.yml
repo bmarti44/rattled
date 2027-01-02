@@ -48,6 +48,58 @@ defaults:
     shell: bash
 
 jobs:
+  # Only in this trial.
+  arm:
+    if: ${{ inputs.targets }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Say what this machine allows
+        run: |
+          uname -srm; sysctl kernel.apparmor_restrict_unprivileged_userns
+          cat > calls.py <<'END'
+          # Only in this trial. What this machine answers to the calls that attributes.rt and linux/others take for right if the system
+          # ignores or refuses them, with the same words as there, and whether it allows a small disk.
+          import ctypes, errno, os, platform, subprocess, tempfile
+
+          folder = tempfile.mkdtemp()
+          file = os.path.join(folder, "file")
+          open(file, "w").close()
+          early, late, middle = -5 * 10**9 - 250, 2 * 10**18 + 999_999_999, 7 * 10**9 + 8
+          times = lambda: (os.stat(file).st_atime_ns, os.stat(file).st_mtime_ns)
+          first = times()
+          os.utime(file, ns=(early, late))
+          print("times:", "IGNORED" if times() == first else "set" if times() == (early, late) else f"OTHERS, {times()}")
+          os.utime(file, ns=(late, middle))
+          print("times again:", "set" if times() == (late, middle) else f"OTHERS, {times()}")
+          born = subprocess.run(["stat", "-c", "%W", file], capture_output=True, text=True, check=True).stdout.strip()
+          print("time of creation:", "kept" if int(born) > 0 else "NOT KEPT", "on", subprocess.run(["stat", "-f", "-c", "%T", file], capture_output=True, text=True).stdout.strip())
+
+          libc, arm = ctypes.CDLL(None, use_errno=True), platform.machine() == "aarch64"
+          def call(name, number, *words):
+              answer = libc.syscall(ctypes.c_long(number), *[ctypes.c_long(it) if isinstance(it, int) else it for it in words])
+              error = errno.errorcode[ctypes.get_errno()] if answer == -1 else None
+              print(f"{name}: {error or answer}{', A REFUSAL' if error in ('EPERM', 'ENOSYS', 'EOPNOTSUPP') else ''}")
+          buffer = lambda size, *start: ctypes.create_string_buffer(bytes(start), size)
+          call("openat2", 437, -100, b"none", buffer(24, 0, 1), 24)
+          call("name_to_handle_at", 264 if arm else 303, -100, b"none", buffer(128, 120), buffer(4), 0)
+          call("statmount", 457, buffer(128, 128), buffer(512), 512, 0)
+          call("listmount", 458, buffer(128, 128), buffer(16), 2, 0)
+          call("msgsnd", 189 if arm else 69, 0xFFFFFFFF, buffer(10, 1, 0, 0, 0, 0, 0, 0, 0, 7, 7), 2, 0x800)
+          call("msgrcv", 188 if arm else 70, 0xFFFFFFFF, buffer(10), 2, 0, 0x800)
+          call("capset", 91 if arm else 126, buffer(8, 0x22, 5, 8, 0x20, 255, 255, 255, 0x7F), buffer(24))
+          call("lsm_get_self_attr", 459, 0, buffer(128), buffer(4, 128), 0)
+
+          may = subprocess.run(["unshare", "--user", "--map-root-user", "--mount", "sh", "-c", f"mount -t tmpfs -o size=16k full {folder} && df -k {folder}"], capture_output=True, text=True)
+          print("a small disk:", may.stdout.strip() if may.returncode == 0 else "REFUSED, " + may.stderr.strip())
+          END
+          python3 calls.py
+          cd rattle/targets/aarch64-linux/tests
+          python3 -c 'import run; print("run.py runs the small disks here:", run.allows_disks())'
+
   # A run of named targets. All of it is on one machine, so it waits only once for one. Its compiler is kept before the
   # tests start, since the run of all tests may take it from here, whatever comes of them.
   trial:
@@ -172,6 +224,115 @@ jobs:
             sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0
           fi
           tools/ci/measure.py part-1 tools/ci/tests.py 1 1 "${targets[@]}"
+
+      # Only in this trial, from here to the next comment. All of it asks Bazel as tests.py did, or the library is built anew.
+      - name: See in the test's log that it had the small disks
+        if: always()
+        working-directory: rattle
+        run: |
+          echo "BAZEL=bazelisk test --noshow_progress --norun_validations$([ ! -e build/checked ] || echo ' --define=checked=keep')" >> "$GITHUB_ENV"
+          log=bazel-testlogs/tests/release/kept_in_full_test/test.log lacks=0
+          for size in 16k 1m 100m; do
+            grep -nxF "a disk of $size" "$log" || { echo "::error::the log has no disk of $size"; lacks=1; }
+          done
+          if grep -n 'cases left out' "$log"; then echo "::error::it left cases out"; lacks=1; fi
+          tail -n 1 "$log"
+          exit "$lacks"
+      - name: Plant faults in the first run and in the second one on a real disk
+        if: always()
+        working-directory: rattle
+        run: |
+          lacks=0
+          # try TARGET STATUS LINES FAULT: with this fault, Bazel ends so, and the log has so many lines that say what is wrong.
+          try() {
+            local status=0 found log=bazel-testlogs/tests/release/$1/test.log
+            rm -f "$(realpath "$log")"
+            $BAZEL --test_env=FAULT="$4" --test_output=summary "//tests/release:$1" > said 2>&1 || status=$?
+            echo "== $1, fault: ${4:-none}, status $status"
+            grep -E '^(WRONG|a disk of|== the end|cmp:|.* differ|.* should (pass|be refused))' "$log" || tail -n 20 said
+            found=$(grep -c '^WRONG: ' "$log" || true)
+            [ "$status $found" = "$2 $3" ] || { echo "::error::$1 with the fault '$4': status $status and $found lines, not $2 and $3"; lacks=1; }
+          }
+          try disks_test 0 0 ''
+          for run in full_first kept; do
+            for when in before after; do try disks_test 3 1 "$run 1m $when"; done
+          done
+          for when in before after; do try disks_before_test 0 0 "full_first 1m $when"; done # with the judged commit's kept.sh
+          exit "$lacks"
+      - name: Run it without the disks, though the machine allows them
+        if: always()
+        working-directory: rattle
+        run: |
+          [ "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 0 ]
+          $BAZEL --test_env=WITHOUT_DISKS=1 //tests/release:kept_in_full_test
+          log=bazel-testlogs/tests/release/kept_in_full_test/test.log
+          tail -n 2 "$log"
+          [ "$(tail -n 1 "$log")" = '3 cases left out, those with small disks, since WITHOUT_DISKS is set' ]
+          if grep -n '^a disk of' "$log"; then exit 1; fi
+      - name: Run the four scripts that refuse other arguments now
+        if: always()
+        working-directory: rattle
+        run: |
+          sudo sysctl kernel.apparmor_restrict_unprivileged_userns=1
+          bazelisk shutdown # it has found out which sandbox it can use, and that is another one now
+          unproved=(//tests/unproved:{incremental,entries,sessions}{,.baseline}_test //tests/unproved:{kept_sessions,first_answer,past_memory}_test)
+          $BAZEL "${unproved[@]}"
+          if $BAZEL --test_arg=within //tests/unproved:first_answer_test > said 2>&1; then echo "::error::it took another argument"; exit 1; fi
+          grep 'and it got: first within' bazel-testlogs/tests/unproved/first_answer_test/test.log
+      - name: Say which calls this machine refuses
+        if: always()
+        working-directory: rattle
+        run: |
+          cat > ../calls.py <<'END'
+          # Only in this trial. What this machine answers to the calls that attributes.rt and linux/others take for right if the system
+          # ignores or refuses them, with the same words as there, and whether it allows a small disk.
+          import ctypes, errno, os, platform, subprocess, tempfile
+
+          folder = tempfile.mkdtemp()
+          file = os.path.join(folder, "file")
+          open(file, "w").close()
+          early, late, middle = -5 * 10**9 - 250, 2 * 10**18 + 999_999_999, 7 * 10**9 + 8
+          times = lambda: (os.stat(file).st_atime_ns, os.stat(file).st_mtime_ns)
+          first = times()
+          os.utime(file, ns=(early, late))
+          print("times:", "IGNORED" if times() == first else "set" if times() == (early, late) else f"OTHERS, {times()}")
+          os.utime(file, ns=(late, middle))
+          print("times again:", "set" if times() == (late, middle) else f"OTHERS, {times()}")
+          born = subprocess.run(["stat", "-c", "%W", file], capture_output=True, text=True, check=True).stdout.strip()
+          print("time of creation:", "kept" if int(born) > 0 else "NOT KEPT", "on", subprocess.run(["stat", "-f", "-c", "%T", file], capture_output=True, text=True).stdout.strip())
+
+          libc, arm = ctypes.CDLL(None, use_errno=True), platform.machine() == "aarch64"
+          def call(name, number, *words):
+              answer = libc.syscall(ctypes.c_long(number), *[ctypes.c_long(it) if isinstance(it, int) else it for it in words])
+              error = errno.errorcode[ctypes.get_errno()] if answer == -1 else None
+              print(f"{name}: {error or answer}{', A REFUSAL' if error in ('EPERM', 'ENOSYS', 'EOPNOTSUPP') else ''}")
+          buffer = lambda size, *start: ctypes.create_string_buffer(bytes(start), size)
+          call("openat2", 437, -100, b"none", buffer(24, 0, 1), 24)
+          call("name_to_handle_at", 264 if arm else 303, -100, b"none", buffer(128, 120), buffer(4), 0)
+          call("statmount", 457, buffer(128, 128), buffer(512), 512, 0)
+          call("listmount", 458, buffer(128, 128), buffer(16), 2, 0)
+          call("msgsnd", 189 if arm else 69, 0xFFFFFFFF, buffer(10, 1, 0, 0, 0, 0, 0, 0, 0, 7, 7), 2, 0x800)
+          call("msgrcv", 188 if arm else 70, 0xFFFFFFFF, buffer(10), 2, 0, 0x800)
+          call("capset", 91 if arm else 126, buffer(8, 0x22, 5, 8, 0x20, 255, 255, 255, 0x7F), buffer(24))
+          call("lsm_get_self_attr", 459, 0, buffer(128), buffer(4, 128), 0)
+
+          may = subprocess.run(["unshare", "--user", "--map-root-user", "--mount", "sh", "-c", f"mount -t tmpfs -o size=16k full {folder} && df -k {folder}"], capture_output=True, text=True)
+          print("a small disk:", may.stdout.strip() if may.returncode == 0 else "REFUSED, " + may.stderr.strip())
+          END
+          python3 ../calls.py
+          cat > ../calls.sh <<'END'
+          #!/bin/bash
+          # The test itself, as Bazel runs it, and what it asked for.
+          strace -f -v -o "$TEST_TMPDIR/calls" "$@"
+          status=$?
+          echo "== status $status, $(wc -l < "$TEST_TMPDIR/calls") calls, on $(stat -f -c %T "$TEST_TMPDIR")"
+          grep -E ' = -1 (EPERM|ENOSYS|EOPNOTSUPP) ' "$TEST_TMPDIR/calls" || echo "none refused"
+          echo "== what these two tests ask for"
+          grep -E '(utimensat|stat|statx|openat2|name_to_handle_at|statmount|listmount|msgsnd|msgrcv|capset|lsm_get_self_attr)\(' "$TEST_TMPDIR/calls"
+          exit $status
+          END
+          chmod +x ../calls.sh
+          $BAZEL --test_output=all --run_under="$(realpath ../calls.sh)" //tests/library/paths:attributes.baseline_test //tests/programs/linux/others:others.baseline_test
 
       - name: Say which theorems main's compiler checked
         if: ${{ always() && steps.build.outputs.checked_by }}

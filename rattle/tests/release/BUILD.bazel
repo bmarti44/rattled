@@ -34,9 +34,11 @@ logic_test(
         "//tests/prover/edited:edits.sh",
         "//tests/prover/edited/low:low_files",
     ],
-    program = "kept.sh",
+    program = program,
     tags = tags + ["cpu:4"],
-) for name, size, args, tags in [
-    ("kept_test", "large", [], []),
-    ("kept_in_full_test", "enormous", ["all"], ["manual"]),
+) for name, size, args, tags, program in [
+    ("kept_test", "large", [], [], "kept.sh"),
+    ("kept_in_full_test", "enormous", ["all"], ["manual"], "kept.sh"),
+    ("disks_test", "large", ["all"], ["manual"], "disks.sh"),
+    ("disks_before_test", "large", ["all"], ["manual"], "disks_before.sh"),
 ]]
