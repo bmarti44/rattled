@@ -466,6 +466,12 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Record this runner before any test
+        if: ${{ !inputs.machine }}
+        env:
+          PART: ${{ matrix.part }}
+        run: python3 tools/ci/input_map.py host "host-$PART.json"
+
       - name: Read this machine's processor
         id: processor
         if: ${{ env.HANDING }}
@@ -702,6 +708,7 @@ jobs:
           overwrite: true
           path: |
             results-${{ matrix.part }}-of-*.json
+            host-${{ matrix.part }}.json
             part-${{ matrix.part }}.json
             library-${{ matrix.part }}.json
             steps-${{ matrix.part }}.json
@@ -912,11 +919,17 @@ jobs:
           CHECKED: ${{ needs.compiler.outputs.sharing && 'run' }}
         run: tools/ci/measure.py list tools/ci/tests.py list "$PARTS" ${CHECKED:+"--define=checked=$CHECKED"}
 
+      - name: List each target's inputs before consulting any test results
+        if: ${{ !inputs.machine }}
+        run: python3 tools/ci/input_map.py list input-map.json
+
       - name: Keep the list
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: all-targets
-          path: targets-of-*.json
+          path: |
+            targets-of-*.json
+            input-map.json
           if-no-files-found: error
           overwrite: true # if this job is started again
 
@@ -1319,6 +1332,10 @@ jobs:
         run: |
           tools/ci/measure.py rest tools/ci/tests.py rest found
           echo "Every test of upstream's passed at $GITHUB_SHA"
+
+      - name: Recompute the inputs and count every fresh result
+        if: ${{ !inputs.machine }}
+        run: python3 tools/ci/input_map.py verify found listed/input-map.json
 
       # A report for whoever makes the run faster. Nothing that goes wrong here can make this job red. So it doesn't upload
       # costs.json, as that could fail. The same commands write it again from what the jobs kept (docs/BUILD_TIMES.md).
