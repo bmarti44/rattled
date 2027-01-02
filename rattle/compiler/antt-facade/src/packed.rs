@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a packed term can be copied.
+// Changed by the Rattled project: a packed term can be copied, and written out.
 
 //! Keeps a module's terms small until antt asks for them. As trees, a crate's proofs take gigabytes.
 
@@ -80,6 +80,11 @@ impl Packed {
     pub(crate) fn new(nodes: Vec<Arc<Term>>, order: &[u32]) -> Packed {
         let (nodes, order) = (nodes.into(), Order::new(order));
         Packed { nodes, order }
+    }
+
+    /// For each place in the term, the second has the index of its node.
+    pub(crate) fn nodes_and_order(&self) -> (&[Arc<Term>], Vec<u32>) {
+        (&self.nodes, self.order.to_vec())
     }
 
     /// Without their repeats in the term.

@@ -1,7 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a check can describe definitions and hold back libraries. Private modules that an
-// interface cannot name can be divided in libraries of their own. A check can leave no module's file.
+// interface cannot name can be divided in libraries of their own. A check can leave no module's file. Its question sees all
+// that a project has.
 
 //! A project: the libraries of one check, each of which may import those added before it.
 
@@ -18,6 +19,7 @@ use antt_elab::session::RestedOn;
 use crate::check::hashed::Hashed;
 use crate::check::hashed::Texts;
 use crate::check::BUILT_IN;
+use crate::check::question::both;
 use crate::floors::Floors;
 use crate::floors::TypedBy;
 use crate::handles::Handles;
@@ -92,7 +94,7 @@ pub struct Project {
     /// The interfaces' libraries that each later check has without this one.
     pub(crate) shared: BTreeSet<String>,
     /// The layered modules that this one exports as they came.
-    passed_on: BTreeSet<String>,
+    pub(crate) passed_on: BTreeSet<String>,
     pub(crate) records: Records,
     pub(crate) libraries: Vec<Library>,
     pub(crate) exports: BTreeSet<String>,
@@ -105,14 +107,14 @@ pub struct Project {
     /// Those that [`Report::described`] is to have.
     pub(crate) described: Vec<(String, String)>,
     pub(crate) handles: Handles,
-    redirects: BTreeMap<Path, Path>,
+    pub(crate) redirects: BTreeMap<Path, Path>,
     /// Those of the interfaces' items.
-    floors: Floors,
+    pub(crate) floors: Floors,
     pub(crate) homes: Homes,
     /// What the stand-ins pass on, in antt's form.
     pub(crate) stand_in_tables: Vec<Vec<u8>>,
-    typed_by: Vec<TypedBy>,
-    greater_number: Option<(Path, String)>,
+    pub(crate) typed_by: Vec<TypedBy>,
+    pub(crate) greater_number: Option<(Path, String)>,
     /// Whether a library may name only what it imports. antt's tables of the rest grow with the square of
     /// their count, and only messages read them.
     pub(crate) has_few_mounts: bool,
@@ -131,7 +133,7 @@ impl Project {
     /// `bytes` a zero after each file.
     pub fn hold_folder(&mut self, name: &str, paths: &str, bytes: &[u8]) {
         match Texts::new(name, paths, bytes) {
-            Some(texts) => _ = self.hashed.libraries.insert(name.to_string(), Arc::new(texts)),
+            Some(texts) => _ = self.hashed.libraries.insert(name.to_string(), Arc::new(texts.into())),
             None => self.problems.push(format!("the files of {name} don't fit their paths")),
         }
     }
@@ -206,7 +208,7 @@ impl Project {
         if !self.records.take_from(records).is_empty() || is_cut {
             return self.problems.push(DAMAGED.to_string());
         }
-        let Some(stored) = Stored::open(path, start, length) else {
+        let Some(stored) = Stored::open(path, start, length, both::is_on()) else {
             return self.problems.push(DAMAGED.to_string());
         };
         let Some(head) = self.add_head(&stored, Some(checksum), is_shared, is_passed_on) else {

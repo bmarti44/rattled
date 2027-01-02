@@ -20,12 +20,15 @@ The step that made this folder was told to leave no files of the modules that it
 So nothing here shows what it checked. If the files are needed, empty this folder and run the step without that option.
 ";
 
+pub(super) fn is_marked(cache: &Path) -> bool {
+    cache.join(MARK).symlink_metadata().is_ok()
+}
+
 /// Refuses each cache that says so, and marks the check's own before anything is checked.
 pub(super) fn begin(project: &Project, own: &Path) -> Result<(), String> {
-    let is_marked = |cache: &&Path| cache.join(MARK).symlink_metadata().is_ok();
     let given = project.caches.iter().map(|it| it.as_path());
     let own_too = (!project.leaves_no_files).then_some(own);
-    if let Some(cache) = given.chain(own_too).find(is_marked) {
+    if let Some(cache) = given.chain(own_too).find(|it| is_marked(it)) {
         let cache = cache.display();
         return Err(format!(
             "{cache} has no module files, since its step ran with `--no-module-files`; empty it and run that step without"

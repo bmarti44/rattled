@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a check can describe some of its definitions, and refuses a
 // value that a tactic chooses in `specs/` and a name with two meanings, but not in `lemmas/`.
-// An error's words depend on whether the compiler wrote what is at fault. `misread` is new.
+// An error's words depend on whether the compiler wrote what is at fault. `misread` and `Error::is_same_in` are new.
 
 //! The result of a check.
 
@@ -136,6 +136,12 @@ impl Error {
             is_undefined: false,
             message: message.to_string(),
         }
+    }
+
+    /// Whether `other` says the same, but for that it names `its_folder` just where this one names `folder`.
+    pub(crate) fn is_same_in(&self, folder: &str, other: &Error, its_folder: &str) -> bool {
+        let message = other.message.replace(its_folder, folder);
+        *self == Error { message, ..other.clone() }
     }
 
     pub(crate) fn without_location(message: String) -> Error {

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: an interface gives the hash that it states, and how long it was read if a check goes both ways.
 
 //! What a check exports: its exported libraries, without opaque bodies, and what they mention of the
 //! others, but for those that later checks share.
@@ -23,14 +24,17 @@ use std::ops::Range;
 use std::os::unix::fs::FileExt;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
+use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 use std::thread::Builder;
 use std::thread::JoinHandle;
+use std::time::Instant;
 
 use antt_elab::session::Archive;
 use antt_elab::session::FileBelow;
 use antt_elab::session::Lent;
 use antt_text::checksum::Xxh64;
+use antt_text::hash::Digest;
 use antt_text::hash::Sha256;
 use antt_text::show::first_name;
 
@@ -79,7 +83,7 @@ impl Part<'_> {
     fn move_to(self, to: &mut [u8]) {
         match self {
             Part::Written(bytes) => to.copy_from_slice(&bytes),
-            Part::PassedOn(from, place) => _ = from.reader(place).read_exact(to),
+            Part::PassedOn(from, place) => _ = from.reader(place, |it| &it.reading).read_exact(to),
         }
     }
 }
@@ -164,10 +168,40 @@ pub(crate) struct Stored {
     file: File,
     start: u64,
     length: usize,
+    times: Option<Times>,
+}
+
+/// What it took to read a file's blocks, if somebody wants to know.
+#[derive(Default)]
+pub(crate) struct Times {
+    /// To look for damage. Each other reader wanted what it read.
+    looking: Spent,
+    reading: Spent,
+}
+
+/// Bytes, and the nanoseconds in which threads read them and took their checksums. It includes any wait for a processor.
+#[derive(Default)]
+pub(crate) struct Spent([AtomicU64; 3]);
+
+impl Times {
+    /// Of those who look for damage, and of all others.
+    pub(crate) fn so_far(&self) -> [[u64; 3]; 2] {
+        [&self.looking, &self.reading].map(|it| it.0.each_ref().map(|it| it.load(Ordering::Relaxed)))
+    }
+}
+
+fn timed<T>(spent: Option<&Spent>, index: usize, work: impl FnOnce() -> T) -> T {
+    let Some(Spent(spent)) = spent else {
+        return work();
+    };
+    let began = Instant::now();
+    let done = work();
+    spent[index].fetch_add(began.elapsed().as_nanos() as u64, Ordering::Relaxed);
+    done
 }
 
 impl Stored {
-    pub(crate) fn open(path: &str, start: u64, length: u64) -> Option<Stored> {
+    pub(crate) fn open(path: &str, start: u64, length: u64, is_timed: bool) -> Option<Stored> {
         let file = File::open(path).ok()?;
         let is_within = start.checked_add(length)? <= file.metadata().ok()?.len();
         let length = usize::try_from(length).ok()?;
@@ -175,6 +209,7 @@ impl Stored {
             file,
             start,
             length,
+            times: is_timed.then(Times::default),
         })
     }
 }
@@ -253,7 +288,7 @@ impl Head {
     pub(crate) fn with_all_parts(self, bytes: &[u8]) -> Option<Interface> {
         let (mut body, is_damaged) = (vec![0; self.body.len()], AtomicBool::new(false));
         shares::for_each(body.chunks_mut(SHARE).enumerate(), |(index, share)| {
-            if !self.read_blocks(&bytes, share, index * (SHARE / BLOCK)) {
+            if !self.read_blocks(&bytes, share, index * (SHARE / BLOCK), None) {
                 is_damaged.store(true, Ordering::Relaxed);
             }
         });
@@ -269,10 +304,11 @@ impl Head {
     }
 
     /// Fills `to` with whole blocks from that one on. Returns whether they are as they were written.
-    fn read_blocks(&self, bytes: &impl Bytes, to: &mut [u8], first: usize) -> bool {
-        let was_read = bytes.read(to, self.body.start + first * BLOCK).is_ok();
+    fn read_blocks(&self, bytes: &impl Bytes, to: &mut [u8], first: usize, spent: Option<&Spent>) -> bool {
+        let was_read = timed(spent, 1, || bytes.read(to, self.body.start + first * BLOCK).is_ok());
         let mut blocks = to.chunks(BLOCK).zip(&self.sums[first..]);
-        was_read && blocks.all(|(block, sum)| checksum(&[block]).to_le_bytes() == *sum)
+        spent.inspect(|it| _ = it.0[0].fetch_add(to.len() as u64, Ordering::Relaxed));
+        was_read && timed(spent, 2, || blocks.all(|(block, sum)| checksum(&[block]).to_le_bytes() == *sum))
     }
 }
 
@@ -293,6 +329,11 @@ enum Body {
 }
 
 impl Interface {
+    /// The SHA-256 that ends it. Its checksums tie that to the rest, but nobody has compared it.
+    pub(crate) fn stated_hash(&self) -> Digest {
+        Digest(self.head.hash)
+    }
+
     pub(crate) fn parts(&self) -> impl Iterator<Item = (String, Part<'_>)> {
         let places = self.head.places.iter();
         places.map(|(module, at)| (module.clone(), Part::PassedOn(self, at.clone())))
@@ -302,7 +343,7 @@ impl Interface {
     /// no check looks.
     pub(crate) fn look_for_damage(self: &Arc<Self>) -> Option<JoinHandle<()>> {
         let go_through = |it: Arc<Interface>| {
-            let (mut all, mut share) = (it.reader(0..it.head.body.len()), vec![0; SHARE]);
+            let (mut all, mut share) = (it.reader(0..it.head.body.len(), |it| &it.looking), vec![0; SHARE]);
             while let Ok(1..) = all.read(&mut share) {}
         };
         let shared = self.clone();
@@ -315,8 +356,16 @@ impl Interface {
         matches!(&self.body, Body::ByNeed(_, has_failed) if has_failed.load(Ordering::Relaxed))
     }
 
-    /// Of a range of its parts.
-    fn reader(&self, left: Range<usize>) -> Box<dyn Read + '_> {
+    /// Nothing if nobody wants to know, or if it was read as a whole.
+    pub(crate) fn times(&self) -> Option<&Times> {
+        match &self.body {
+            Body::Whole(_) => None,
+            Body::ByNeed(stored, _) => stored.times.as_ref(),
+        }
+    }
+
+    /// Of a range of its parts. `whose` says to which of the times it adds.
+    fn reader(&self, left: Range<usize>, whose: impl Fn(&Times) -> &Spent) -> Box<dyn Read + '_> {
         match &self.body {
             Body::Whole(body) => Box::new(&body[left]),
             Body::ByNeed(stored, has_failed) => Box::new(Blocks {
@@ -324,6 +373,7 @@ impl Interface {
                 stored,
                 has_failed,
                 left,
+                spent: stored.times.as_ref().map(whose),
             }),
         }
     }
@@ -339,11 +389,12 @@ struct Blocks<'a> {
     stored: &'a Stored,
     has_failed: &'a AtomicBool,
     left: Range<usize>,
+    spent: Option<&'a Spent>,
 }
 
 impl Blocks<'_> {
     fn read_blocks(&self, to: &mut [u8], first: usize) -> io::Result<()> {
-        if self.head.read_blocks(self.stored, to, first) {
+        if self.head.read_blocks(self.stored, to, first, self.spent) {
             return Ok(());
         }
         self.has_failed.store(true, Ordering::Relaxed);
@@ -380,7 +431,7 @@ impl Archive for Interface {
         match file {
             FileBelow::Part(module) => {
                 let place = self.place_of(module)?;
-                Ok((place.len() as u64, self.reader(place)))
+                Ok((place.len() as u64, self.reader(place, |it| &it.reading)))
             }
             FileBelow::Sum => Ok((HASH_LENGTH as u64, Box::new(&self.head.hash[..]))),
             _ => Err(io::ErrorKind::NotFound.into()),
@@ -393,7 +444,7 @@ impl Archive for Interface {
         };
         let place = self.place_of(module)?;
         let skipped = usize::try_from(from).map_or(place.len(), |it| it.min(place.len()));
-        Ok(self.reader(place.start + skipped..place.end))
+        Ok(self.reader(place.start + skipped..place.end, |it| &it.reading))
     }
 
     fn lend(&self, module: &str) -> Option<Lent> {
@@ -402,7 +453,7 @@ impl Archive for Interface {
             Body::Whole(body) => Lent::new(body.clone(), place),
             Body::ByNeed(..) if place.len() <= SMALL => {
                 let mut part = vec![0; place.len()];
-                self.reader(place).read_exact(&mut part).ok()?;
+                self.reader(place, |it| &it.reading).read_exact(&mut part).ok()?;
                 Some(part.into())
             }
             Body::ByNeed(..) => None,

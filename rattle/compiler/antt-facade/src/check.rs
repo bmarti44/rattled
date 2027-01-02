@@ -3,7 +3,8 @@
 // Changed by the Rattled project: a check can describe some of its definitions, and a name that
 // `specs/` binds is a plain word. A cache can be emptied unless it is a link, and a library held back.
 // A process can hold what its checks load. Timings are optional diagnostics. Index the reports used to collect answers.
-// A check can leave no module's file.
+// A check can leave no module's file. It can ask antt twice, the second time by its question's bytes. A checked folder has a list
+// of its files, by which antt can read it.
 
 //! Runs antt on a project.
 
@@ -13,6 +14,7 @@ pub(crate) mod held;
 mod in_place;
 mod lookup;
 mod no_files;
+pub(crate) mod question;
 mod renames;
 mod times;
 
@@ -37,6 +39,7 @@ use antt_elab::plugin::Plugin;
 use antt_elab::plugin::Plugins;
 use antt_elab::plugin::WithPlugins;
 use antt_elab::project as antt;
+use antt_elab::session::Archive;
 use antt_elab::session::Below;
 use antt_elab::session::Cache;
 use antt_elab::session::CheckOptions;
@@ -116,7 +119,10 @@ impl Leaves {
 pub fn check(project: Project, cache: &str, threads: usize) -> Report {
     match held::check((project, PathBuf::from(cache), threads)) {
         Ok(report) => report,
-        Err((project, cache, threads)) => report_of(move |stack| run(project, cache, threads, stack)),
+        Err((project, cache, threads)) => match question::both::turn() {
+            None => report_of(move |stack| run(project, cache, threads, stack)),
+            Some(turn) => question::both::check(project, cache, threads, turn),
+        },
     }
 }
 
@@ -510,6 +516,7 @@ fn finish(run: Run, attempt: Attempt) -> Result<Accepted, Vec<Error>> {
             let all = with_own(&format!("the folders {}", sha256(&sum)), &sum, read()?);
             std::fs::write(cache.join(IN_CACHE), all).map_err(cannot)?;
             filed::add(&cache, names).map_err(cannot)?;
+            question::folder::list(&cache).map_err(cannot)?;
             sum
         }
         Leaves::Nothing => Vec::new(),
@@ -606,7 +613,7 @@ fn options(
         dir: cache.clone(),
         modules: folders().cloned().chain([BUILT_IN.to_string()]).collect(),
         under: under_folders(),
-        archive: None,
+        archive: project.hashed.caches.get(cache).map(|it| it.clone() as Arc<dyn Archive>),
     });
 
     let interfaces = interfaces.enumerate().map(|(index, interface)| Below {

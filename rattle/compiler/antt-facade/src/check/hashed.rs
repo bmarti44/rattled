@@ -1,11 +1,13 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: compare the texts of a folder before using a loaded library.
+// Changed by the Rattled project: compare the texts of a folder before using a loaded library. A folder that an earlier
+// check left can be held to a list of its files.
 
 //! Holds antt to the bytes of a folder that the caller has hashed.
 
 use std::collections::BTreeMap;
 use std::ops::Range;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::OnceLock;
 
@@ -19,8 +21,11 @@ use antt_elab::session::Modules;
 use antt_elab::session::ProjectModules;
 use antt_text::show::Mounts;
 
+use crate::check::question::fixed::Fixed;
+use crate::check::question::folder::Folder;
+
 /// A library's files, one after another.
-#[derive(PartialEq)]
+#[derive(Hash, PartialEq)]
 pub(crate) struct Texts {
     all: String,
     modules: BTreeMap<String, Range<usize>>,
@@ -54,14 +59,17 @@ impl Texts {
 
 #[derive(Clone, Default)]
 pub(crate) struct Hashed {
-    pub(crate) libraries: BTreeMap<String, Arc<Texts>>,
+    pub(crate) libraries: BTreeMap<String, Arc<Fixed<Texts>>>,
+    /// The caches of earlier checks that antt reads by the list in each, and not as folders.
+    pub(crate) caches: BTreeMap<PathBuf, Arc<Folder>>,
     /// The first module whose file has changed. antt may go on without one, so this fails the check.
-    changed: Arc<OnceLock<String>>,
+    pub(super) changed: Arc<OnceLock<String>>,
 }
 
 impl Hashed {
     pub(crate) fn intact(&self) -> Result<(), String> {
-        self.changed.get().map_or(Ok(()), |name| Err(has_changed(name)))
+        self.changed.get().map_or(Ok(()), |name| Err(has_changed(name)))?;
+        self.caches.values().try_for_each(|it| it.intact())
     }
 
     pub(crate) fn over(&self, inner: ProjectModules) -> Over {
