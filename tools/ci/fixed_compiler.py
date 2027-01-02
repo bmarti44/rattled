@@ -204,13 +204,19 @@ def report(commit, built, changed, left_out, failed, named=None, results=None):
     return [*lines, f"  {last}. That says nothing of what yours does, and is no evidence for a merge"]
 
 
+def results_here():
+    from tests import results_in  # which imports this file
+
+    return [results_in(file) for file in Path().glob("results-*.json")]
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["get"]:
         get()
     elif len(sys.argv) == 3 and sys.argv[1] == "report":
         changed = changed_since(sys.argv[2])
         left_out = Path(LEFT_OUT).read_text(encoding="utf-8").split() if Path(LEFT_OUT).exists() else []
-        results = [json.loads(file.read_text(encoding="utf-8")) for file in Path().glob("results-*.json")]
+        results = results_here()
         failed = (
             not results
             or not all(results)

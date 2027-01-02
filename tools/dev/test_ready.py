@@ -730,6 +730,14 @@ class Ready(unittest.TestCase):
                 self.assertEqual(set(failed), {5})
                 self.assertTrue(any(name in reason for reason in failed[5]))
 
+    def test_no_mac_test_needs_a_word_that_it_cannot_need(self):
+        """As with the results of the other systems."""
+        for word in (None, "FAILED"):
+            github = copy.deepcopy(self.good)
+            github.artifacts[RELEASE]["mac-tests-programs-1-2"]["results-programs-1.json"][CHECKS]["hoped"] = word
+            with self.subTest(word), self.assertRaisesRegex(SystemExit, f"json says that {CHECKS} needs {word!r}, and not one of"):
+                self.judged(github)
+
     def test_each_mac_part_has_the_passing_runs_it_says_it_has(self):
         for trouble, words in [
             ("skipped", "macos / tests (programs 1/2)"),
@@ -738,6 +746,10 @@ class Ready(unittest.TestCase):
             ("no list", "lacks the list"),
             ("no results", "lacks the list"),
             ("bad file", "unreadable results"),
+            ("bad results", "unreadable results"),
+            ("a list of results", "unreadable results"),
+            ("no result for a name", "unreadable results"),
+            ("two results of one name", "unreadable results"),
             ("no refusals listed", "lacks the list"),
             ("other", "another part's list"),
             ("other group", "another part's list"),
@@ -769,6 +781,15 @@ class Ready(unittest.TestCase):
                     del part["results-programs-1.json"]
                 elif trouble == "bad file":
                     part["ran-programs-1.json"] = "{"
+                elif trouble == "bad results":
+                    part["results-programs-1.json"] = "{"
+                elif trouble == "a list of results":
+                    part["results-programs-1.json"] = [results]
+                elif trouble == "no result for a name":
+                    results[CHECKS] = None
+                elif trouble == "two results of one name":
+                    good = json.dumps(results)
+                    part["results-programs-1.json"] = f'{{"{CHECKS}": {{"status": "FAILED"}}, {good[1:]}'
                 elif trouble == "no refusals listed":
                     del ran["refused"]
                 elif trouble == "other":

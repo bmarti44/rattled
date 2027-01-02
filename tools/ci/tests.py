@@ -654,7 +654,7 @@ def rest(folder):
     if wrong := main("rest", 1, *left):
         return wrong
     # That is good if all targets are that Bazel named when it was asked for these. It could name fewer, or one as no test.
-    ran = {label: it["status"] for label, it in json.loads(file.read_text(encoding="utf-8")).items() if label.startswith("//")}
+    ran = {label: it["status"] for label, it in results_in(file).items() if label.startswith("//")}
     if lost := [label for label in sorted(left) if ran.get(label) != "PASSED"]:
         return f"error: these were put off for lack of AVX-512, and didn't pass here either: {', '.join(lost)}"
     if more := sorted(ran.keys() - set(left)):

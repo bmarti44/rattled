@@ -502,8 +502,8 @@ class Report:
             if not row.needs(all(file.is_file() for file in files), f"{run.name} lacks the list or results in `{name}`"):
                 return {}
             try:
-                ran, results = (json.loads(file.read_text(encoding="utf-8")) for file in files)
-            except ValueError:
+                ran, results = json.loads(files[0].read_text(encoding="utf-8")), results_in(files[1])
+            except (ValueError, TypeError, AttributeError):  # the last two if it isn't a result for each name
                 row.needs(False, f"{run.name} has unreadable results in `{name}`")
                 return {}
             valid = isinstance(results, dict) and isinstance(ran, dict)

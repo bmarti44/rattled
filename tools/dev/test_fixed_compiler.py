@@ -35,6 +35,15 @@ class FixedCompiler(unittest.TestCase):
         self.addCleanup(os.chdir, os.getcwd())
         os.chdir(self.folder)
 
+    def test_results_are_read_as_everywhere(self):
+        good, file = {"//a:a": {"status": "BUILT", "hoped": "BUILT"}}, Path("results-1-of-1.json")
+        file.write_text(json.dumps(good))
+        self.assertEqual(fixed_compiler.results_here(), [good])
+        for word, needed in (("PASSED", None), ("FAILED", "FAILED")):
+            file.write_text(json.dumps({"//a:a": {"status": word, "hoped": needed}}))
+            with self.subTest(word), self.assertRaisesRegex(SystemExit, f"results-1-of-1.json says that //a:a needs {needed!r}"):
+                fixed_compiler.results_here()
+
     def test_which_theorems_were_checked(self):
         rattle, built = self.folder / "rattle", self.folder / "bin"
         for file in ("build/rattle", *(f"compiler/{it}/BUILD.bazel" for it in ("a", "b", "lists", "proving"))):

@@ -791,6 +791,18 @@ class OnGithub(unittest.TestCase):
                 ):
                     self.assertEqual(upstream.rest("found"), said)
 
+    def test_a_test_that_was_put_off_cannot_need_another_word(self):
+        """What `rest` reads at its end has to hold as much as what the parts left."""
+
+        def main(_, __, *left):
+            Path("results-rest-of-1.json").write_text(json.dumps({label: {"status": "PASSED", "hoped": None} for label in left}))
+
+        with tempfile.TemporaryDirectory() as folder, inside(folder), mock.patch.object(upstream, "main", main):
+            Path("found").mkdir()
+            Path("found/results-1-of-1.json").write_text(json.dumps({"//a:wide": {"status": upstream.NOT_RUN}}))
+            with self.assertRaisesRegex(SystemExit, "^error: results-rest-of-1.json says that //a:wide needs None, and not one of"):
+                upstream.rest("found")
+
     def test_what_the_parts_left_for_another_processor(self):
         run = {"//a:x_test": {"status": "PASSED"}}
         left = {**run, "//a:wide": {"status": upstream.NOT_RUN}}
