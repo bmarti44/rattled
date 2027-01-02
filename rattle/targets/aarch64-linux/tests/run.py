@@ -377,10 +377,10 @@ def wrong_with(parts, groups):
             yield f"the parts of `{group}` divide different tests"
         if group == "variants":  # here each part has the same test, which divides its programs by itself
             shares = [it["variants"] | {"variants": it["part"]} for it in of_group]
-            if bad := [share for share in shares if not is_good(LONG, share)]:
-                yield from (f"part {share['variants']} of `variants` is {share['status']}" for share in bad)
-            else:
-                yield from variant_shards.wrong_together(shares, variant_shards.programs())
+            passed = [share for share in shares if is_good(LONG, share)]
+            yield from (f"part {share['variants']} of `variants` is {share['status']}" for share in shares if share not in passed)
+            # A red share lacks programs, but says nothing of the shards of the others.
+            yield from variant_shards.wrong_together(passed, variant_shards.programs() if len(passed) == count else ())
         else:
             times = Counter(label for it in of_group for label in it["once"] + it["refused"] + it["never"])
             yield from (f"{label} is in {times[label]} parts" for label in sorted({*every, *times}) if times[label] != 1)

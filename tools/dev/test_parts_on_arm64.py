@@ -86,6 +86,13 @@ class Parts(unittest.TestCase):
             said = self.wrong(lambda parts, word=word: parts[4]["variants"].update(status=word))
             self.assertEqual(said, [f"part 2/2 of `variants` is {word}"])
 
+        def one_red_and_one_short(parts):
+            parts[3]["variants"]["status"] = "FAILED"
+            parts[4]["variants"]["shards"].pop()
+
+        both = ["part 1/2 of `variants` is FAILED", "share 2/2: shard 4 of 4 didn't run in run 1"]
+        self.assertEqual(self.wrong(one_red_and_one_short), both)
+
     def test_a_group_that_nobody_expected(self):
         self.assertEqual([*runner.wrong_with(GOOD[:2], ["programs"])], [])
         self.assertEqual([*runner.wrong_with(GOOD[:3], ["programs"])], ["nobody expected the group `others`"])
