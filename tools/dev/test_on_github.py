@@ -301,6 +301,21 @@ class OnGithub(unittest.TestCase):
             self.assertEqual(self.shares(*({variants: share} for share in stored), other)[1], good)
             self.assertEqual(upstream.rest(self.log.parent), 0 if good else "error: not every part has results")
 
+    def test_each_result_keeps_what_its_target_needs_and_bazels_word_has_to_be_that(self):
+        needed = {upstream.NAMES: "PASSED", "//a:lib": "BUILT", "//a:wide": upstream.NOT_RUN}
+        built = [completed(label, success=True) for label in needed]
+        for word in ("PASSED", "PASSED part", "BUILT", upstream.NOT_RUN, "FAILED", "FLAKY"):
+            self.events.write_text("\n".join(map(json.dumps, [*built, summary(upstream.NAMES, word)])))
+            found = upstream.own_results(self.events, needed, 0)
+            self.assertEqual({label: result["hoped"] for label, result in found.items()}, needed)
+            self.assertEqual(upstream.report(found)[0].startswith("PASS"), word == "PASSED", word)
+            *shards, _ = passed_events(self.log.parent)
+            found = self.own([*shards, all_shards(status=word)])
+            self.assertEqual(upstream.report(found)[0].startswith("PASS"), word == "PASSED", word)
+        # A test that Bazel only built has no result.
+        self.events.write_text("\n".join(map(json.dumps, built)))
+        self.assertEqual(upstream.report(upstream.own_results(self.events, needed, 0))[1:], [f"- NO RESULT: `{upstream.NAMES}`"])
+
     def test_a_shard_that_failed_says_so_first(self):
         first, second = passed_events(self.log.parent, "1/4")[:2]
         second["testResult"]["status"] = "FAILED"
@@ -447,7 +462,7 @@ class OnGithub(unittest.TestCase):
         self.assertFalse(any(word.startswith("--test_env=VARIANTS") for word in run.call_args[0][0]))
         found, whole = upstream.gathered(".")
         self.assertTrue(whole)
-        self.assertEqual(found[variants], {"status": "NO RESULT"})
+        self.assertEqual(found[variants], {"status": "NO RESULT", "hoped": "PASSED"})
         Path("results-1-of-1.json").rename("results-1-of-2.json")
         Path("results-2-of-2.json").write_text(json.dumps({upstream.OTHER_MODULE: {"status": "PASSED"}}))
         self.assertTrue(upstream.gathered(".")[1])

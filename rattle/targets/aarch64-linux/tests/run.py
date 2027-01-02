@@ -287,7 +287,7 @@ def in_order(counts, options, rules):
 def why_not(label, reason, found):
     """What is wrong with a test of the list, or None."""
     result = found[label]
-    if is_good(result):
+    if is_good(label, result):
         return "IT PASSES, so take it off missing.txt"
     status = found.get("bazelisk test", {}).get("status", "EXIT CODE 0")
     if status not in ("EXIT CODE 1", "EXIT CODE 3"):
@@ -377,7 +377,9 @@ def wrong_with(parts, groups):
             yield f"the parts of `{group}` divide different tests"
         if group == "variants":  # here each part has the same test, which divides its programs by itself
             shares = [it["variants"] | {"variants": it["part"]} for it in of_group]
-            if all(map(is_good, shares)):
+            if bad := [share for share in shares if not is_good(LONG, share)]:
+                yield from (f"part {share['variants']} of `variants` is {share['status']}" for share in bad)
+            else:
                 yield from variant_shards.wrong_together(shares, variant_shards.programs())
         else:
             times = Counter(label for it in of_group for label in it["once"] + it["refused"] + it["never"])
@@ -471,11 +473,11 @@ def main(group, which_part):
     options += ["--norun_validations", "--test_timeout=3600,3600,10800,14400"]
     found = test(proofs) | test(rest, *options)
 
-    in_question = [label for label in expected if not ON_MACOS and may_have_threads(rules[label]) and is_good(found[label])]
+    in_question = [label for label in expected if not ON_MACOS and may_have_threads(rules[label]) and is_good(label, found[label])]
     print(f"== which of {len(in_question)} start a thread", flush=True)
     traced = test(in_question, "--norun_validations", "--test_output=summary", f"--run_under={HERE / 'thread.sh'}")
     # One that only fails under strace may start one too.
-    threaded = [label for label in in_question if not is_good(traced[label])]
+    threaded = [label for label in in_question if not is_good(label, traced[label])]
     counts = {label: FEWER.get(label, TIMES) for label in threaded}
     again = {label: count for label, count in counts.items() if count > 1}
     print(f"== {len(again)} tests again, {sum(again.values())} runs", flush=True)

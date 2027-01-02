@@ -82,8 +82,9 @@ class Parts(unittest.TestCase):
         self.assertTrue(all(it.endswith(" ran in no share") for it in said[2:]))
         self.assertGreater(len(said), 3)
         self.assertEqual(self.wrong(lambda parts: parts[4]["variants"].pop("shards"))[0], "share 2/2: no shard has a log")
-        # Such a part is red by itself.
-        self.assertEqual(self.wrong(lambda parts: parts[4].update(variants={"status": "FAILED"})), [])
+        for word in ("FAILED", "BUILT", "PASSED part"):
+            said = self.wrong(lambda parts, word=word: parts[4]["variants"].update(status=word))
+            self.assertEqual(said, [f"part 2/2 of `variants` is {word}"])
 
     def test_a_group_that_nobody_expected(self):
         self.assertEqual([*runner.wrong_with(GOOD[:2], ["programs"])], [])

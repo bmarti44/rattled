@@ -145,6 +145,7 @@ class Division(unittest.TestCase):
         with (
             mock.patch.dict(os.environ, PART_TIMES=self.speeds),
             mock.patch.multiple(tests, COSTS=self.costs, all_targets=lambda _: rules, users=lambda _: self.needed),
+            mock.patch.object(tests, "hoped", return_value="BUILT"),
             contextlib.redirect_stdout(io.StringIO()),
             mock.patch.object(Path, "write_text") as write,
         ):

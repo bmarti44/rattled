@@ -453,7 +453,7 @@ class Report:
             found, complete = gathered(run.folder / "part")
             if not row.needs(complete, f"{run.name} lacks the results of a part"):
                 return None
-        bad = sorted(label for label, result in found.items() if not is_good(result) or result["status"] == NOT_RUN)
+        bad = sorted(label for label, result in found.items() if not is_good(label, result) or result["status"] == NOT_RUN)
         row.needs(not bad, f"{run.name}: {len(bad)} of {len(found)} targets have no good result, such as {', '.join(bad[:3])}")
         return found
 
@@ -576,8 +576,10 @@ class Report:
             row.facts.append(f"{len(here & there)} jobs of {file} passed both in {run.name} and in {name}{once}")
 
     def count(self, row, what, found, wanted):
-        """How many targets with such a label passed. Failures are in the row already."""
-        passed = sum(is_good(result) for label, result in found.items() if re.search(wanted, label) and label.endswith("_test"))
+        """How many tests with such a label passed. Failures are in the row already. On ARM64 a label with words after it is for the
+        same test with ordered loads."""
+        labels = [label for label in found if re.search(wanted, label) and " " not in label]
+        passed = sum(found[label]["status"] == "PASSED" for label in labels)
         if found and row.needs(passed, f"No result is of {what}"):
             row.facts.append(f"{passed} {what} passed")
 

@@ -4,7 +4,7 @@
     tests.py PART PARTS [--OPTION...] [TARGET...]    writes results-PART-of-PARTS.json
     tests.py rest FOLDER                             runs the tests that all these parts left, for lack of AVX-512
     tests.py list PARTS [--OPTION...]                writes targets-of-PARTS.json: what each part of a full run has to run
-    tests.py counted FOLDER LIST                     fails unless the parts whose results these are ran just that
+    tests.py counted FOLDER LIST                     fails unless the parts with these results ran just that, and all is good
 
 Bazel's query finds all tests of the targets, by default //..., so none can be forgotten, not even
 those marked `manual`, which `//...` skips. If no target is named, only OTHER_TARGETS and ONLY_ARM64 are
@@ -22,7 +22,7 @@ import subprocess
 import sys
 import tempfile
 from collections import Counter
-from itertools import groupby
+from itertools import groupby, starmap
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
@@ -387,14 +387,17 @@ def own_results(events, targets, ended, options=()):
     """The same for this repository's own targets, as Bazel ran them with these options.
 
     Its word for variants_test isn't enough (variant_shards.py). In another project (projects.py) that label is some other test.
+    Each target's result also keeps what was hoped for, so that whoever reads it later can tell a test from a build.
     """
     found = results(events, targets, ended)
+    for label, word in targets.items():
+        found[label]["hoped"] = word
     if VARIANTS not in targets:
         return found
     shards = variant_shards.ran(variant_logs(events))
     if shards:
         found[VARIANTS]["shards"] = shards
-    if is_good(found[VARIANTS]):
+    if is_good(VARIANTS, found[VARIANTS]):
         every = [it for it in all_events(events) if it.get("id", {}).get("testSummary", {}).get("label") == VARIANTS]
         runs, of = (int(every[-1]["testSummary"].get(name, 0)) if every else 0 for name in ("runCount", "shardCount"))
         silent = [] if runs else ["Bazel doesn't say how many runs there were"]
@@ -469,18 +472,22 @@ def variant_logs(events):
             yield tuple(which.get(name, 1) for name in ("run", "shard", "attempt")), lines
 
 
-def is_good(result):
-    return result["status"].startswith(("PASSED", "BUILT"))
+def is_good(label, result):
+    """Whether a target has exactly the word that it needs. Older results don't say which that is, but VARIANTS is always a test."""
+    needed = "PASSED" if label == VARIANTS else result.get("hoped")
+    if needed is None:
+        return result["status"] in ("PASSED", "BUILT", NOT_RUN)
+    return result["status"] == needed or (needed == NOT_RUN and result["status"] == "PASSED")
 
 
 def summary(found):
     counts = Counter(result["status"] for label, result in found.items() if label.startswith("//"))
-    word = "PASS" if counts and all(map(is_good, found.values())) else "FAIL"
+    word = "PASS" if counts and all(starmap(is_good, found.items())) else "FAIL"
     return f"{word} {sum(counts.values())} targets: " + ", ".join(f"{number} {status}" for status, number in counts.most_common())
 
 
 def report(found):
-    bad = [label for label in sorted(found) if not is_good(found[label])]
+    bad = [label for label in sorted(found) if not is_good(label, found[label])]
     lost = [label for label in bad if found[label]["status"] == "NO RESULT"]
     status = found.get("bazelisk test", {}).get("status", "").removeprefix("EXIT CODE ")
     # With 1 something wasn't built, and with 3 a test failed. Any other says that Bazel didn't get to the end.
@@ -494,8 +501,6 @@ def all_variants(shares):
     """Report the target once. Keep all logs, and put a concrete failure before a missing result."""
     ordered = sorted(shares, key=lambda share: (share["status"] == "PASSED", share["status"] == "NO RESULT", share["variants"]))
     result = {"status": ordered[0]["status"], "shares": {share["variants"]: share for share in ordered}}
-    if is_good(result) and result["status"] != "PASSED":
-        result["status"] = "INCOMPLETE SHARE"
     if all("seconds" in share for share in ordered):
         result["seconds"] = round(sum(share["seconds"] for share in ordered), 1)
     for share in ordered:
@@ -519,7 +524,7 @@ def lost_shards(shares):
     `counted`, in the run itself, takes no such results.
     """
     has_any = any("shards" in share for share in shares)
-    return variant_shards.wrong_together(shares) if has_any and all(map(is_good, shares)) else []
+    return variant_shards.wrong_together(shares) if has_any and all(is_good(VARIANTS, share) for share in shares) else []
 
 
 def gathered(folder):
@@ -533,7 +538,7 @@ def gathered(folder):
     found.sort(
         key=lambda each: (
             each[1]["status"] != NOT_RUN,
-            not is_good(each[1]),
+            not is_good(*each),
             each[1]["status"] != "NO RESULT",
             bool(each[1].get("log")),
         )
@@ -549,11 +554,12 @@ def gathered(folder):
 
 
 def planned(parts, *options):
-    """One job lists this, and runs none of it. It asks Bazel for the targets and works out the parts itself."""
-    labels, parts = all_targets([]), int(parts)
-    found = groups(labels, users(labels.keys()) if parts > 1 else {}, parts, SHARING in options)
-    Path(f"targets-of-{parts}.json").write_text(json.dumps({"targets": sorted(labels), "parts": found}, indent=0), encoding="utf-8")
-    print(f"{len(labels)} targets, and {sum(map(len, found))} results to come from {parts} parts")
+    """One job lists this, and runs none of it. It asks Bazel for the targets and their kinds, and works out the parts itself."""
+    rules, parts = all_targets([]), int(parts)
+    found = groups(rules, users(rules.keys()) if parts > 1 else {}, parts, SHARING in options)
+    targets = {label: hoped(rules[label], set()) for label in sorted(rules)}
+    Path(f"targets-of-{parts}.json").write_text(json.dumps({"targets": targets, "parts": found}, indent=0), encoding="utf-8")
+    print(f"{len(targets)} targets, and {sum(map(len, found))} results to come from {parts} parts")
 
 
 def unique(pairs):
@@ -565,18 +571,16 @@ def unique(pairs):
 
 
 def counted(folder, listed):
-    """Whether each part has a result of every target that the list gives it, and of no other. A part's own list may be wrong, and
-    its results only say that it kept to that. Nor do they say how many parts there are. Whether the results are good is for the
-    parts to say, and for `rest`."""
+    """Whether each part has the right word for every target that the list gives it, and a result of no other. A part's own list may
+    be wrong, or take a test for something to build, and its results only say that it kept to that. Nor do they say how many parts
+    there are. `rest` runs what had to wait for AVX-512."""
     plan = json.loads(Path(listed).read_text(encoding="utf-8"), object_pairs_hook=unique)
     parts = dict(enumerate(plan["parts"], 1))
-    targets = set(plan["targets"])
+    targets = plan["targets"]
     planned_for = {label: [] for label in targets}
     for part, label in ((part, label) for part, its in parts.items() for label in its):
         planned_for.setdefault(label, []).append(part)
     wrong = [] if targets else ["the list is empty"]
-    if len(targets) != len(plan["targets"]):
-        wrong.append("a target is in the independent list twice")
     for label, its in sorted(planned_for.items()):
         if label not in targets:
             wrong.append(f"{label} is planned for {its}, and is no target of this commit")
@@ -592,18 +596,18 @@ def counted(folder, listed):
         ran = {
             label: result
             for label, result in found.get(name, {}).items()
-            if (label.startswith("//") or is_good(result)) and result["status"] != "NO RESULT"
+            if (label.startswith("//") or is_good(label, result)) and result["status"] != "NO RESULT"
         }
         wrong += [f"{label} has no result from part {part}" for label in its if label not in ran]
+        for label in sorted(ran.keys() & targets.keys()):
+            if not is_good(label, ran[label] | {"hoped": targets[label]}):
+                wrong.append(f"{label} is {ran[label]['status']} in part {part} instead of {targets[label]}")
         for label in sorted(ran.keys() - its):
             wrong.append(f"{label} has a result from part {part}, and is planned for {planned_for.get(label, [])}")
         if VARIANTS in ran and len(parts) > 1 and ran[VARIANTS].get("variants") != variants_of(part):
             wrong.append(f"{VARIANTS} ran in part {part} as share {ran[VARIANTS].get('variants')}")
     shares = [its[VARIANTS] for its in found.values() if VARIANTS in its]
-    for share in shares:
-        if is_good(share) and share["status"] != "PASSED":
-            wrong.append(f"{VARIANTS}, {share.get('variants', 'whole')} was {share['status']} instead of PASSED")
-    if all(map(is_good, shares)):  # a red one lacks programs, and its part has said so
+    if all(is_good(VARIANTS, share) for share in shares):  # a red one lacks programs
         has_all = len(shares) == (len(VARIANTS_PARTS) if len(parts) > 1 else 1)
         names = variant_shards.programs() if has_all else ()
         wrong += [f"{VARIANTS}, {it}" for it in variant_shards.wrong_together(shares, names)]
@@ -620,6 +624,8 @@ def rest(folder):
     left = [label for label, result in found.items() if result["status"] == NOT_RUN]
     if not whole:
         return "error: not every part has results"
+    if bad := [label for label in sorted(found) if not is_good(label, found[label])]:
+        return f"error: the parts have no good result of {', '.join(bad)}"
     if not left:
         return 0
     file = Path("results-rest-of-1.json")

@@ -278,7 +278,8 @@ def build_library(side, work, checkout):
     statuses = " ".join(result["status"] for result in found.values())
     print("library", side, statuses, "in", round(time.monotonic() - begun), "seconds", flush=True)
     # A second build is a note alongside the actual results. The retry still has to finish every target.
-    return any(label.startswith("//") for label in found) and all(is_good(it) for label, it in found.items() if label != TWICE)
+    found.pop(TWICE, None)
+    return any(label.startswith("//") for label in found) and all(is_good(*it) for it in found.items())
 
 
 def drop_damaged(cache):
@@ -400,7 +401,7 @@ def files(folder):
 
 
 def is_right(result):
-    return is_good(result) or result["status"] == "FLAKY"
+    return result["status"] in (*GOOD, "FLAKY")
 
 
 def count(found):

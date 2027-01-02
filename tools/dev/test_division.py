@@ -212,21 +212,26 @@ class Count(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
             plan = Path(tmp, "list")
             parts = [["//a:a"], ["//b:b"]]
-            labels = ["//a:a", "//b:b"]
+            labels = {"//a:a": "BUILT", "//b:b": "BUILT"}
             files = [Path(tmp, f"results-{p}-of-2.json") for p in (1, 2)]
             self.assertEqual(len(files), len(labels))
             for file, label in zip(files, labels):
                 file.write_text(json.dumps({label: {"status": "BUILT"}}))
             for groups, targets, good in (
                 (parts, labels, True),
-                (parts, [*labels, "//c:c"], False),
-                (parts, [*labels, "//a:a"], False),
-                ([labels, parts[1]], labels, False),
+                (parts, {**labels, "//c:c": "BUILT"}, False),
+                (parts, {**labels, "//a:a": "PASSED"}, False),
+                ([[*labels], parts[1]], labels, False),
                 (parts[::-1], labels, False),
                 (parts, labels, True),
             ):
                 plan.write_text(json.dumps({"parts": groups, "targets": targets}))
                 self.assertEqual(tests.counted(tmp, plan) == 0, good)
+            good = plan.read_text()
+            plan.write_text(good.replace('"//a:a": "BUILT"', '"//a:a": "PASSED", "//a:a": "BUILT"'))
+            with self.assertRaisesRegex(ValueError, "repeated name"):
+                tests.counted(tmp, plan)
+            plan.write_text(good)
             files[0].write_text('{"//a:a": {"status":"BUILT"}, "//a:a": {"status":"BUILT"}}')
             with self.assertRaisesRegex(ValueError, "repeated name"):
                 tests.counted(tmp, plan)

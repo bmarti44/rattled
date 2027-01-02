@@ -34,7 +34,7 @@ def verdict(passed, whole, found, about, log, jobs=""):
     names those that failed, since not all of them test Bazel's targets.
     """
     # What didn't build comes first, since tests fail because of it, and what only has no result last.
-    failed = [name for name in found if not tests.is_good(found[name])]
+    failed = [name for name in found if not tests.is_good(name, found[name])]
     failed.sort(key=lambda name: (name.startswith("//"), found[name]["status"] == "NO RESULT"))
     if passed and whole and not failed:
         return [f"{tests.summary(found)}, {about}, development check"]

@@ -185,7 +185,7 @@ class Programs(unittest.TestCase):
         ):
             tests.planned(17, tests.SHARING)
             plan = json.loads(write.call_args.args[0])
-            self.assertEqual(plan["targets"], sorted(rules))
+            self.assertEqual(list(plan["targets"]), sorted(rules))
             self.assertEqual(Counter(chain(*plan["parts"])), Counter(rules.keys()) + Counter({tests.VARIANTS: 3}))
             for i, group in enumerate(plan["parts"], 1):
                 self.assertEqual(group, tests.labels_of(i, 17))
