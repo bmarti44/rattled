@@ -11,11 +11,13 @@ trap 'chmod -R u+w "$work"; rm -rf "$work"' EXIT
 export HOME=${HOME:-$work} TMPDIR=$work
 
 mkdir "$work/bin"
-git clone -q "$tree" "$work/copy"
+mkdir "$work/copy"
+"$tree/rattle/tests/verdict/copy.sh" "$tree" "$work/copy"
 mkdir "$work/copy/rattle/build"
 cp -L "$tree/rattle/build/rattle" "$work/copy/rattle/build"
 [ ! -f "$tree/rattle/build/rattle.ordered" ] || cp -L "$tree/rattle/build/rattle.ordered" "$work/copy/rattle/build"
-cd "$work/copy/rattle"
+tree=$work/copy # the two outside modules must use the same bounded tree
+cd "$work/copy/rattle" || exit
 git config user.name "The verdict's test"
 git config user.email test@example.invalid
 
@@ -26,12 +28,23 @@ compiled_for=$(build/rattle --version | sed -nE 's/^[^,]* for ([a-z0-9_]+-[a-z0-
 about=targets/$compiled_for/verdict.txt
 of_target() { sed -nE "s/^$1: ?//p" "$about"; }
 
+# Warm the repository cache from the locked tree, without building. The two outside modules also
+# resolve their own locks with --nobuild. In verdict.sh itself a missing download is a failure.
+bazelisk --batch --ignore_all_rc_files --output_base="$work/seed" fetch --lockfile_mode=error \
+  --repository_cache="$work/repositories" --repo_contents_cache= --@rules_rust//rust/toolchain/channel=nightly \
+  --//bazel:rattle=//:bootstrapped @antt_src//:antt-core //tests/programs/hello //library/std
+rm -rf "$work/seed"
+
 # This stands in front of Bazel. It adds a cache, so that only the first run takes long, and after the build it does
 # what FAULT says, in the folder of the program's outputs.
 cat > "$work/bin/bazelisk" << END
 #!/bin/bash
 set -euo pipefail
 built=\${*: -1}
+if [[ " \$* " != *" shutdown "* ]]; then
+  set -- "\$@" --repository_cache="$work/repositories"
+  [[ " \$* " == *" --nobuild "* ]] || set -- "\$@" --repository_disable_download
+fi
 [[ " \$* " != *" build "* ]] || set -- "\$@" --disk_cache="$work/cache"
 "$(command -v bazelisk)" "\$@"
 if [ -n "\${FAULT:-}" ] && [[ " \$* " == *" --output_groups=+verdict "* ]]; then
@@ -55,6 +68,7 @@ gives() {
 # refused WHY WORDS [FAULT]: there is no verdict, for this reason, after an error with these words. Nothing is left of
 # the last one.
 refused() {
+  : "${package:?refused needs the program package}"
   local name=${package##*/}
   echo "== no verdict: $1 ($2)"
   if FAULT=${3:-} "$own/copy/rattle/verdict.sh" "//$package" > "$own/output" 2> "$own/errors"; then
