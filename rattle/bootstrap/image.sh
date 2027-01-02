@@ -59,10 +59,11 @@ require_listed_sources() {
 # same and is slow.
 build_image() {
   local barrier=()
-  # Rattled's x86-64 compiler already needs v3. Split only the elaborator and keep build_antt's flags unchanged.
+  # Only the libraries get v3. for-musl.sh keeps the final crate at baseline for startup.
+  # Put the option first so even a local Cargo cache made with v3 everywhere is distinct.
   local RUSTFLAGS=$RUSTFLAGS units=()
   if [[ $musl == x86_64-unknown-linux-musl && ${1:-release} == release ]]; then
-    RUSTFLAGS+=" -Ctarget-cpu=x86-64-v3"
+    RUSTFLAGS="-Ctarget-cpu=x86-64-v3 $RUSTFLAGS"
     units=(--config profile.release.package.antt-elab.codegen-units=4)
   fi
   lay_out_image

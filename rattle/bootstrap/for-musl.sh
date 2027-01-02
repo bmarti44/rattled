@@ -8,6 +8,12 @@
 
 [[ " $* " != *" --emit="* || " $* " == *" --target"* ]] || set -- "$@" --target x86_64-unknown-linux-musl
 
+# musl calls the image's memcpy to copy TLS before Rattle can check for v3. Replace
+# the option on the actual rustc invocation, independent of Cargo's argument order.
+if [[ " $* " == *" --crate-name image "* ]]; then
+  set -- "${@/#-Ctarget-cpu=x86-64-v3/-Ctarget-cpu=x86-64}"
+fi
+
 # Only main.rs reads the shims and links the imports. Cargo runs rustc in the package directory.
 # The caller owns the wait directory and stops this whole process group if generation fails.
 if [[ -n ${RATTLED_STAGE2:-} && " $* " == *" --crate-name image "* ]]; then

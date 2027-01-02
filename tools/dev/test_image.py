@@ -333,29 +333,85 @@ class Image(unittest.TestCase):
         return subprocess.run(["bash", "-euo", "pipefail", "-c", script], cwd=rattle, capture_output=True, text=True)
 
     def test_only_the_x86_release_image_gets_v3_and_four_elaborator_units(self):
-        # Observe the arguments of env, even on a Mac where its -C may be missing.
+        # Capture the complete invocation on a Mac too, where env -C may be missing.
         script = r"""
         mkdir -p build/stage2
         touch build/stage2/{antt.shims,rattle.imports}
         require_listed_sources() { :; }
+        unset CARGO_HOME RUSTUP_HOME
+        PATH=$PATH HOME=/example JOBS=4
         env() {
-          for word; do
-            case $word in RUSTFLAGS=*|--config|*codegen-units*) echo "$word" ;; esac
-          done
+          [[ $1 == -i && $2 == -C && $3 == ../antt && $4 == "PATH=$PATH" && $5 == HOME=/example ]] || exit 1
+          printf '%s\0' "${@:6}" ''
         }
         build_image
         build_image release
-        build_image release build/early  # beside stage 2
+        build_image release build/early
         build_image quick
         musl=aarch64-unknown-linux-musl
         build_image
-        echo "$RUSTFLAGS"
+        printf '%s' "$RUSTFLAGS"
         """
         with tempfile.TemporaryDirectory() as folder:
             done = self.layout(folder, "antt/Cargo.lock Cargo.lock\n", script)
+            root = Path(folder, "rattle").resolve()
         self.assertEqual(done.returncode, 0, done.stderr)
-        release = ["RUSTFLAGS=-Cx -Ctarget-cpu=x86-64-v3", "--config", "profile.release.package.antt-elab.codegen-units=4"]
-        self.assertEqual(done.stdout.splitlines(), release * 3 + ["RUSTFLAGS=-Cx", "RUSTFLAGS=-Cx", "-Cx"])
+        expected = []
+        for profile, arch, early in (
+            ("release", "x86_64", False),
+            ("release", "x86_64", False),
+            ("release", "x86_64", True),
+            ("quick", "x86_64", False),
+            ("release", "aarch64", False),
+        ):
+            tuned = arch == "x86_64" and profile == "release"
+            expected += [
+                "RUSTFLAGS=-Ctarget-cpu=x86-64-v3 -Cx" if tuned else "RUSTFLAGS=-Cx",
+                f"RUSTC_WRAPPER={root}/bootstrap/for-musl.sh",
+            ]
+            if early:
+                expected += [f"RATTLED_STAGE2={root}/build/early"]
+            expected += [
+                "cargo",
+                "rustc",
+                "--profile",
+                profile,
+                "--jobs",
+                "4",
+                "--offline",
+                "--target",
+                f"{arch}-unknown-linux-musl",
+                "--target-dir",
+                f"{root}/build/cargo",
+            ]
+            if tuned:
+                expected += ["--config", "profile.release.package.antt-elab.codegen-units=4"]
+            expected += [
+                "--manifest-path",
+                f"{root}/build/cargo/image/Cargo.toml",
+                "--bin",
+                "image",
+                "--",
+                "-Lnative=.",
+                "-Clink-arg=--build-id=sha1",
+                "",
+            ]
+        self.assertEqual(done.stdout.split("\0"), [*expected, "-Cx"])
+
+    def test_the_final_crate_keeps_memcpy_at_the_baseline(self):
+        # Stand in for rustc, after the real wrapper has handled both target and linker.
+        wrapper = ROOT / "rattle/bootstrap/for-musl.sh"
+        v3 = "-Ctarget-cpu=x86-64-v3"
+        target = ["--target", "x86_64-unknown-linux-musl"]
+        for name, options, expected in (
+            ("image", [v3], ["-Ctarget-cpu=x86-64"]),
+            ("antt_facade", [v3], [v3]),
+            ("image", [], []),
+        ):
+            prefix = ["--crate-name", name, "--emit=dep-info,link", *target]
+            cmd = ["bash", wrapper, "printf", "%s\\n", *prefix, *options, "link-arg=-Wl,--as-needed"]
+            done = subprocess.run(cmd, capture_output=True, text=True, check=True)
+            self.assertEqual(done.stdout.splitlines(), [*prefix, *expected, "link-arg=--as-needed", "-Clinker=rust-lld"])
 
     def test_the_workspace_has_what_the_list_names_and_nothing_else(self):
         listed = "# x\nantt/a/src\nantt/Cargo.lock  Cargo.lock\nantt/a/src/deep  facade/src\nantt/absent -\n"

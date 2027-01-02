@@ -84,6 +84,7 @@ jobs:
           else
             tools/ci/get-compiler . trial
           fi
+          python3 -B tools/ci/image_start.py rattle/build/rattle
           sha256sum rattle/build/rattle | tee -a "$GITHUB_STEP_SUMMARY"
 
       # Later runs find these by their names, which have a hash of the sources.
@@ -276,6 +277,7 @@ jobs:
           tools/ci/get-compiler . "$MODE"
           [ ! -f rattle/build/taken ] || echo "taken=true" >> "$GITHUB_OUTPUT"
           [ ! -f rattle/build/built-with ] || echo "built_with=$(< rattle/build/built-with)" >> "$GITHUB_OUTPUT"
+          python3 -B tools/ci/image_start.py rattle/build/rattle
           sha256sum rattle/build/rattle | tee -a "$GITHUB_STEP_SUMMARY"
           digest=$(sha256sum < rattle/build/rattle | cut -d ' ' -f 1)
           echo "sha256=$digest" >> "$GITHUB_OUTPUT"

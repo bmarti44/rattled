@@ -127,6 +127,7 @@ jobs:
           INPUTS: ${{ needs.commit.outputs.inputs }}
           COMMIT: ${{ needs.commit.outputs.commit }}
         run: |
+          python3 -B tools/ci/image_start.py src/rattle/build/rattle
           mkdir out
           cd src/rattle/build
           sum=$(sha256sum rattle | cut -d ' ' -f 1)
