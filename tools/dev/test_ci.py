@@ -3831,6 +3831,50 @@ esac
                 self.assertEqual(re.findall(rf"^WRONG: run (.) of {name} differs$", ended.stdout, re.M), [*runs], ended)
                 self.assertEqual(re.findall(r"^\w+(.) has not ended$", ended.stdout, re.M), [*runs], ended)
 
+    def test_the_release_cache_test_takes_no_record_of_the_round_before(self):
+        """Two runs at once, in two rounds. In one round one of them is interrupted before some record, or lacks just that one."""
+        script = (CI.parents[1] / "rattle/tests/release/kept.sh").read_text(encoding="utf-8")
+        found = [
+            re.findall(rf"^{name}\(\) \{{\n.*?\n\}}\n", script, re.MULTILINE | re.DOTALL)
+            for name in ("wrong", "alike", "two", "run")
+        ]
+        self.assertEqual([len(it) for it in found], [1, 1, 1, 1])
+        # The stand-in writes what the real one does, in its order. Each round has times of its own.
+        records = ("began", "made", "program", "status", "time", "took", "rest")
+        first_written = {it: found[3][0].index(f"$1.{it}" if it != "program" else '--output "$1"') for it in records}
+        self.assertEqual(sorted(records, key=first_written.get), list(records))
+        stand_ins = """
+            set -euo pipefail
+            failed=0 round=0
+            run() {
+              local it
+              for it in began made program status time took rest; do
+                [ "$round $1 $it" != "$STOPS" ] || return 0
+                [ "$round $1 $it" != "$LACKS" ] || continue
+                case $it in
+                  began) touch -t "2000010100${round}0" "$1.began" ;;
+                  program) echo program > "$1" && touch -t "2000010100${round}5" "$1" ;;
+                  status | made) echo 0 > "$1.$it" ;;
+                  *) echo "$it" > "$1.$it" ;;
+                esac
+              done
+            }
+            run clean1
+            run clean2
+            for round in 1 2; do two; done
+            exit $failed
+        """
+        # It looks at no time. And without `began` the program counts as new.
+        cases = [("STOPS", it) for it in records] + [("LACKS", it) for it in records if it not in ("began", "time")]
+        for (how, record), number, run in itertools.product([("STOPS", ""), *cases], "12", "12"):
+            with self.subTest(how=how, record=record, round=number, run=run), tempfile.TemporaryDirectory() as folder:
+                command = ["bash", "-c", "".join(it[0] for it in found[:3]) + textwrap.dedent(stand_ins)]
+                environment = {"PATH": os.environ["PATH"], "STOPS": "", "LACKS": "", how: f"{number} pair{run} {record}"}
+                ended = subprocess.run(command, cwd=folder, env=environment, capture_output=True, text=True)
+                self.assertEqual(ended.returncode, int(record != ""), ended)
+                self.assertEqual({*re.findall(r"^WRONG: run (.) of two ", ended.stdout, re.M)}, {run} if record else set(), ended)
+                self.assertEqual(ended.stdout.count("took files: "), 4, ended)
+
     def test_the_release_cache_test_knows_why_the_next_run_is_refused(self):
         """With the other library both runs prove the functions, and are refused after that. To stop before says nothing of it."""
         script = (CI.parents[1] / "rattle/tests/release/kept.sh").read_text(encoding="utf-8")

@@ -851,11 +851,15 @@ cp -R programs/low pair/1
 cp -R programs/low pair/2
 sed -i 's/x + 1/1 + x/' pair/2/low/src/main.rt
 two() {
+  local took made
+  rm -f pair[12].* # or one that is interrupted would pass with what it left the last time
   for it in 1 2; do program=pair/$it/low run "pair$it" & done
   wait
   for it in 1 2; do
     alike "clean$it" "pair$it" || wrong "run $it of two differs"
-    echo "took files: $(cat "pair$it.took"), made: $(cat "pair$it.made")" # one that was interrupted has no such file
+    took='' made=''
+    read -r took < "pair$it.took" && read -r made < "pair$it.made" || wrong "run $it of two doesn't say what it took and made"
+    echo "took files: $took, made: $made"
   done > two
   cat two
 }
