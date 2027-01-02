@@ -210,6 +210,9 @@ def graph(rows, targets, files, compiler, antt, options):
     for label in sorted(targets):
         kind = rules[label][0]
         extra = closed if VERDICT in (("rattle/" + d[2:].replace(":", "/")) for d in rules[label][2]) else ""
+        if label in (tests.COMMAND, tests.PROGRAMS):
+            # Only these suites can consume module files prepared outside the private checkout.
+            extra = digest(extra, select(files, {"tools/ci/verdict_modules.py", "tools/ci/receipts.py"}))
         expected = "PASSED" if kind.endswith("_test") else "BUILT"
         result[label] = [expected, digest(options, label, expected, visit(label), extra)]
     return result

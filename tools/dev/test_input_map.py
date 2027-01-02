@@ -77,6 +77,23 @@ class Inputs(unittest.TestCase):
         self.assertNotEqual(old[TEST], self.keys(graph)[TEST])
         self.assertEqual(old[OTHER], self.keys(graph)[OTHER])
 
+    def test_only_module_consumers_depend_on_the_transfer(self):
+        labels = (im.tests.COMMAND, im.tests.PROGRAMS, im.tests.FIRST_PROGRAM, im.tests.OTHER_MODULE)
+        self.files[im.VERDICT] = "names"
+
+        def keys():
+            graph = [{"sourceFile": {"name": "//tests/verdict:BUILD.bazel"}}]
+            self.files["rattle/tests/verdict/BUILD.bazel"] = "suite"
+            graph.extend(rule(label, "//tests/verdict:inputs", kind="sh_test") for label in labels)
+            return im.graph(graph, labels, self.files, "compiler", "antt", "flags")
+
+        for script in ("verdict_modules.py", "receipts.py"):
+            for version in ("added", "changed"):
+                before = keys()
+                self.files["tools/ci/" + script] = version
+                after = keys()
+                self.assertEqual([k for k in labels if before[k] != after[k]], list(labels[:2]))
+
     def test_directory_link_counts_its_destination_and_cannot_escape(self):
         self.files["rattle/linked"] = "120000 blob link"
         with mock.patch("os.readlink", return_value="top"):
