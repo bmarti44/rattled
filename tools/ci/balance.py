@@ -1,7 +1,7 @@
 """Give ready machines work in whole programs after their shares of the proofs."""
 
 import json
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 
 import pace
@@ -83,6 +83,22 @@ def families(rules, through=()):
         yield sorted(name for name in group if name in rules)
 
 
+def above(crates, rules, through=()):
+    """All targets that need one of these crates, however far below them. What only names BEFORE_PROOFS doesn't need it."""
+    users = defaultdict(set)
+    for label, rule in [*rules.items(), *((rule["name"], rule) for rule in through)]:
+        for dep in rule.get("ruleInput", ()):
+            users[dep].add(label)
+        users[label].update(rule.get("ruleOutput", ()))
+    found, todo = set(crates), list(crates)
+    while todo:
+        if (label := todo.pop()) != BEFORE_PROOFS:
+            new = users[label] - found
+            found |= new
+            todo += new
+    return found
+
+
 def says(rule, name):
     return any(it["name"] == name and it.get("booleanValue") for it in rule.get("attribute", ()))
 
@@ -105,8 +121,11 @@ def machine(value):
     return int(time), int(delay or 0)
 
 
-def divide(rules, initial, readings, pinned, through=()):
-    """Use the cheapest predicted finish for each group, longest first. A queued machine gets at most its old load."""
+def divide(rules, initial, readings, pinned, through=(), alone=(), lacking=()):
+    """Use the cheapest predicted finish for each group, longest first. A queued machine gets at most its old load.
+
+    The parts in `alone` take no proof from another. So they get no group that needs one of the crates in `lacking`.
+    """
     prices = json.loads(PRICES.read_text(encoding="utf-8"))
     owners = {label: p for p, labels in enumerate(initial, 1) for label in labels}
     speed, delay = {}, {}
@@ -124,6 +143,8 @@ def divide(rules, initial, readings, pinned, through=()):
         load[p] = price * rate + 340 * delay[p]
     left = dict.fromkeys(speed, 0)
     moves, stays, chosen = {}, {}, {}
+    barred = above(lacking, rules, through)
+    several = {label for label, count in Counter(label for labels in initial for label in labels).items() if count > 1}
 
     def put(group, dest):
         load[dest] += moves[group] * duration[dest]
@@ -134,10 +155,11 @@ def divide(rules, initial, readings, pinned, through=()):
         bases = {stem(label, rules) for label in group}
         costs = {name: prices["units"].get(name, prices["classes"].get(rules[name]["ruleClass"], 0)) for name in bases}
         fixed = {owners[label] for label in group if label in pinned}
-        if any(owners[label] not in load for label in group) or len(fixed) > 1:
+        # What several parts share is in their fixed amounts.
+        if any(owners[label] not in load or label in several for label in group) or len(fixed) > 1:
             for name, cost in costs.items():
                 p = owners[name]
-                if p in load:
+                if p in load and name not in several:
                     load[p] += cost * duration[p]
             continue
         moves[tuple(group)] = cost = sum(costs.values())
@@ -161,7 +183,8 @@ def divide(rules, initial, readings, pinned, through=()):
         return initial
     for group in sorted(moves.keys() - stays.keys(), key=lambda group: (-moves[group], group)):
         old, cost = owners[group[0]], moves[group]
-        possible = (p for p in load if speed[p] or left[p] >= cost)
+        fits = barred.isdisjoint(group)
+        possible = (p for p in load if (speed[p] or left[p] >= cost) and (fits or p not in alone))
         put(group, min(possible, key=lambda p: (load[p] + cost * duration[p], p != old, p)))
     # Charge four seconds per job of observing and reading the plan at four processors.
     saved = sum(amount * (speed[p] or min(pace.MODELS.values())) for p, amount in left.items())

@@ -49,10 +49,11 @@ NAMES = "//tests/verdict:names_test"
 NEED_MODULES = {VARIANTS, NAMES}
 COMMAND, FIRST_PROGRAM, PROGRAMS = (f"//tests/verdict:{name}_test" for name in ("command", "first_program", "programs"))
 LONG = (VARIANTS, COMMAND, FIRST_PROGRAM, OTHER_MODULE, PROGRAMS)
-# These parts share the longest test, and one of them also runs `NAMES` and `OTHER_MODULE`. They prove the library
-# themselves, for the other parts too (shares.py), and take no proof from another. So beside those they only get folders below
-# BESIDE, which need no other crate that parts hand each other. The longest test reserves more memory than these machines have to
-# give. So Bazel runs nothing beside it, and a part needs no more memory at a time than before.
+# These parts share the longest test, and one of them also runs `NAMES`. They prove the library themselves, for the other parts
+# too (shares.py), and take no proof from another. So beside those they only get what needs no proof of the compiler and no crate
+# that others hand over. In the first division that is the folders below BESIDE. Once the speeds are known, Bazel's graph says it
+# for each program (`lacking`), and whole verdict tests are among them: each builds all that it needs in a clone of its own. Those
+# and the longest test reserve more memory than these machines have to give. So Bazel runs one at a time, and nothing beside it.
 VARIANTS_PARTS, BESIDE = (4, 7, 9, 10), "//tests/library/"
 # Building the large programs of this folder reserves more memory than GitHub's machines have, so nothing runs beside it for about
 # 28 minutes. In a run that shares, its part does that while the others prove their shares (shares.py).
@@ -223,16 +224,15 @@ def groups(labels, needed, parts, sharing):
     times = pace.times(parts) if sharing else {}
     if parts == 17 and isinstance(labels, dict) and all(labels.values()):
         initial = finish(found, places, folders)
-        ordinary = {p: value for p, value in times.items() if p not in VARIANTS_PARTS}
-        if len(ordinary) >= 2 and any(balance.machine(value)[0] for value in ordinary.values()):
-            pinned = {label for label in labels if label.startswith(STAY)}
-            return balance.divide(labels, initial, ordinary, pinned.union(*needed.values()), through())
+        if len(times.keys() - set(VARIANTS_PARTS)) >= 2 and any(balance.machine(value)[0] for value in times.values()):
+            pinned = {label for label in labels if label.startswith(STAY)}.union(NEED_MODULES, *needed.values())
+            return balance.divide(labels, initial, times, pinned, through(), VARIANTS_PARTS, lacking(labels))
         return initial
     times = {p: rate for p, value in times.items() if (rate := balance.machine(value)[0])}
     active = times.keys() - set(VARIANTS_PARTS)
     if len(active) >= 2:
-        # Keep the four library jobs exactly as they are. They take nothing from the other parts. Move only ordinary
-        # folders, after each machine has proved its share. The whole compilers, long tests and large build stay put.
+        # Without Bazel's graph, keep the four library jobs exactly as they are. They take nothing from the other parts. Move
+        # only ordinary folders, after each machine has proved its share. The whole compilers, long tests and large build stay put.
         # Most folders that need proofs of the compiler are below //compiler and //tools. Fill the whole compilers'
         # machines first, then the parts without a long test or build. That keeps these proofs on fewer machines.
         order = sorted(prices, key=lambda name: not name.startswith(("//compiler/", "//tools/")))
@@ -249,6 +249,12 @@ def groups(labels, needed, parts, sharing):
         if saved > 4 * 4 * (parts + 1):
             places.update(proposed)
     return finish(found, places, folders)
+
+
+def lacking(labels):
+    """The crates that VARIANTS_PARTS would prove for a single test, as nobody hands them any: the compiler's and others'."""
+    shared = {label for group in json.loads(SHARES.read_text(encoding="utf-8")) for label in group}
+    return {label for label in labels if label.startswith("//compiler")} | {it for it in shared if not it.startswith("//library/")}
 
 
 def finish(found, places, folders):

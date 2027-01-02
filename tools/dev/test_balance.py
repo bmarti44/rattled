@@ -151,6 +151,40 @@ class Programs(unittest.TestCase):
                 else:
                     self.assertEqual(places[0], places[1])
 
+    def test_what_rests_on_a_crate_is_found_through_files_and_groups_but_not_through_the_optional_compiler(self):
+        crate, helper = "//compiler/mir:mir", balance.BEFORE_PROOFS
+        rules = {
+            crate: rule("_library"),
+            helper: rule("_binary", crate),
+            "//a:made": rule("genrule", crate) | {"ruleOutput": ["//a:file"]},
+            "//a:reads_it": rule("sh_test", "//a:files"),
+            "//b:only_with_proofs": rule("_run_test", helper),
+            "//b:nothing": rule("_binary", "//library/core:core"),
+        }
+        through = [{"name": "//a:files", "ruleClass": "filegroup", "ruleInput": ["//a:file"]}]
+        found = balance.above({crate}, rules, through) & rules.keys()
+        self.assertEqual(found, {crate, helper, "//a:made", "//a:reads_it"})
+        self.assertEqual(balance.above((), rules, through), set())
+
+    def test_a_part_alone_gets_only_what_needs_no_crate_that_it_lacks(self):
+        """However much faster it is. A program and its tests count as one, so one of them that needs the crate is enough."""
+        needs = [f"//p:{i}" for i in range(0, 60, 2)]
+        self.rules.update({label: rule("_binary", "//far:crate") for label in needs[1:]})
+        self.rules["//q:reads_test"] = rule("sh_test", needs[0], "//far:crate")
+        self.rules["//q:reads_a_group_test"] = rule("sh_test", "//q:files")
+        self.initial[0] += ["//q:reads_test", "//q:reads_a_group_test"]
+        prices = {"classes": {"_binary": 100}, "units": {"//q:reads_a_group_test": 900}}  # so it goes first
+        self.path.write_text(json.dumps({"fixed": [100] * 3} | prices))
+        through = [{"name": "//q:files", "ruleClass": "filegroup", "ruleInput": ["//far:crate"]}]
+        needs += ["//q:reads_test", "//q:reads_a_group_test"]
+        readings = {1: 127, 2: 127, 3: 81}
+        free = balance.divide(self.rules, self.initial, readings, set(), through)
+        self.assertFalse(set(needs).isdisjoint(free[2]))
+        bound = balance.divide(self.rules, self.initial, readings, set(), through, (3,), {"//far:crate"})
+        self.assertTrue(set(needs).isdisjoint(bound[2]))
+        self.assertGreater(len(bound[2]), 30)
+        self.assertEqual(Counter(chain(*bound)), Counter(self.rules.keys()))
+
     def test_same_cost_or_only_an_estimated_improvement_of_a_second_keeps_the_division(self):
         self.assertEqual(balance.divide(self.rules, self.initial, {1: 100, 2: 100, 3: 100}, set()), self.initial)
         self.rules["//p:29"]["ruleInput"].append("//p:42")
@@ -267,6 +301,56 @@ class Sound(unittest.TestCase):
         parts = self.plan(first)[1]
         self.assertIn(large, parts[first - 1])
         self.assertLess(len(parts[first - 1]), 4)
+
+    def roomy(self):
+        """The parts that take nothing from the others have the most room, and each other part has some small programs."""
+        prices = json.loads(balance.PRICES.read_text()) | {"units": {tests.COMMAND: 2500, tests.NAMES: 900}}
+        prices["fixed"] = [100 if part in tests.VARIANTS_PARTS else 2500 for part in range(1, 18)]
+        prices["fixed"][6] = 200  # so NAMES would leave part 7 if it could
+        balance.PRICES.write_text(json.dumps(prices))
+        costs = self.folder / "folders.json"
+        costs.write_text("{}")
+        enter(self, mock.patch.object(tests, "COSTS", costs))
+
+    def alone(self, parts):
+        return [label for part in tests.VARIANTS_PARTS for label in parts[part - 1]]
+
+    def test_the_parts_that_take_nothing_get_whatever_needs_nothing_even_a_whole_verdict_test(self):
+        self.roomy()
+        listed, parts = self.plan(1)
+        its = self.alone(parts)
+        self.assertIn(tests.COMMAND, its)
+        self.assertGreater(sum(label.startswith("//p") for label in its), 100)
+        self.assertEqual(its.count(tests.VARIANTS), 4)
+        self.assertIn(tests.NAMES, parts[6])
+        verdicts = [self.verdict(part, labels) for part, labels in enumerate(parts, 1)]
+        self.assertEqual([it for it in verdicts if not it.startswith("PASS")], [])
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            self.assertEqual(tests.counted(self.folder, listed), 0, said.getvalue())
+
+    def leaves(self, crate):
+        """Three programs and the verdict test come to need this crate. Nobody has to say so anywhere else."""
+        self.roomy()
+        before = self.alone(self.plan(1)[1])
+        moved = [*[label for label in before if label.startswith("//p")][:3], tests.COMMAND]
+        self.assertLessEqual({*moved}, {*before})
+        for label in moved:
+            self.rules[label]["ruleInput"].append(crate)
+        after = self.alone(self.plan(1)[1])
+        self.assertTrue({crate, *moved}.isdisjoint(after))
+        self.assertGreater(sum(label.startswith("//p") for label in after), 100)
+
+    def test_they_get_nothing_that_needs_a_crate_of_the_compiler_even_if_no_part_hands_it_over(self):
+        """Such a crate isn't in shares.json. With the compiler's logic below it, it cost one part 27 processor minutes more."""
+        crate = "//compiler/of/its:own"
+        self.rules[crate] = rule("_library")
+        self.assertNotIn(crate, tests.SHARES.read_text())
+        self.leaves(crate)
+
+    def test_they_get_nothing_that_needs_a_crate_which_others_hand_over(self):
+        """This one isn't the compiler's."""
+        shared = [label for group in json.loads(tests.SHARES.read_text()) for label in group]
+        self.leaves(next(label for label in shared if not label.startswith(("//compiler", "//library/"))))
 
     def test_no_part_goes_on_if_one_of_the_two_prices_is_gone_or_no_number(self):
         text = (ROOT / "tools/ci/programs.json").read_text(encoding="utf-8")
