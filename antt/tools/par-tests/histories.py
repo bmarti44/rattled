@@ -123,7 +123,10 @@ def required(programs, sha256):
         cases[key] = sorted(tests - ignored | more)
     if include or not {t for names in cases.values() for t in names} >= PIECES:
         raise ValueError("the programs lack required tests")
-    return {"sha256": sha256, "cases": cases, "histories": histories()}
+    # A share names whole programs by target and source, split ones by target alone.
+    # Keep both from the builder. Target names can themselves contain parentheses.
+    targets = {program_id(p): p["name"] for p in programs}
+    return {"sha256": sha256, "programs": targets, "cases": cases, "histories": histories()}
 
 
 def evidence(completed, sha256):
@@ -143,6 +146,39 @@ def ordered(rows):
     return json.dumps(sorted(rows, key=lambda row: row[0] if isinstance(row, list) else row))
 
 
+def check_share(expected, account):
+    """Match this machine's completions to its own assignment before pooling the shares."""
+    here = account["here"]
+    whole = []
+    split = {target: [] for target in here if target}
+    targets = expected["programs"]
+    for target in split:
+        if list(targets.values()).count(target) != 1:
+            raise ValueError(f"missing or ambiguous split program {target}")
+    logs = set()
+    for key, names in account["ran"]:
+        if key not in targets:
+            raise ValueError(f"unknown program {key}")
+        target = targets[key]
+        if target in split:
+            if not names:
+                raise ValueError(f"empty start of {key}")
+            split[target].extend(names)
+        else:
+            whole.append(key)
+            if sorted(names) != expected["cases"][key]:
+                raise ValueError(f"incomplete or different tests of {key}")
+        for test in names:
+            if test in expected["histories"]:
+                if names != [test] or test not in expected["cases"][key]:
+                    raise ValueError(f"wrong start for {test}")
+                logs.add(test)
+    if sorted(whole) != here[""] or any(sorted(names) != here[target] for target, names in split.items()):
+        raise ValueError(f"completions differ from the assignment of share {account['share']}")
+    if logs != account["histories"].keys():
+        raise ValueError(f"history logs differ from the completed tests of share {account['share']}")
+
+
 def check(expected, parts, accounts):
     if parts < 1 or sorted(a["share"] for a in accounts) != [[i + 1, parts] for i in range(parts)]:
         raise ValueError(f"expected one account for each of {parts} shares")
@@ -155,6 +191,7 @@ def check(expected, parts, accounts):
     for account in accounts:
         if account["sha256"] != sums[account["share"][0] - 1]:
             raise ValueError("a share ran different programs")
+        check_share(expected, account)
         for key, names in account["ran"]:
             if key in cases and (not names or not cases[key]):
                 raise ValueError(f"extra start of {key}")

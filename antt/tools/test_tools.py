@@ -340,11 +340,14 @@ class Shares(unittest.TestCase):
         check = tool["check"]
         expected = {
             "sha256": "1" * 64,
+            "programs": {"program": "split", "empty": "other"},
             "cases": {"program": ["a", "b"], "empty": []},
             "histories": {"b": [[0, 1], [0, 2], [1, 1]]},
         }
         first = dict(share=[1, 2], sha256=expected["sha256"], ran=[["program", ["a"]], ["empty", []]], histories={})
         last = dict(share=[2, 2], sha256=expected["sha256"], ran=[["program", ["b"]]], histories={"b": [[0, 1], [1, 1], [0, 2]]})
+        first["here"] = {"": ["empty"], "split": ["a"]}
+        last["here"] = {"": [], "split": ["b"]}
         check(expected, 2, [last, first])
         sums = tool["digests"](json.dumps(["1" * 64, "2" * 64]))
         separate = [dict(last, sha256=sums[1]), first]
@@ -361,6 +364,11 @@ class Shares(unittest.TestCase):
             [first, dict(last, ran=[["program", ["a"]]])],
             [first, dict(last, ran=[["program", ["b", "b"]]])],
             [first, dict(last, ran=[*last["ran"], ["empty", []]])],
+            # Each of these exchanges preserves the pooled counts and the entire division.
+            [dict(first, histories=last["histories"]), dict(last, histories={})],
+            [dict(first, ran=last["ran"], histories=last["histories"]), dict(last, ran=first["ran"], histories={})],
+            [dict(first, ran=first["ran"][:1]), dict(last, ran=[*last["ran"], ["empty", []]])],
+            [dict(first, here=last["here"]), dict(last, here=first["here"])],
             [first, dict(last, histories={})],
             [first, dict(last, histories={"b": [[0, 1], [1, 1]]})],
             [first, dict(last, histories={"b": [[0, 1], [1, 1], [0, 1]]})],
