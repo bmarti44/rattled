@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+# Trial only. Makes the theorems of the changed crates from nothing, before the named tests, which then use them in the same tree.
+set -euo pipefail
+out=$PWD/outer-results
+mkdir -p "$out"
+git diff --quiet HEAD^ -- rattle antt x86-model # the trial's own files are elsewhere
+options=(--noshow_progress --define=checked=off --define=proof_times=on --disk_cache= --remote_cache= --remote_executor=
+         --output_groups=crate_theorem)
+labels=(//library/std:std //compiler/mir:mir //compiler/proving/statements:statements
+        //compiler/proving/validation:validation //compiler/proving/prover:prover
+        //compiler/cli/rattle:rattle.crate //compiler/proving/statements/tests/check:check.proved.crate)
+programs=(//compiler/cli/rattle:rattle //compiler/proving/statements/tests/check:check.proved)
+cd rattle
+test ! -e user.bazelrc
+query() {
+    bazelisk cquery "${options[@]}" --output=files "set($*)"
+}
+
+# The cc_deps program labels can return success with no proof. Exercise that case separately.
+bare=$(query "${programs[@]}")
+if grep -Eq '\.(theorem|typing)$' <<< "$bare"; then
+    echo "Unexpected proof from a program label: $bare" >&2
+    exit 1
+fi
+query "${labels[@]}" > "$out/query.txt"
+proofs=()
+for label in "${labels[@]}"; do
+    package=${label#//}
+    path=${package/:/\/}
+    found=()
+    while IFS= read -r f; do
+        case $f in
+            bazel-out/*/bin/"$path".theorem|bazel-out/*/bin/"$path".typing) found+=("$f") ;;
+        esac
+    done < "$out/query.txt"
+    if (( ${#found[@]} != 1 )); then
+        echo "Expected one proof output for $label, got ${#found[@]}" >&2
+        exit 1
+    fi
+    file=${found[0]}
+    echo "$label gives $file"
+    proofs+=("$file")
+    # For a shared crate the typing step consumes the actual theorem. Require both.
+    if [[ $file == *.typing ]]; then proofs+=("${file%.typing}.theorem"); fi
+done
+
+work=$(bazelisk info execution_root)
+if [[ -d $work/bazel-out ]] && find "$work/bazel-out/" -name '*.theorem' | grep .; then
+    echo "There are theorems before the first build" >&2
+    exit 1
+fi
+touch "$RUNNER_TEMP/began"
+bazelisk build "${options[@]}" "${labels[@]}"
+cd "$work"
+for file in "${proofs[@]}"; do
+    if [[ ! -f $file || ! -s $file || ! $file -nt $RUNNER_TEMP/began ]]; then
+        echo "Missing, empty or stale proof output $file" >&2
+        exit 1
+    fi
+done
+sha256sum "${proofs[@]}" | tee "$out/proofs.sha256"

@@ -62,7 +62,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: ${{ inputs.checked_by && '0' || '1' }} # to find main's commit below this one, and what changed since
+          fetch-depth: 40 # main's commit and the first group of changes are below this one
 
       - if: ${{ !inputs.machine }}
         run: tools/ci/make-room 32
@@ -82,7 +82,11 @@ jobs:
             echo "error: checked_by must be main or empty"
             exit 1
           else
-            tools/ci/get-compiler . trial
+            # Force a fresh build on the current published seed. The control uses the same image and seed.
+            seed=$(gh release view toolchain --repo "$GITHUB_REPOSITORY" --json assets \
+              --jq '.assets | sort_by(.createdAt)[].name | select(endswith(".sha256")) | rtrimstr(".sha256")' | tail -1)
+            test -n "$seed"
+            tools/ci/get-compiler . trial "$seed"
           fi
           sha256sum rattle/build/rattle | tee -a "$GITHUB_STEP_SUMMARY"
 
@@ -137,16 +141,15 @@ jobs:
           FILES: ${{ steps.earlier.outputs.files }}
         run: tools/ci/measure.py antt-taken tools/ci/kept_antt.py take
 
-      - name: Get proof steps that earlier trials kept
-        id: kept
-        # kept_proofs.py follows the last --define=checked=... option.
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TARGETS: ${{ inputs.targets }}
-          CHECKED_BY: ${{ steps.build.outputs.checked_by }}
-        run: tools/ci/kept_proofs.py get
+      - name: Check the phase readers
+        run: python3 -IB -m unittest discover -s tools/dev -p 'test_proof*.py'
 
-      - name: Test
+      - name: Prepare the separate comparison before the normal test cleans the build tree
+        id: control
+        continue-on-error: true
+        run: bash tools/ci/outer-control
+
+      - name: Make the theorems of all changed crates from nothing, and then run the tests
         env:
           TARGETS: ${{ inputs.targets }}
           CHECKED_BY: ${{ steps.build.outputs.checked_by }}
@@ -157,7 +160,10 @@ jobs:
           chmod +x rattle/build/* # an artifact doesn't keep that
           sudo sysctl --quiet --write kernel.core_pattern=core # Ubuntu's handler writes 20 GB for some tests that crash
           read -rd '' -a targets <<< "$TARGETS" || true
-          tools/ci/measure.py part-1 tools/ci/tests.py 1 1 "${targets[@]}"
+          failed=0
+          tools/ci/measure.py theorems bash tools/ci/steps-theorems || failed=$?
+          tools/ci/measure.py part-1 tools/ci/tests.py 1 1 "${targets[@]}" || failed=$?
+          exit "$failed"
 
       - name: Say which theorems main's compiler checked
         if: ${{ always() && steps.build.outputs.checked_by }}
@@ -178,31 +184,129 @@ jobs:
             profile-*.gz
             proofs-*.json.gz
             costs-*.json.gz
+            times-*.log.gz
+            theorems.json
+            outer-results/
 
-      - name: Say which proofs were taken, and pack them if some are new
-        id: proofs
-        if: ${{ always() && steps.kept.outcome == 'success' }}
+      - name: Measure the same commands on one machine and compare their files
+        if: ${{ !cancelled() && steps.control.outcome == 'success' }}
+        run: |
+          for turn in 1 2; do
+            tools/ci/measure.py "outer-$turn" python3 -IB tools/ci/outer.py "$RUNNER_TEMP/outer" "$turn"
+            df -h . /mnt
+          done
+          python3 -IB tools/ci/outer.py "$RUNNER_TEMP/outer" compare
+
+      - name: Compare refusals and messages, of main's path and the present one, and with one, two and more workers
+        if: ${{ !cancelled() && steps.control.outcome == 'success' }}
+        run: tools/ci/measure.py refusals python3 -IB tools/ci/steps-refusals.py "$RUNNER_TEMP/outer"
+
+      - name: Keep the comparison and measured times
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: small
+          path: |
+            outer-results/
+            outer-*.json
+            times-*.log.gz
+            costs-outer-*.json.gz
+            refusals.json
+
+      - name: Require the combined control build
+        if: ${{ !cancelled() }}
+        run: test '${{ steps.control.outcome }}' = success
+
+  # Trial only. All large programs are made on this one machine, since their times are compared.
+  trial-large:
+    if: ${{ inputs.targets }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Get the commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 40
+
+      - run: tools/ci/make-room 32
+
+      - name: Make this commit's compiler with the newest published one
+        id: build
         env:
-          TARGETS: ${{ inputs.targets }}
-        run: tools/ci/kept_proofs.py pack
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          seed=$(gh release view toolchain --repo "$GITHUB_REPOSITORY" --json assets \
+            --jq '.assets | sort_by(.createdAt)[].name | select(endswith(".sha256")) | rtrimstr(".sha256")' | tail -1)
+          test -n "$seed"
+          tools/ci/get-compiler . trial "$seed"
+          sha256sum rattle/build/rattle | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - name: Keep new proof steps for later trials
-        if: ${{ always() && steps.proofs.outputs.name }}
+      - name: Make main's compiler in the same way
+        id: arms
+        run: tools/ci/measure.py arms bash tools/ci/steps-arms
+
+      - name: The large programs with main's compiler, then with this one
+        run: |
+          for turn in 1 2; do
+            sync && sudo sysctl --quiet --write vm.drop_caches=3 # each turn reads from the disk what it needs first
+            tools/ci/measure.py "turn-$turn" python3 -IB tools/ci/steps-large.py "$RUNNER_TEMP/large" "$turn"
+            df -h . /mnt
+          done
+
+      - name: Keep these, whatever becomes of the next
+        if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: ${{ steps.proofs.outputs.name }}
-          path: rattle/build/checked-proofs
-          retention-days: 7
-          compression-level: 0
+          name: large-first
+          path: |
+            large-results/
+            arms.json
+            turn-*.json
+            costs-turn-*.json.gz
 
-      - name: Keep the compiler crates' theorems separately
-        if: ${{ always() && steps.proofs.outputs.compiler }}
+      - name: The same with this compiler, then with main's, and one program with two threads
+        if: ${{ !cancelled() && steps.arms.outcome == 'success' }}
+        run: |
+          failed=0
+          for turn in 3 4 5; do
+            sync && sudo sysctl --quiet --write vm.drop_caches=3
+            tools/ci/measure.py "turn-$turn" python3 -IB tools/ci/steps-large.py "$RUNNER_TEMP/large" "$turn" || failed=1
+            df -h . /mnt
+          done
+          exit "$failed"
+
+      - name: Say what each step took, and compare every file
+        if: ${{ !cancelled() && steps.arms.outcome == 'success' }}
+        run: python3 -IB tools/ci/steps-large.py "$RUNNER_TEMP/large" report
+
+      - name: Keep the results
+        if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: ${{ steps.proofs.outputs.compiler }}
-          path: rattle/build/checked-compiler
-          retention-days: 7
-          compression-level: 0
+          name: large
+          path: |
+            large-results/
+            turn-*.json
+            costs-turn-*.json.gz
+
+  # Red unless both jobs have passed, also if one was skipped, was cancelled or lost its machine.
+  trial-passed:
+    if: ${{ always() && inputs.targets }}
+    needs: [trial, trial-large]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require both jobs
+        env:
+          PROOFS: ${{ needs.trial.result }}
+          LARGE: ${{ needs.trial-large.result }}
+        run: |
+          echo "proofs, tests and small comparisons: $PROOFS. Large builds: $LARGE" | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$PROOFS $LARGE" = 'success success'
 
   compiler:
     if: ${{ !inputs.targets }}

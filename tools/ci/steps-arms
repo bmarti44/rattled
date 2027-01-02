@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+# Trial only. Builds main's compiler for the large programs in the way in which get-compiler made that of this trial's parent: a dev build
+# by the same published compiler, with the same image. That has nothing that such a program runs through. The parent's is made here once
+# more too, and has to come out the same as get-compiler's, byte for byte, or the two aren't made alike. The report fails if it doesn't.
+# Both write the same hash of their sources into their files, so that every file can be compared. Neither is kept for another job.
+set -euo pipefail
+source tools/ci/steps-commits
+from=$PWD
+root=$RUNNER_TEMP/large
+out=$PWD/large-results
+mkdir -p "$root" "$out"
+git merge-base --is-ancestor "$main" HEAD^
+
+# make NAME COMMIT
+make() {
+    local tree=$root/$1.tree
+    mkdir "$tree"
+    git archive "$2" -- rattle antt x86-model | tar -xf - -C "$tree"
+    (
+        cd "$tree/rattle"
+        mkdir -p build/{stage2,stage3}
+        cp "$from"/rattle/build/stage2/{antt.shims,rattle.imports} build/stage2
+        cp "$from/rattle/build/last" build/last
+        cp -R "$from/rattle/build/compiler" build/compiler # with the hash of the parent's sources
+        source bootstrap/steps.sh
+        optimize build/last build/stage3
+        step build/last build/stage3 rattle imports build/stage3/*.object
+        cmp build/stage3/rattle.imports build/stage2/rattle.imports
+        link build/last build/stage3 rattle --image "$from/rattle/$image"
+        build/stage3/rattle --version
+        install -m 700 build/stage3/rattle "$root/$1"
+    )
+    rm -r "$tree"
+}
+
+make again HEAD^
+if cmp "$root/again" rattle/build/rattle; then echo same; else echo other; fi > "$out/route"
+install -m 700 rattle/build/rattle "$root/steps2"
+make main "$main"
+if cmp -s "$root/main" "$root/steps2"; then
+    echo "Both compilers are the same" >&2
+    exit 1
+fi
+install -m 700 rattle/build/cargo/release/antt "$root/antt"
+(cd "$root" && sha256sum main steps2 antt) | tee "$out/compilers.sha256"
+mkdir "$root/test"
+git archive HEAD^ -- rattle antt x86-model | tar -xf - -C "$root/test"
+mkdir "$root/test/rattle/build"
+install -m 700 "$root/antt" "$root/test/rattle/build/antt"
