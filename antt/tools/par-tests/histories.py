@@ -21,6 +21,8 @@ TICKET = "tests::edits::every_edit_with_a_ticket_for_each_place"
 PRINT = "tests::print::the_prints_of_the_accepted_fixtures_and_the_library_read_back"
 BUILD = "tests::build::every_group_of_the_fixtures_and_the_library_is_rebuilt_the_same"
 WALK = "tests::term_names::the_walk_of_a_file_and_the_scope_checker_agree"
+# The ordinary Linux jobs set ANTT_ORACLE_THREADS. The other gates keep the oracle's default.
+WORKERS = 4
 PARTS = {FIXTURE: 4, BROKEN: 2, TICKET: 2, PRINT: 2, BUILD: 2, WALK: 2}
 PIECES = {f"{name}_{i + 1}" for name, parts in PARTS.items() for i in range(parts)}
 
@@ -53,12 +55,12 @@ def histories():
         worker = index % 6
         add(TICKET, worker, [worker, index, file, kind, *tail])
         serial = index + 1
-        worker = serial % 16
+        worker = serial % WORKERS
         add(FIXTURE, worker, [worker, serial, file, kind, *tail, None])
         if kind == "body-retyped":
             for second, same in (("comment", True), ("comment", False), ("body-retyped", False)):
                 chain += 1
-                worker = chain % 16
+                worker = chain % WORKERS
                 add(BROKEN, worker, [worker, chain, file, f"{kind}+{second}", *tail, same])
 
     for name in (PRINT, WALK, BUILD):

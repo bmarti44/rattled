@@ -320,7 +320,15 @@ class Shares(unittest.TestCase):
             size = len(edits)
             if name == "BROKEN":
                 size = 3 * sum(json.loads(line)["kind"] == "body-retyped" for line in edits)
-            actual = [row[1] for test, rows in cases.items() if test.startswith(tool[name]) for row in rows]
+            actual = []
+            workers = 6 if name == "TICKET" else 4
+            for test, rows in cases.items():
+                if not test.startswith(tool[name]):
+                    continue
+                for worker, number, *_ in rows:
+                    self.assertEqual(worker, number % workers)
+                    self.assertEqual(test, f"{tool[name]}_{worker % tool['PARTS'][tool[name]] + 1}")
+                    actual.append(number)
             self.assertEqual(sorted(actual), list(range(field, size + field)))
         for name in ("PRINT", "BUILD", "WALK"):
             files = [path for test, rows in cases.items() if test.startswith(tool[name]) for path in rows]

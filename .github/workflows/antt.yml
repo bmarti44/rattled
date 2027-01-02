@@ -261,7 +261,8 @@ jobs:
         env:
           HANDED_SHA256: ${{ fromJSON(needs.programs.outputs.sha256)[strategy.job-index] }}
           SHARE: ${{ matrix.part }}/${{ strategy.job-total }}
-          # Leave ANTT_ORACLE_THREADS at 16. Each fixture part has four workers, and histories.py checks each worker's edits.
+          # Keep the four original sequences. Each fixture part owns one worker, each broken-proof part two.
+          ANTT_ORACLE_THREADS: 4
         run: |
           PATH=$(echo /opt/hostedtoolcache/Python/3.13.*/x64/bin):$PATH
           (cd antt && rustup toolchain install)

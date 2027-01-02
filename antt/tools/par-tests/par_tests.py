@@ -577,6 +577,16 @@ def division(programs, names_tests, ignored_too, parts):
     everything = starts.of_all(
         programs, seconds, longest, wanted, parts, processors()
     )
+    # The table prices the default 16-worker oracle. On the ordinary Linux machines each
+    # fixture piece now keeps only one processor busy. Start it early, with room for other tests.
+    # Only the order within a share depends on threads. The builder need not set this variable.
+    if os.environ.get("ANTT_ORACLE_THREADS") == str(histories.WORKERS):
+        for start in everything:
+            if start.get("of") == "antt:incremental_oracle" and len(start["tests"]) == 1:
+                test = start["tests"][0]
+                if test in histories.PIECES:
+                    parts_of_test = histories.PARTS[test.rsplit("_", 1)[0]]
+                    start["threads"] = min(start["threads"], histories.WORKERS // parts_of_test)
     return everything, starts.divided(everything, parts), wanted, ignored
 
 

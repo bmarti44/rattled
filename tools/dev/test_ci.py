@@ -2870,8 +2870,10 @@ esac
     def test_the_last_job_adds_up_what_the_machines_of_antts_gate_ran(self):
         folder = CI.parents[1] / ".github/workflows"
         gate, text = ((folder / name).read_text(encoding="utf-8") for name in ("antt.yml", "tests.yml"))
-        # The four fixture tests split 16 workers. Overriding that count changes the owner of an edit.
-        self.assertEqual([line for line in gate.splitlines() if "ANTT_ORACLE_THREADS" in line.partition("#")[0]], [])
+        # Only the ordinary test shares set the worker count. Its value determines the order on each bench.
+        workers = [line for line in gate.splitlines() if "ANTT_ORACLE_THREADS" in line.partition("#")[0]]
+        self.assertEqual(workers, ["          ANTT_ORACLE_THREADS: 4"])
+        self.assertIn(workers[0] + "\n        run: |", gate.partition("\n  tests:\n")[2])
         # On GitHub's machines each of the three keeps its account, and a large machine keeps the one of all.
         self.assertEqual(
             re.findall(r"\n          name: (antt-gate-.*)", gate),
