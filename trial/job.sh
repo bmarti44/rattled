@@ -88,6 +88,7 @@ case $1 in
         --output_groups=crate_theorem --noshow_progress --color=no --curses=no -- "${targets[@]}" )
     echo "$((SECONDS - begin)) seconds for $1" | tee "$out/$1-time"
     python3 -IB trial/compare.py "$1" "$work" "$out"
+    chmod -R u+w "$phase/base" # Bazel leaves the proofs' folders without the right to write
     rm -rf "$phase/base"
     df -h "$work"
     ;;
