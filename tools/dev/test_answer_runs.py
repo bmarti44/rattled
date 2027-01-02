@@ -268,6 +268,63 @@ class Policies(unittest.TestCase):
         self.audit("take", A, 0)
         self.assertEqual(json.loads(Path("book.json").read_bytes())["used"], [])
 
+    def test_at_merge_the_consumer_supplier_packs_and_week_must_still_stand(self):
+        self.store()
+        self.audit("take", A, 42)
+        commit = ENV["GITHUB_SHA"]
+        consumer = dict(SOURCE, id=77, head_sha=commit, head_branch="next")
+        item = artifact(87, runs.BOOK, Q, consumer)
+        kept = [item]
+        listing = self.listing.side_effect
+        jobs = [dict(job, run_id=77, head_sha=commit) for job in JOBS]
+
+        def find(path, field):
+            if path.startswith("runs/77/"):
+                return jobs if field == "jobs" else kept
+            return listing(path, field)
+
+        self.listing.side_effect = find
+        supplier = dict(INFO)
+        self.info.side_effect = lambda path: json.dumps(dict(INFO, **consumer) if path == "runs/77" else supplier)
+        book = json.loads(Path("book.json").read_bytes())
+        books = [self.item, item]
+        enter(self, mock.patch.object(runs.earlier, "artifacts", return_value=books))
+        enter(self, mock.patch.object(runs, "read_book", return_value=book))
+        week = enter(self, mock.patch.object(runs, "generation", return_value=("w1", "w1")))
+        final = enter(self, mock.patch.object(runs, "still_current"))
+
+        def judge():
+            runs.at_merge(commit, 77, "example/project")
+
+        judge()
+        self.assertTrue(all(call.args[0][-1] == commit for call in self.git.call_args_list[-2:]))
+        final.assert_called_once_with("w1")
+        for target, change in [
+            (supplier, dict(status="queued", run_attempt=2)),
+            (supplier, dict(conclusion="cancelled")),
+            (JOBS[-1], dict(conclusion="failure")),
+            (jobs[-1], dict(conclusion="skipped")),
+            (self.pack, dict(expired=True)),
+            (self.item, dict(digest=OTHER)),
+            (book, dict(attempt=2)),
+            (book, dict(sha="b" * 40)),
+            (book, dict(used=[])),
+            (book, dict(ref="refs/tags/next")),
+        ]:
+            with self.subTest(change=change), mock.patch.dict(target, change), self.assertRaises(ValueError):
+                judge()
+        books.remove(item)
+        with self.assertRaisesRegex(ValueError, "missing"):
+            judge()
+        books.append(item)
+        week.return_value = ("w2", "w2")
+        with self.assertRaisesRegex(ValueError, "obsolete"):
+            judge()
+        week.return_value = ("w1", "w1")
+        final.side_effect = ValueError("new weekly during merge")
+        with self.assertRaisesRegex(ValueError, "new weekly"):
+            judge()
+
     def test_no_forwarding_and_no_supplier_revoked_after_the_lookup(self):
         self.store()
         self.audit("take", A, 42)

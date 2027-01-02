@@ -106,14 +106,17 @@ def is_green(one, jobs):
     return green and {job["conclusion"] for job in jobs} <= {"success", "skipped"}
 
 
-def passed(commit):
+def passed(commit, full=None):
     """The names of the jobs that a commit has passed in our own workflows. ALL is one of them only if its run is_green."""
     names = set()
     for one in runs_of(commit):
         if (one["path"], one["event"]) in OURS:
             jobs = jobs_of(one)
             names |= {job["name"] for job in jobs if job["conclusion"] == "success"} - {ALL}
-            names |= {ALL} if is_green(one, jobs) else set()
+            if is_green(one, jobs):
+                names.add(ALL)
+                if full is not None:
+                    full.append(one)
     return names
 
 
@@ -228,6 +231,29 @@ def move_main(branch, commit, judged_by):
     run("git", "push", "--quiet", "--atomic", *leases, "origin", f"{commit}:refs/heads/main", f":refs/heads/{branch}")
 
 
+def check_origins(commit, full):
+    """The last job attests zero hits explicitly. Missing evidence of a hit run is a refusal."""
+    chosen = max(full, key=lambda one: one["id"])
+    jobs = jobs_of(chosen)
+    if chosen["head_sha"] != commit or not is_green(chosen, jobs):
+        raise SystemExit("FAIL the full run changed during review")
+    [last] = [job for job in jobs if job["name"] == ALL]
+
+    def outcomes(name):
+        return [it["conclusion"] for it in last.get("steps", []) if it["name"] == name]
+
+    audit = outcomes("Verify every origin, compare answers and count fresh and taken calls")
+    if audit == ["skipped"] and '  USE_ANSWERS: ""' in content(commit, TESTS).splitlines():
+        return
+    if audit != ["success"]:
+        raise SystemExit("FAIL no final account of the AnTT answers")
+    if outcomes("No individual AnTT answers taken") == ["success"]:
+        return
+    if chosen["run_attempt"] != 1:
+        raise SystemExit("FAIL a repeated run took AnTT answers")
+    run("python3", "-B", "tools/ci/answer_runs.py", "merge", commit, str(chosen["id"]), REPOSITORY)
+
+
 def judge(commit, change):
     """Whether a commit may go in, which is checked out at `change`. It says why if not. This runs in a checkout of main, and
     compares only with that, since another fetch can move origin/main at any time."""
@@ -254,10 +280,17 @@ def judge(commit, change):
         for last in last_ended(workflow, main):
             has_new_code = last and run("git", "diff", "--name-only", last["head_sha"], main, "--", *TESTED, *AFTER)
             waiting.append(waits_for(workflow, last, has_new_code, datetime.now(timezone.utc)))
-    found = list(refusals(contains_main, sorted(files), list(dict.fromkeys(taken_back)), comments, passed(commit), waiting, checks))
+    full = []
+    jobs = passed(commit, full)
+    found = list(refusals(contains_main, sorted(files), list(dict.fromkeys(taken_back)), comments, jobs, waiting, checks))
     if found:
         print(f"FAIL merge at {commit[:9]}\n" + "\n".join(f"  {reason}" for reason in found))
-    return not found and check.main(root=change, tests=False, since=main) == 0
+        return False
+    if check.main(root=change, tests=False, since=main):
+        return False
+    if any(file.startswith(TESTED) for file in files):
+        check_origins(commit, full)
+    return True
 
 
 def main(branch):

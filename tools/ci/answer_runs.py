@@ -77,18 +77,18 @@ REQUIRED = {
 }
 
 
-def eligible(run, comparing=False, *, attempt=None):
+def eligible(run, comparing=False, *, attempt=None, ancestor=None, consumer=False):
     number, sha = run["id"], run["head_sha"]
+    current = int(ENV["GITHUB_RUN_ID"])
     if (
         run["repository_id"] != run["head_repository_id"]
-        or number >= int(ENV["GITHUB_RUN_ID"])
+        or (number != current if consumer else number >= current)
         or not ordinary(run["head_branch"])
         or not re.fullmatch("[a-f0-9]{40}", sha)
     ):
         return False
-    if not comparing and not any(
-        subprocess.run(["git", "merge-base", "--is-ancestor", sha, ref]).returncode == 0 for ref in ("origin/main", "HEAD")
-    ):
+    refs = (ancestor,) if ancestor else ("origin/main", "HEAD")
+    if not comparing and not any(subprocess.run(["git", "merge-base", "--is-ancestor", sha, ref]).returncode == 0 for ref in refs):
         return False
     info = json.loads(earlier.get(f"runs/{number}"))
     if not (
@@ -100,6 +100,7 @@ def eligible(run, comparing=False, *, attempt=None):
         and (info["run_attempt"] == 1 or (info["event"] == "schedule" and run["head_branch"] == "main"))
         and (attempt is None or (info["run_attempt"] == attempt and info["event"] == "schedule"))
         and info["event"] in ("workflow_dispatch", "schedule")
+        and (not consumer or info["event"] == "workflow_dispatch")
         and info["conclusion"] == "success"
     ):
         return False
@@ -311,7 +312,7 @@ def start(root, role, choice):
         folder.replace(root / "old")
 
 
-def confirm(used, image, start):
+def confirm(used, image, start, ancestor=None):
     """After all downloads, check the immutable identities, then the live jobs of just the actual suppliers."""
     if not used:
         return
@@ -325,8 +326,33 @@ def confirm(used, image, start):
         run, kept = sources[number]
         require(kept.get(BOOK) == [book, digest] and kept.get(f"answers-{role}") == [pack, checksum], "withdrawn pack")
     for run, _ in sources.values():
-        require(prover(run["head_sha"]) == image and eligible(run), "withdrawn supplier")
+        require(prover(run["head_sha"]) == image and eligible(run, ancestor=ancestor), "withdrawn supplier")
     still_current(start)
+
+
+def at_merge(commit, number, repo):
+    """Run only main's code. The consumer's last job bound the hits to these exact books and packs."""
+    ENV.update(GITHUB_REPOSITORY=repo, GITHUB_RUN_ID=str(number))
+    items = [it for it in earlier.artifacts(BOOK, complete=True) if it["workflow_run"]["id"] == number]
+    require(len(items) == 1, "missing or ambiguous consumer book")
+    item = items[0]
+    run, book = item["workflow_run"], read_book(item)
+    require(
+        run["head_sha"] == commit == book["sha"]
+        and book["run"] == number
+        and book["attempt"] == 1
+        and book["mode"] == "take"
+        and book["ref"] == f"refs/heads/{run['head_branch']}"
+        and ordinary(run["head_branch"])
+        and run["head_branch"] != "main"
+        and book["used"]
+        and book["image"] == prover(commit)
+        and artifacts(number).get(BOOK) == [item["id"], item["digest"]],
+        "wrong consumer book",
+    )
+    require(generation(False)[0] == book["start"], "obsolete answer store at merge")
+    require(eligible(run, ancestor=commit, consumer=True), "withdrawn consumer")
+    confirm(book["used"], book["image"], book["start"], commit)
 
 
 def finish(choice):
@@ -407,4 +433,7 @@ def main(action):
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:])
+    if sys.argv[1] == "merge":
+        at_merge(sys.argv[2], int(sys.argv[3]), sys.argv[4])
+    else:
+        main(*sys.argv[1:])

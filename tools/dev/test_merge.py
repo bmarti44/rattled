@@ -169,6 +169,43 @@ class Refusals(unittest.TestCase):
         self.assertIn("it is late", refused(waiting=[late], comments=[INTENT, JUDGE, "Mends: None"]))
 
 
+class Origins(unittest.TestCase):
+    def test_recheck_the_chosen_green_run_only_if_it_used_answers(self):
+        commit = "a" * 40
+        full = [
+            dict(id=i, run_attempt=1, head_sha=commit, path=merge.TESTS, status="completed", conclusion="success") for i in (71, 72)
+        ]
+        audit = dict(name="Verify every origin, compare answers and count fresh and taken calls", conclusion="success")
+        zero = dict(name="No individual AnTT answers taken", conclusion="success")
+        last = dict(name=merge.ALL, conclusion="success", steps=[audit, zero])
+        with (
+            mock.patch.object(merge, "run") as run,
+            mock.patch.object(merge, "content", return_value='  USE_ANSWERS: "on"') as content,
+            mock.patch.object(merge, "jobs_of", return_value=[last]) as jobs,
+        ):
+            merge.check_origins(commit, full)
+            jobs.assert_called_once_with(full[-1])
+            run.assert_not_called()
+            zero["conclusion"] = "skipped"
+            merge.check_origins(commit, full)
+            run.assert_called_once_with("python3", "-B", "tools/ci/answer_runs.py", "merge", commit, "72", merge.REPOSITORY)
+            run.side_effect = SystemExit("supplier withdrawn")
+            with self.assertRaisesRegex(SystemExit, "withdrawn"):
+                merge.check_origins(commit, full)
+            full[-1]["run_attempt"] = 2
+            with self.assertRaisesRegex(SystemExit, "repeated"):
+                merge.check_origins(commit, full)
+            for steps in [[], [audit, audit], [zero]]:
+                last["steps"] = steps
+                with self.assertRaisesRegex(SystemExit, "no final account"):
+                    merge.check_origins(commit, full)
+            last["steps"] = [dict(audit, conclusion="skipped")]
+            with self.assertRaisesRegex(SystemExit, "no final account"):
+                merge.check_origins(commit, full)
+            content.return_value = '  USE_ANSWERS: ""'
+            merge.check_origins(commit, full)
+
+
 class MovingMain(unittest.TestCase):
     def setUp(self):
         scratch = tempfile.TemporaryDirectory()
@@ -243,6 +280,10 @@ class MovingMain(unittest.TestCase):
                 if not of[2]:
                     return json.dumps(one | one.get("now", {}))
                 its = {"run_id": one["id"], "run_attempt": one["run_attempt"], "head_sha": one["head_sha"]}
+                its["steps"] = [
+                    dict(name="Verify every origin, compare answers and count fresh and taken calls", conclusion="success"),
+                    dict(name="No individual AnTT answers taken", conclusion="success"),
+                ]
                 listed = one["jobs"] if of[2] == "/jobs" else one.get("by_attempt", one["jobs"])
                 return paged("jobs", [its | job for job in listed], one.get("totals"))
             *_, asked = path.split("/")
