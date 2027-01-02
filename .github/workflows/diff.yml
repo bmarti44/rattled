@@ -1,52 +1,115 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# By the Rattled project. Disposable comparison, never a source for releases.
+# SPDX-License-Identifier: Apache-2.0
 name: Diff
-
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
 
 permissions:
   contents: read
-
 defaults:
   run:
     shell: bash
+    working-directory: .
 
 jobs:
-  diff:
+  image:
+    if: github.repository == 'bmarti44/rattled' && github.ref == 'refs/heads/trial/twenty-image-start'
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 180
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 4
           persist-credentials: false
 
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
+      - name: Test the arguments, timers, comparison and refusal criteria
+        run: |
+          (cd tools/dev && python3 -B -m unittest -v test_image.Image.test_only_the_x86_release_image_gets_v3_and_four_elaborator_units test_image.Image.test_the_final_crate_keeps_memcpy_at_the_baseline)
+          (cd tools/image-trial && python3 -B -m unittest -v test_compare)
 
-      - name: Get their compilers
+      - name: Fetch the published builder
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
+        run: bash tools/image-trial/build.sh fetch
 
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
+      - name: Build C then A D D A from cold and compare the rebuilds
+        id: built
+        timeout-minutes: 90
+        run: bash tools/image-trial/build.sh build
 
-      - name: Keep the difference
+      - name: Audit the linked instructions and start on Conroe
+        if: ${{ !cancelled() && steps.built.outcome == 'success' }}
+        timeout-minutes: 6
+        run: bash tools/image-trial/start.sh
+
+      - name: Save builds and startup independently
+        if: ${{ !cancelled() && steps.built.outcome != 'skipped' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: difference
-          path: difference
+          name: image-start
+          path: times
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Compile proof inputs afresh with A and D
+        id: setup
+        if: ${{ !cancelled() && steps.built.outcome == 'success' }}
+        timeout-minutes: 20
+        run: bash tools/image-trial/proofs.sh setup
+
+      - name: Bracket the stack refusal of both compilers
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        timeout-minutes: 6
+        run: python3 -B tools/image-trial/limits.py stack "$RUNNER_TEMP/images" times
+
+      - name: Check the memory refusal in capped containers
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        timeout-minutes: 5
+        run: python3 -B tools/image-trial/limits.py memory "$RUNNER_TEMP/images" times
+
+      - name: Compare all files with a common stamp
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        timeout-minutes: 11
+        run: bash tools/image-trial/proofs.sh control
+
+      - name: Test refusals on A and D
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        timeout-minutes: 17
+        run: bash tools/image-trial/proofs.sh refuse
+
+      - name: Check both sets of modules with both kernels
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        timeout-minutes: 10
+        run: bash tools/image-trial/proofs.sh check
+
+      - name: Test the image allocator and memory routines at baseline
+        if: ${{ !cancelled() && steps.built.outcome == 'success' }}
+        timeout-minutes: 3
+        run: bash tools/image-trial/check.sh image
+
+      - name: Compare every recorded reply for a whole theorem
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        timeout-minutes: 12
+        run: bash tools/image-trial/check.sh exchanges
+
+      - name: Save the limit and kernel checks
+        if: ${{ !cancelled() && steps.built.outcome == 'success' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: image-boundaries
+          path: times
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Measure A A A A noise then A D D A proof steps
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bash tools/image-trial/proofs.sh compare
+
+      - name: Save the independent confirmation
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: image-proof-times
+          path: times
+          retention-days: 14
+          if-no-files-found: error
