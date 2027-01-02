@@ -4,6 +4,7 @@ What works in upstream's Rattle and works differently here, or not at all. Each 
 
 | Since | What changed | Why | How to adapt |
 |---|---|---|---|
+| January 2, 2027 | The owner allows ordinary branch runs to take exact AnTT answers from earlier green full runs when enabled. Two jobs can agree using the same answer. | Avoid repeating unchanged proofs after a compiler edit. | Read the fresh and taken counts and origin runs on the Tests page. Use the fresh checks on `main`, tags, releases and the weekly run for independent evidence. The weekly run compares and replaces the store. |
 | 0.1 | The folder `antt/mathlib` is gone: the translation of Lean's Mathlib and its translator | No build uses it, and it was more than half of the repository | Take the folder from [Anthropic's repository](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/antt/mathlib), and mount it beside AnTT's own libraries as before |
 | 0.1 | A contract in a macro can't bind the macro's `$name` in a tuple or record pattern of a `let`, `λ` or `do`, as it already couldn't in a case | It made a new variable of that name, so the contract silently said nothing about the macro's argument | Give the parts new names, and compare them with `$name` |
 | 0.1 | An impl of `DerefMove` is refused for every type outside of the library, also for a `&dyn A` of your own trait | The compiler may leave out calls of `deref` for such a type, so the program could do something else than it says | Implement `Deref`, and give the type a method of its own that moves the value out |
