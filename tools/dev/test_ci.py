@@ -2652,25 +2652,55 @@ esac
         self.assertEqual(run.count("WITHOUT_DISKS"), 1)
 
     def test_a_trial_allows_small_disks_only_for_the_test_that_makes_them(self):
-        """Bazel takes another sandbox once a user may make file systems."""
+        """Bazel takes another sandbox once a user may make file systems, and a machine of our own would stay so."""
         workflows = CI.parents[1] / ".github/workflows"
         trial = (workflows / "tests.yml").read_text(encoding="utf-8").partition("\n  trial:\n")[2].partition("\n  compiler:\n")[0]
-        switch = "sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0"
-        lines = trial[trial.index("          if [[ $TARGETS == *kept_in_full_test*") :].partition("          tools/ci/measure.py part-1")[0]
-        with tempfile.TemporaryDirectory() as folder:
-            Path(folder, "sudo").write_text('#!/bin/sh\necho "sudo $*"\n', encoding="utf-8")
-            Path(folder, "sudo").chmod(0o755)
-            for targets, said in (
-                ("//tests/release:kept_in_full_test", f"{switch}\n"),
-                ("--nocache_test_results //tests/release:run_test //tests/release:kept_in_full_test", f"{switch}\n"),
-                ("//tests/release:kept_test //tests/release:run_test", ""),
-            ):
-                with self.subTest(targets=targets):
-                    environment = {"PATH": f"{folder}:{os.environ['PATH']}", "TARGETS": targets}
-                    ended = subprocess.run(["bash", "-ec", lines], env=environment, capture_output=True, text=True, check=True)
-                    self.assertEqual(ended.stdout, said)
+        step = trial.partition("\n      - name: Test\n")[2].partition("\n      - name: ")[0]
+        settings, _, script = step.partition("\n        run: |\n")
+        self.assertIn(
+            "\n          THROWN_AWAY: ${{ !inputs.machine && runner.environment == 'github-hosted' && 'yes' || '' }}", settings
+        )
+        self.assertEqual(trial.count("apparmor"), 1)
+        switch = "sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0\n"
+        disks, other = "//tests/release:kept_in_full_test", "//tests/release:run_test"
+        for targets, thrown_away, allowed, beside in (
+            (disks, "yes", True, None),
+            (f"--norun_validations {disks} --test_output=all", "yes", True, None),
+            (disks, "", False, None),  # a machine of our own
+            (f"{disks} {other}", "", False, None),
+            (f"{disks} {other}", "yes", False, other),
+            (f"--nocache_test_results {other} {disks}", "yes", False, other),
+            (f"{disks} -{other}", "yes", False, f"-{other}"),
+            (other, "yes", False, None),
+            (f"--test_env=NOTE=kept_in_full_test {other}", "yes", False, None),
+            (f"--test_env=NOTE={disks} {other}", "yes", False, None),
+            (f"{disks}_2", "yes", False, None),
+        ):
+            with self.subTest(targets=targets, thrown_away=thrown_away), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                (root / "rattle/build").mkdir(parents=True)
+                (root / "rattle/build/rattle").touch()
+                (root / "tools/ci").mkdir(parents=True)
+                (root / "git").write_text("#!/bin/sh\n", encoding="utf-8")
+                for name in ("sudo", "tools/ci/measure.py"):
+                    (root / name).write_text(f'#!/bin/sh\necho "{name} $*" >> "{root}/asked"\n', encoding="utf-8")
+                for name in ("git", "sudo", "tools/ci/measure.py"):
+                    (root / name).chmod(0o755)
+                environment = {"PATH": f"{folder}:{os.environ['PATH']}", "TARGETS": targets, "THROWN_AWAY": thrown_away}
+                command = ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", textwrap.dedent(script)]
+                ended = subprocess.run(command, cwd=root, env=environment, capture_output=True, text=True)
+                self.assertEqual(ended.stderr, "")
+                _, *asked = (root / "asked").read_text(encoding="utf-8").splitlines(keepends=True)  # the first is about core files
+                if beside:
+                    self.assertEqual((ended.returncode, asked), (1, []))
+                    self.assertTrue(
+                        ended.stdout.endswith(f"error: {disks} needs a run of its own, without {beside}\n"), ended.stdout
+                    )
+                else:
+                    runs = f"tools/ci/measure.py part-1 tools/ci/tests.py 1 1 {targets}\n"
+                    self.assertEqual((ended.returncode, asked), (0, [*([switch] if allowed else []), runs]))
         weekly = (workflows / "macos.yml").read_text(encoding="utf-8").partition("\n  kept:\n")[2].partition("\n  whole:\n")[0]
-        self.assertIn(switch, weekly)
+        self.assertIn(switch.strip(), weekly)
         self.assertNotIn("WITHOUT_DISKS", weekly)
 
     def test_what_arm64s_workflow_takes_from_an_earlier_run_is_made_again(self):
