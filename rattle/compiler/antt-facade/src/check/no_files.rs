@@ -17,7 +17,7 @@ pub(super) const MARK: &str = "no-module-files";
 
 const SAYS: &str = "\
 The step that made this folder was told to leave no files of the modules that it checked, with `--no-module-files`.
-So nothing here shows what it checked. If the files are needed, empty this folder and run the step without that option.
+So nothing here shows what it checked. If the files are needed, run the step without that option, and with another output.
 ";
 
 /// Refuses each cache that says so, and marks the check's own before anything is checked.
@@ -28,7 +28,8 @@ pub(super) fn begin(project: &Project, own: &Path) -> Result<(), String> {
     if let Some(cache) = given.chain(own_too).find(is_marked) {
         let cache = cache.display();
         return Err(format!(
-            "{cache} has no module files, since its step ran with `--no-module-files`; empty it and run that step without"
+            "{cache} has no module files, since its step ran with `--no-module-files`; \
+             run that step without it, and with another output"
         ));
     }
     if !project.leaves_no_files {
