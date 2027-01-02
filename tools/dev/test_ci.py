@@ -3348,55 +3348,141 @@ esac
 
     def test_the_release_cache_tests_leave_nothing_out_unasked(self):
         script = CI.parents[1] / "rattle/tests/release/kept.sh"
-
-        # Each of these would once have left cases out without a word.
         with tempfile.TemporaryDirectory() as folder:
-            libraries = ["own", folder, "other", folder]
-            for words, setting in (
-                (["all", "without-disks"], None),
-                (["everything"], None),
-                (["all"], ""),
-                (["all"], "0"),
-                (["all"], "yes"),
-            ):
-                with self.subTest(words=words, setting=setting):
-                    environment = {"PATH": os.environ["PATH"], "RATTLE": "none"}
-                    if setting is not None:
-                        environment["WITHOUT_DISKS"] = setting
-                    command = ["bash", script, Path(folder, "made"), *libraries, *words]
+            Path(folder, "hashes").write_text("own 0 One.antt\n", encoding="utf-8")
+            for setting in ("", "0", "yes"):
+                with self.subTest(setting=setting):
+                    environment = {"PATH": os.environ["PATH"], "RATTLE": "none", "LOGIC_HASHES": "hashes", "WITHOUT_DISKS": setting}
+                    command = ["bash", script, "made", "own", folder, "all"]
                     ended = subprocess.run(command, cwd=folder, env=environment, capture_output=True, text=True)
                     self.assertEqual(ended.returncode, 1, ended)
-                    self.assertRegex(ended.stdout, "^error: the only argument" if setting is None else "^error: WITHOUT_DISKS")
+                    self.assertRegex(ended.stdout, "^error: WITHOUT_DISKS")
                     self.assertFalse(Path(folder, "made").exists())
 
-        parts = re.findall(r"^(?:wrong|small_disks|finish)\(\) \{.*?\}\n(?=\n)", script.read_text(encoding="utf-8"), re.M | re.S)
-        self.assertEqual(len(parts), 3)
-        stand_ins = """
-            set -euo pipefail
-            failed=0 left_out=0 takes= leaves= XDG_CACHE_HOME=none
-            unshare() { [ "${!#}" != true ] || return "$REFUSED"; echo mounted; }
-            run() { :; }
-            cmp() { :; }
-            same() { echo "$1"; }
-        """
-        says = "3 cases left out, those with small disks, since WITHOUT_DISKS is set"
-        disks = [f"{line}\n" for it in (("16k", "no"), ("1m", "no"), ("100m", "yes")) for line in ("mounted", f"a disk of {it[0]}", it[1])]
-        for refused, setting, status, said in (
-            ("0", {}, 0, "".join(disks) + "== the end, failed: 0\n"),
-            ("0", {"WITHOUT_DISKS": "1"}, 0, f"== the end, failed: 0\n{says}\n"),  # though it could make them
-            ("1", {"WITHOUT_DISKS": "1"}, 0, f"== the end, failed: 0\n{says}\n"),
-            ("1", {}, 1, None),
+    def test_the_release_cache_test_looks_at_both_runs_on_each_small_disk(self):
+        """The real kept.sh, from its arguments to its end, without the cases before and after the disks. Stand-ins for the
+        system and for rattle-run write down what it asks of them, and $FAULT says where one of them fails."""
+        rattle = CI.parents[1] / "rattle"
+        script = (rattle / "tests/release/kept.sh").read_text(encoding="utf-8")
+        goes_on, disks = '\n[ -n "$all" ] || finish\n', "\necho '== small disks'\n"
+        beginning, rest = script.split("\n[ ! -e \"$kept\" ] || wrong '--disk-cache=off kept something'\n")
+        _, long_part = rest.split(goes_on)
+        _, rest = long_part.split(disks)
+        call, _ = rest.split("\necho '== several at once'\n")
+        script = f"{beginning}{goes_on}{disks}{call}\nfinish\n"
+        stand_ins = {
+            "system/unshare": """
+                echo "unshare ${*:1:3} ${size:-}" >> "$ASKED"
+                [ "$FAULT" != "unshare ${size:-}" ] || exit 1
+                shift 3
+                exec "$@"
+            """,
+            "system/mount": """
+                echo "mount ${*:1:5}" >> "$ASKED"
+                [ "$FAULT" != "mount $size" ] || exit 1
+                rm -rf "$6" && mkdir -p "$6"
+            """,
+            "system/du": "",
+            "rattle-run": """
+                echo "$2 ${size:-}" >> "$ASKED"
+                [ "$FAULT" != "$2 ${size:-}: 7 before it writes" ] || exit 7
+                [ ! -e "$XDG_CACHE_HOME/files" ] || echo 'note: this takes the proofs of an earlier run that still hold'
+                [ "${size:-}" != 100m ] || touch "$XDG_CACHE_HOME/files"
+                [ "$FAULT" != "$2 ${size:-}: nothing written" ] || exit 0
+                sleep 0.02 # for a later time than what was there before
+                echo program > "$2"
+                [ "$FAULT" != "$2 ${size:-}: other bytes" ] || echo more >> "$2"
+                [ "$FAULT" != "$2 ${size:-}: 7 after it writes" ] || exit 7
+            """,
+        }
+        options = "--user --map-root-user --mount"
+        sizes = ("16k", "1m", "100m")
+        asks = ["clean ", f"unshare {options} "]
+        for size in sizes:
+            asks += [
+                f"unshare {options} {size}",
+                f"mount -t tmpfs -o mode=700,size={size} full",
+                f"full_first {size}",
+                f"kept {size}",
+            ]
+        ends = ("7 before it writes", "7 after it writes", "nothing written", "other bytes")
+        faults = [f"{command} {size}" for size in sizes for command in ("unshare", "mount")]
+        faults += [f"{name} {size}: {how}" for size in sizes for name in ("full_first", "kept") for how in ends]
+
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        root = Path(folder.name).resolve()
+        (root / "bazel/release/library").mkdir(parents=True)
+        (root / "bazel/release/library/core.rti").touch()
+        (root / "tests").symlink_to(rattle / "tests")
+        (root / "system").mkdir()
+        for name, text in stand_ins.items():
+            (root / name).write_text(f"#!/usr/bin/env bash\n{textwrap.dedent(text)}", encoding="utf-8")
+            (root / name).chmod(0o755)
+        (root / "kept.sh").write_text(script, encoding="utf-8")
+        (root / "hashes").write_text("own 0 One.antt\n", encoding="utf-8")
+        environment = {"PATH": f"{root}/system:{os.environ['PATH']}", "RATTLE": "none", "LOGIC_HASHES": "hashes"}
+
+        def ended(*words, fault="", **settings):
+            own = Path(tempfile.mkdtemp(dir=root))
+            settings |= {"ASKED": f"{own}/asked", "FAULT": fault}
+            command = ["bash", "kept.sh", own / "made", "own", root / "system", *words]
+            found = subprocess.run(command, cwd=root, env=environment | settings, capture_output=True, text=True)
+            return found.returncode, found.stdout, (own / "asked").read_text(encoding="utf-8").splitlines()
+
+        status, said, asked = ended("all")
+        self.assertEqual((status, asked), (0, asks), said)
+        self.assertEqual(re.findall("^a disk of (.*)$", said, re.MULTILINE), [*sizes])
+        self.assertTrue(said.endswith("\n== the end, failed: 0\n"), said)
+        self.assertNotIn("WRONG", said)
+        status, said, asked = ended()
+        self.assertEqual((status, said, asked), (0, "== the end, failed: 0\n", ["clean "]))
+        left_out = "== the end, failed: 0\n3 cases left out, those with small disks, since WITHOUT_DISKS is set\n"
+        for fault in ("", "unshare "):  # also where it could make them
+            with self.subTest(left_out=fault):
+                status, said, asked = ended("all", fault=fault, WITHOUT_DISKS="1")
+                self.assertEqual((status, said, asked), (0, f"== small disks\n{left_out}", ["clean "]))
+        status, said, asked = ended("all", fault="unshare ")
+        self.assertEqual((status, asked), (1, asks[:2]))
+        self.assertRegex(said, r"(?s)\nWRONG: .* 3 cases can't run\n.*\n== the end, failed: 1\n$")
+        with concurrent.futures.ThreadPoolExecutor(8) as pool:
+            for fault, (status, said, _) in zip(faults, pool.map(lambda fault: ended("all", fault=fault), faults)):
+                with self.subTest(fault=fault):
+                    self.assertNotEqual(status, 0, said)
+                    words = ["it is otherwise than"] if fault.startswith("kept") else ["the first run with it is otherwise than"]
+                    if fault.startswith(("unshare", "mount")):  # and then nothing of the size before may pass for that run
+                        words.append(f"no disk of {fault.split()[1]}")
+                    for it in words:
+                        self.assertIn(f"WRONG: {it}", said)
+
+    def test_the_release_cache_test_tells_two_runs_apart(self):
+        script = (CI.parents[1] / "rattle/tests/release/kept.sh").read_text(encoding="utf-8")
+        alike = re.findall(r"^alike\(\) \{\n.*?\n\}\n", script, re.MULTILINE | re.DOTALL)
+        self.assertEqual(len(alike), 1)
+        both = {
+            f"{run}{end}": text for run in ("one", "other") for end, text in (("", "program"), (".status", "0"), (".rest", "said"))
+        }
+        for change, older, same in (
+            ({}, (), True),
+            ({"one": None, "other": None}, (), True),
+            ({"one": None}, (), False),
+            ({"other": None}, (), False),
+            ({"other": "another"}, (), False),
+            ({"other.status": "7"}, (), False),
+            ({"other.status": None}, (), False),
+            ({"other.rest": "other words"}, (), False),
+            ({}, ("other",), False),  # from an earlier run
+            ({}, ("one", "other"), False),
         ):
-            with self.subTest(refused=refused, setting=setting):
-                command = ["bash", "-c", stand_ins + "".join(parts) + "small_disks\nfinish\n"]
-                environment = {"PATH": os.environ["PATH"], "REFUSED": refused, **setting}
-                ended = subprocess.run(command, env=environment, capture_output=True, text=True)
-                self.assertEqual((ended.returncode, ended.stderr), (status, ""))
-                if said is None:
-                    self.assertRegex(ended.stdout, r"^WRONG: .* 3 cases can't run\n")
-                    self.assertTrue(ended.stdout.endswith("== the end, failed: 1\n"))
-                else:
-                    self.assertEqual(ended.stdout, said)
+            with self.subTest(change=change, older=older), tempfile.TemporaryDirectory() as folder:
+                for name, text in (both | {"one.began": "", "other.began": ""} | change).items():
+                    if text is not None:
+                        Path(folder, name).write_text(text, encoding="utf-8")
+                        when = 2 if name.endswith(".began") else 1 if name in older else 3
+                        os.utime(Path(folder, name), (when, when))
+                command = ["bash", "-euo", "pipefail", "-c", f"{alike[0]}alike one other"]
+                ended = subprocess.run(command, cwd=folder, capture_output=True, text=True)
+                self.assertEqual(ended.returncode == 0, same, ended)
 
     def test_the_faults_plant_a_program_that_rattle_run_deletes(self):
         # Only a release runs all of faults.sh. Here a compiler that makes one program, or none, takes the real one's place.
