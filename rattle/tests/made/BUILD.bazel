@@ -3,7 +3,7 @@
 
 # The library as the build makes it, for the tests that prove crates above it by themselves.
 
-load("//bazel:made.bzl", "made")
+load(":made.bzl", "made")
 
 package(default_visibility = ["//tests:__subpackages__"])
 

@@ -10,8 +10,8 @@ including the separate type check of a sliced crate. When the build took a targe
 own, it puts the files it used under instead/CRATE for the script to edit.
 """
 
-load(":proofs.bzl", "ProofInfo", "in_package")
-load(":rules.bzl", "CrateInfo")
+load("//bazel:proofs.bzl", "ProofInfo", "in_package")
+load("//bazel:rules.bzl", "CrateInfo")
 
 _Instead = provider(fields = ["files"])
 
