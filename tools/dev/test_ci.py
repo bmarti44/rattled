@@ -3832,13 +3832,15 @@ esac
                 self.assertEqual(re.findall(r"^\w+(.) has not ended$", ended.stdout, re.M), [*runs], ended)
 
     def test_the_release_cache_test_takes_no_record_of_the_round_before(self):
-        """Two runs at once, in two rounds. In one round one of them is interrupted before some record, or lacks just that one."""
+        """Two runs at once, in two rounds. In one round one of them is interrupted before some record, or lacks it alone, or has
+        another line in it."""
         script = (CI.parents[1] / "rattle/tests/release/kept.sh").read_text(encoding="utf-8")
         found = [
             re.findall(rf"^{name}\(\) \{{\n.*?\n\}}\n", script, re.MULTILINE | re.DOTALL)
             for name in ("wrong", "alike", "two", "run")
         ]
-        self.assertEqual([len(it) for it in found], [1, 1, 1, 1])
+        found.append(re.findall(r"^\[ \"\$\(uniq two\)\" = .*\n", script, re.MULTILINE))
+        self.assertEqual([len(it) for it in found], [1, 1, 1, 1, 1])
         # The stand-in writes what the real one does, in its order. Each round has times of its own.
         records = ("began", "made", "program", "status", "time", "took", "rest")
         first_written = {it: found[3][0].index(f"$1.{it}" if it != "program" else '--output "$1"') for it in records}
@@ -3850,30 +3852,75 @@ esac
               local it
               for it in began made program status time took rest; do
                 [ "$round $1 $it" != "$STOPS" ] || return 0
-                [ "$round $1 $it" != "$LACKS" ] || continue
+                [[ ,$LACKS, != *",$round $1 $it,"* ]] || continue
                 case $it in
                   began) touch -t "2000010100${round}0" "$1.began" ;;
                   program) echo program > "$1" && touch -t "2000010100${round}5" "$1" ;;
                   status | made) echo 0 > "$1.$it" ;;
+                  took) echo yes > "$1.$it" ;;
                   *) echo "$it" > "$1.$it" ;;
                 esac
+                [ "$round $1 $it" != "$TWICE" ] || echo more >> "$1.$it"
               done
             }
             run clean1
             run clean2
             for round in 1 2; do two; done
-            exit $failed
         """
-        # It looks at no time. And without `began` the program counts as new.
-        cases = [("STOPS", it) for it in records] + [("LACKS", it) for it in records if it not in ("began", "time")]
-        for (how, record), number, run in itertools.product([("STOPS", ""), *cases], "12", "12"):
-            with self.subTest(how=how, record=record, round=number, run=run), tempfile.TemporaryDirectory() as folder:
-                command = ["bash", "-c", "".join(it[0] for it in found[:3]) + textwrap.dedent(stand_ins)]
-                environment = {"PATH": os.environ["PATH"], "STOPS": "", "LACKS": "", how: f"{number} pair{run} {record}"}
-                ended = subprocess.run(command, cwd=folder, env=environment, capture_output=True, text=True)
-                self.assertEqual(ended.returncode, int(record != ""), ended)
-                self.assertEqual({*re.findall(r"^WRONG: run (.) of two ", ended.stdout, re.M)}, {run} if record else set(), ended)
+        words = ["bash", "-c", "".join(it[0] for it in found[:3]) + textwrap.dedent(stand_ins) + found[4][0] + "exit $failed\n"]
+        cases = [("LACKS", [], "1")]
+        for number in "12":
+            cases += [("STOPS", [it], number) for it in records]
+            # It looks at no time. And without `began` any program counts as new, so that one matters only with the program.
+            cases += [("LACKS", [it], number) for it in records if it not in ("began", "time")]
+            cases.append(("LACKS", ["began", "program"], number))
+        cases += [("TWICE", [it], "2") for it in ("made", "took")]  # only after the second round is this compared
+        for (how, of, number), run in itertools.product(cases, "12"):
+            with self.subTest(how=how, records=of, round=number, run=run), tempfile.TemporaryDirectory() as folder:
+                environment = {"PATH": os.environ["PATH"], "STOPS": "", "LACKS": "", "TWICE": ""}
+                environment[how] = ",".join(f"{number} pair{run} {it}" for it in of)
+                ended = subprocess.run(words, cwd=folder, env=environment, capture_output=True, text=True)
+                self.assertEqual(ended.returncode, int(of != []), ended)
+                if how == "TWICE":
+                    self.assertIn("WRONG: each should take all of its own files", ended.stdout)
+                else:
+                    self.assertEqual({*re.findall(r"^WRONG: run (.) of two ", ended.stdout, re.M)}, {run} if of else set(), ended)
                 self.assertEqual(ended.stdout.count("took files: "), 4, ended)
+
+    def test_the_release_cache_test_wants_each_record_of_a_run_by_itself(self):
+        script = (CI.parents[1] / "rattle/tests/release/kept.sh").read_text(encoding="utf-8")
+        functions = [re.findall(rf"^{it}\(\) \{{\n.*?\n\}}\n", script, re.M | re.S) for it in ("wrong", "alike", "same")]
+        self.assertEqual([len(it) for it in functions], [1, 1, 1])
+        head = "set -euo pipefail\nfailed=0\n" + "".join(it[0] for it in functions)
+
+        def ended(lines, records):
+            with tempfile.TemporaryDirectory() as folder:
+                for name, text in records.items():
+                    Path(folder, name).write_text(text, encoding="utf-8")
+                command = ["bash", "-c", f"{head}{lines}\nexit $failed\n", "test", "", "such words", "", "such words"]
+                done = subprocess.run(command, cwd=folder, env={"PATH": os.environ["PATH"]}, capture_output=True, text=True)
+            return done.returncode, "WRONG: " in done.stdout
+
+        # Two runs that make the same.
+        said = {"status": "1\n", "rest": "no\n", "said": "no\n", "time": "1 ms\n", "made": "3\n"}
+        whole = {f"{name}.{it}": text for name in ("clean", "kept") for it, text in said.items()}
+        whole |= {"clean.took": "no\n", "kept.took": "yes\n"}
+        self.assertEqual(ended("same yes refused", whole), (0, False))
+        for name in whole:
+            if not name.endswith(".said"):  # of which the real run makes `rest`
+                with self.subTest(lacks=name):
+                    lacks = {it: text for it, text in whole.items() if it != name}
+                    self.assertEqual(ended("same yes refused", lacks), (1, True))
+
+        # Each place that only wants a run to fail.
+        places = re.findall(r"^ *(\[.*\$\(< (?:clean|kept)\.status\)\" != 0 \].*(?:(?<=\|\|)\n.*)?)\n", script, re.M)
+        self.assertEqual(len(places), 5)
+        for lines in places:
+            for status, right in (("1\n", True), ("0\n", False), ("", False), (None, False)):
+                records = {f"{name}.said": "such words, which is out of date\n" for name in ("clean", "kept")}
+                records |= {f"{name}.status": status for name in ("clean", "kept") if status is not None}
+                with self.subTest(lines=lines, status=status):
+                    self.assertEqual(ended(lines, records), (int(not right), not right))
 
     def test_the_release_cache_test_knows_why_the_next_run_is_refused(self):
         """With the other library both runs prove the functions, and are refused after that. To stop before says nothing of it."""

@@ -125,6 +125,7 @@ alike() {
 # same TOOK [refused]: the runs `clean` and `kept` are alike, and the second took files or didn't.
 same() {
   alike clean kept "${2:-}" || { wrong 'it is otherwise than from nothing'; head -c 3000 kept.said; }
+  cat {clean,kept}.{took,time,made} > /dev/null || wrong "a run doesn't say what it took, how long that was, or what it made"
   [ "$(< clean.took)" = no ] || wrong '--disk-cache=off took something'
   [ "$(< kept.took)" = "$1" ] || wrong "whether it took files: $(< kept.took)"
   echo "$(< clean.time) from nothing, $(< kept.time) now, took files: $(< kept.took), made: $(< kept.made) of $(< clean.made)," \
@@ -440,13 +441,13 @@ for _ in 1 2; do FAILS='*: grep -qwE *' PATH=$PWD/fails:$PATH program=programs/s
 echo '== nothing can tell where the program lies'
 rm -f words
 FAILS='*: realpath -- programs/low' PATH=$PWD/fails:$PATH WORDS=$PWD/words run kept
-[ "$(< kept.status)" != 0 ] && [ ! -e words ] || wrong 'it went on without the name of the program'
+[ -s kept.status ] && [ "$(< kept.status)" != 0 ] && [ ! -e words ] || wrong 'it went on without the name of the program'
 echo '== a folder of its texts is closed'
 mkdir programs/low/proofs/Closed
 echo 'this is no proof' > programs/low/proofs/Closed/One.antt
 chmod 000 programs/low/proofs/Closed
 run kept
-[ "$(< kept.status)" != 0 ] && [ ! -e kept ] || { wrong 'it was proved without one of its texts'; cat kept.said; }
+[ -s kept.status ] && [ "$(< kept.status)" != 0 ] && [ ! -e kept ] || { wrong 'it was proved without one of its texts'; cat kept.said; }
 chmod 700 programs/low/proofs/Closed
 again
 # The next ones have a text that can't be read or is no proof. So each is refused, unless the runner goes on without it.
@@ -458,7 +459,8 @@ linked() {
   ln -s "$PWD/$3" "programs/low/$2"
   rm -f kept
   run kept
-  [ "$(< kept.status)" != 0 ] && [ ! -e kept ] && grep -q "${4:-}" kept.said || { wrong 'it was proved without what the link leads to'; cat kept.said; }
+  [ -s kept.status ] && [ "$(< kept.status)" != 0 ] && [ ! -e kept ] && grep -q "${4:-}" kept.said ||
+    { wrong 'it was proved without what the link leads to'; cat kept.said; }
   again
 }
 chmod 000 away/shut
@@ -616,7 +618,7 @@ mv elsewhere "${state%/state}"
 echo '== a text is saved while it is proved'
 sum > before
 AFTER='sed -i "s/x + 3/3 + x/" programs/low/src/main.rt' run kept
-[ "$(< kept.status)" != 0 ] && grep -q 'is out of date' kept.said || { wrong 'the compiler should refuse it'; cat kept.said; }
+[ -s kept.status ] && [ "$(< kept.status)" != 0 ] && grep -q 'is out of date' kept.said || { wrong 'the compiler should refuse it'; cat kept.said; }
 sum | cmp - before || wrong 'it kept something'
 again
 without '[ "$now" = "$before" ]' true
@@ -639,7 +641,7 @@ back_again() {
   local kept_some
   rm -f clean kept
   run clean --disk-cache=off
-  [ "$(< clean.status)" != 0 ] && grep -qF -- "$2" clean.said || { wrong "not refused with $2"; head -c 3000 clean.said; }
+  [ -s clean.status ] && [ "$(< clean.status)" != 0 ] && grep -qF -- "$2" clean.said || { wrong "not refused with $2"; head -c 3000 clean.said; }
   for wait in '' 0.05 0.3 1; do
     rm -rf "${state:?}"
     PUT=$3 BACK=$4 WAIT=$wait run swapped
@@ -852,13 +854,13 @@ cp -R programs/low pair/2
 sed -i 's/x + 1/1 + x/' pair/2/low/src/main.rt
 two() {
   local took made
-  rm -f pair[12].* # or one that is interrupted would pass with what it left the last time
+  rm -f pair[12] pair[12].* # or one that is interrupted would pass with what it left the last time
   for it in 1 2; do program=pair/$it/low run "pair$it" & done
   wait
   for it in 1 2; do
     alike "clean$it" "pair$it" || wrong "run $it of two differs"
-    took='' made=''
-    read -r took < "pair$it.took" && read -r made < "pair$it.made" || wrong "run $it of two doesn't say what it took and made"
+    made=''
+    took=$(cat "pair$it.took") && made=$(cat "pair$it.made") || wrong "run $it of two doesn't say what it took and made"
     echo "took files: $took, made: $made"
   done > two
   cat two
