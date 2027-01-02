@@ -9,10 +9,11 @@ import pace
 # Processor seconds on a 9V74. The cost of a stem includes its builds and tests. It is the median of runs 53146121848,
 # 53114260998, 53097867180 and 52993165883. Only first_error_test is newer and has its cost in run 53255590711. Use the
 # middle cost of its rule class below 40 processor seconds. The fixed amount per part includes its proof, waiting and
-# work without a matching stem, at 3.4 busy processors. It is halfway from the median of those four runs to the amount
-# in 53255590711, with the wait that the part would have there on the processors of six runs. That run alone is a poor
-# guide, since chance changes a part by three to four minutes. Part 3 has only that run's amount, since its longest test
-# is faster than in the four. Part 8 is explained below. A price never adds or removes a target.
+# work without a matching stem, at 3.4 busy processors. It is halfway from the table before, with the medians of those
+# four, to the amount in 53255590711. There the wait is a model's: the average over 400 draws from the processor rates
+# and the starts of six runs. That run alone is a poor guide, since chance changes a part by three to four minutes.
+# Part 3 has only that run's amount, since its longest test is faster than in the four. Part 8 is explained below. A
+# price never adds or removes a target.
 PRICES = Path(__file__).with_name("programs.json")
 SHARES = Path(__file__).with_name("shares.json")
 BEFORE_PROOFS = "//tests/before_proofs:before_proofs"
