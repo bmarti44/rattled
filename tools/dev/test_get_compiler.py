@@ -136,10 +136,15 @@ class GetCompiler(unittest.TestCase):
         names.write_text("".join(f"{it}\n" for it in [*(it for it in others if it != name), name]))
 
     def keep(self, name, text):
-        """What a run of ours uploads under a name, as both workflows do with what get-compiler made."""
+        """What a run of ours uploads under a name, as both workflows do with what get-compiler made.
+
+        Nothing else is kept then. Otherwise the list of an earlier call would still name this file, and fit if both are equal.
+        """
+        shutil.rmtree(self.folder / "kept")
+        (self.folder / "kept").mkdir()
         with zipfile.ZipFile(self.folder / "kept/7.zip", "w") as file:
-            file.writestr("rattle", text)
-            file.writestr("built-with", f"{LAST}\n")
+            for member, content in (("rattle", text), ("built-with", f"{LAST}\n")):
+                file.writestr(zipfile.ZipInfo(member), content)  # with a fixed time in it, and not the clock's
         digest = hashlib.sha256((self.folder / "kept/7.zip").read_bytes()).hexdigest()
         run = {"head_repository_id": 1, "repository_id": 1, "id": 70}
         artifact = {"id": 7, "digest": f"sha256:{digest}", "expired": False, "workflow_run": run}
