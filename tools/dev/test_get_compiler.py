@@ -299,7 +299,7 @@ class GetCompiler(unittest.TestCase):
         self.assertEqual(sorted(found[OPTIMIZED]), found[DEV])
         for call in found[DEV]:
             self.assertIn("--unchecked", call)
-            self.assertFalse([it for it in call if "-O3" in it or "--profile" in it], call)
+            self.assertFalse([it for it in call if "O3" in it or "--profile" in it], call)
 
 
 class Workflow(unittest.TestCase):

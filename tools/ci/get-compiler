@@ -8,9 +8,9 @@
 # A release is always built. There stage 3 is a dev build, and stages 4 and 5 are O3 builds that have to be equal, byte for
 # byte. In each case the last line has the compiler's SHA-256.
 #
-# What Cargo builds, the proof checker and the image that has it for the linker, takes 14 to 20 minutes. All else took 1.7 in
-# run 53235457383 on a Xeon 6975P, and 1.5 of that was stage 3. So what Cargo builds is published with each compiler, and
-# serves again as long as nothing has changed that could count for it.
+# What Cargo builds, the proof checker and the image that has it for the linker, takes 14 to 20 minutes. Outside the steps of
+# the proof checker and the image, run 53235457383 took 1.7 on a Xeon 6975P, and 1.5 of that was stage 3. So what Cargo builds
+# is published with each compiler, and serves again as long as nothing has changed that could count for it.
 #
 # A trial also takes what an earlier run of ours built from the same sources, the compiler or those two. Nothing goes into
 # main for a trial. AnTT as Bazel builds it for the tests isn't among these (kept_antt.py).
@@ -325,8 +325,9 @@ stage() {
 # takes that back. This script counts in the name, so a dev build gets its own.
 #
 # - A command can also recover by itself, as in a release. If a crate fails with all specialized copies, the compiler tries it
-#   with fewer, then with none, ends well and says so in a note ("a try failed" or "two tries failed"). Should that happen on
-#   one machine only, the job that makes the compiler again catches any difference in the finished compiler.
+#   with fewer, and then with none if it has to. If one of these works, it ends well and says so in a note ("a try failed" or
+#   "two tries failed"). If not, the command fails. Should it recover on one machine only, the job that makes the compiler
+#   again catches any difference in the finished compiler.
 # - The name says what a compiler was made from, and not how. Once the workflow Compiler has published one, its stage 5 has the
 #   name that this stage 3 had before. So all jobs of a run go by the first one's SHA-256. Those that make the compiler again
 #   start from the published one that the first one names, even if the compiler itself has been published meanwhile.
