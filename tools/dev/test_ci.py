@@ -202,7 +202,12 @@ class Scripts(unittest.TestCase):
                     timeout=15,
                 )
                 expected = {
-                    "broken": 31, "unavailable": 35, "interrupt": 130, "terminate": 143, "installing": 143, "killed": 1
+                    "broken": 31,
+                    "unavailable": 35,
+                    "interrupt": 130,
+                    "terminate": 143,
+                    "installing": 143,
+                    "killed": 1,
                 }.get(case, 0)
                 if case == "killed":
                     self.assertTrue((build / "child-ended").exists(), done.stderr)
