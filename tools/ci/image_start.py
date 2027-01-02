@@ -7,6 +7,7 @@ and the whole Rust memcpy. Review any new instruction, constructor or call edge.
 The main trampoline and Rattle entry live in sections added by the Rattle linker.
 """
 
+import hashlib
 import re
 import shutil
 import subprocess
@@ -26,6 +27,31 @@ retq shrq subq syscall testb testl testq xorl xorq
 )
 
 
+# Reviewed musl path. _start_c jumps to __dls2, which loads main into rdi.
+# __libc_start_main preserves it in r13 through libc setup and jumps to stage2.
+# stage2 saves it in rbx across the constructor loop and calls it through rbx.
+REVIEWED = {
+    "_start_c": "52f6f5e32580215ef7ee495541ee90fac6c565ac0e6d7a29785b7fc31bc1d578",
+    "__dls2": "f8f01fc285fa81c056d391649cc748ec81dc24d91aa994b6cd7cf9a45b80daa4",
+    "__libc_start_main": "13ba55c6048f6fa8705525d4b66ae151173812aecf388dbdecb82567ae5787b7",
+    "__libc_start_init": "c79a368e91a7b98787cbe7d478c6139bf0b7f32aec703ce22a09fb2219426590",
+    "libc_start_main_stage2": "38bff24dbc86faccc6ffa6af59bfd4df81b8d932790a06d78d900eb0babfeb6e",
+}
+
+
+def fingerprint(rows, start, end, targets):
+    """Keep registers, constants, offsets and branch destinations. Resolve RIP references separately below."""
+    sequence = []
+    for at, op, *args in rows:
+        operands = "".join(args).split("#")[0].split("<")[0]
+        if op.startswith(("call", "j")) and not operands.startswith("*"):
+            dest = int(operands, 16)
+            operands = str(dest - start) if start <= dest < end else targets[dest]
+        operands = re.sub(r"-?0x[0-9a-f]+\(%rip\)", "(%rip)", operands)
+        sequence.append(f"{int(at[:-1], 16) - start} {op} {operands}")
+    return hashlib.sha256("\n".join(sequence).encode()).hexdigest()
+
+
 def require(ok, what):
     if not ok:
         raise ValueError(what)
@@ -33,13 +59,15 @@ def require(ok, what):
 
 def check(file):
     dump = shutil.which("llvm-objdump") or "llvm-objdump-18"
-    elf = subprocess.check_output(["readelf", "-WhsrS", file], text=True)
+    elf = subprocess.check_output(["readelf", "-WhlsrS", file], text=True)
     symbols = {}
     relocs = {}
     sections = {}
     names = {*FUNCTIONS, "main", "exit", "__unmapself"}
     for line in elf.splitlines():
         row = line.split()
+        require(row[:1] != ["INTERP"], "unexpected PT_INTERP")
+        require(row[2:3] != ["R_X86_64_IRELATIVE"], "unexpected IRELATIVE resolver")
         if len(row) == 8 and row[-1] in names:
             symbols.setdefault(row[-1], (int(row[1], 16), int(row[2])))
         if len(row) == 4 and row[2] == "R_X86_64_RELATIVE":
@@ -80,6 +108,7 @@ def check(file):
         "__libc_start_init": ("callq", "*(%rbx)"),
         "libc_start_main_stage2": ("callq", "*%rbx"),
     }
+    targets = {address(name): name for name in [*FUNCTIONS, "exit"]}
     for name in FUNCTIONS:
         start, size = symbols[name]
         end = ends.get(name, start + size)
@@ -89,6 +118,9 @@ def check(file):
         )
         rows = [line.split() for line in lines.splitlines() if re.match(r"\s*[0-9a-f]+:", line)]
         require(rows and int(rows[0][0][:-1], 16) == start, name)
+        if name in REVIEWED:
+            actual = fingerprint(rows, start, end, targets)
+            require(actual == REVIEWED[name], f"{name} sequence changed ({actual})")
         print(f"{name} {start:x}..{end:x}", " ".join(sorted({row[1] for row in rows})))
         for row in rows:
             op = row[1]
@@ -106,11 +138,11 @@ def check(file):
         # Resolve the four indirect transfers above (including the two through the GOT).
         refs = [int(x, 16) for x in re.findall(r"# (0x[0-9a-f]+)", lines)]
         if name == "_start_c":
-            require(refs[-1] == address("__dls2"), name)
+            require(refs == [address("__dls2")], name)
         elif name == "__libc_start_main":
-            require(refs[-1] == address("libc_start_main_stage2"), name)
+            require(refs == [address("libc_start_main_stage2")], name)
         elif name == "__dls2":
-            require(relocs[refs[-1]] == main, name)
+            require([relocs[x] for x in refs] == [sections[".fini"][0], address("_init"), main], name)
         elif name == "__libc_start_init":
             require([relocs[x] for x in refs] == [init, init + 8], name)
         elif name == "__do_init":
@@ -119,4 +151,10 @@ def check(file):
 
 
 if __name__ == "__main__":
-    check(Path(sys.argv[1]))
+    try:
+        check(Path(sys.argv[1]))
+    except (ValueError, LookupError, TypeError, OSError, subprocess.CalledProcessError) as error:
+        sys.exit(
+            f"Startup audit failed ({error}). Read the changed startup disassembly and repeat the old CPU test.\n"
+            "In tools/ci run RATTLED_TEST_COMPILER=/path/to/rattle python3 -m unittest -v test_image_start.Conroe"
+        )
