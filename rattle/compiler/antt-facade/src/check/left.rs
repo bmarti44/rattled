@@ -30,11 +30,11 @@ enum Place {
 }
 
 /// Besides the modules. All but the first two are this crate's or the compiler's, and a step may begin over the logic step's.
-const IN_CACHE: [&str; 9] = [
+/// The mark of a fault isn't among them, since no check may begin over it, nor remove it.
+const IN_CACHE: [&str; 8] = [
     "judged",
     "judged-with-holes",
     "begun",
-    "fault",
     "filed-modules",
     "libraries",
     "link-records",
@@ -152,6 +152,16 @@ pub(super) fn remove_from(cache: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Marks that antt had a fault there, in one step. So a check that is killed leaves the mark or no trace of it, and never one
+/// under another name, which the next check wouldn't know. Whatever has the name already keeps that one out as well, also a
+/// link, which this doesn't follow.
+pub(super) fn mark_fault(cache: &Path) -> Result<()> {
+    match File::create_new(cache.join(super::FAULT)) {
+        Err(error) if error.kind() != ErrorKind::AlreadyExists => Err(error),
+        _ => Ok(()),
+    }
+}
+
 /// Writes one of this crate's files there. It gets its name in one step, so no link and no other name of an old file leads the
 /// bytes elsewhere. Until then it is called as antt calls its own.
 pub(super) fn put(path: &Path, bytes: &[u8]) -> Result<()> {
@@ -169,6 +179,11 @@ pub(super) fn put(path: &Path, bytes: &[u8]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::check::Run;
+    use crate::check::finish;
+    use crate::check::report_of;
+    use antt_elab::report::Caught;
+    use antt_elab::report::CaughtDuring;
     use antt_elab::session::Cache;
     use antt_elab::session::FileBelow;
 
@@ -238,6 +253,83 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    /// A check in which antt has a fault of its own, as far as the facade can tell, and after which `then` happens to its cache.
+    fn message_after_a_fault(cache: &Path, then: fn(&Path)) -> String {
+        _ = std::fs::remove_dir_all(cache);
+        let (mut project, mut own) = (crate::Project::default(), crate::Path::default());
+        own.push("Own");
+        project.add_module(&own, crate::Module::default());
+        let cache = cache.to_path_buf();
+        let report = report_of(move |stack| {
+            let mut run = Run::new(project, cache.clone(), 1, stack)?;
+            let begun = run.begin()?;
+            let mut attempt = run.end(begun)?;
+            let (declaration, what) = ("it".to_string(), "planted".to_string());
+            let fault = Caught { declaration, during: CaughtDuring::ItsOwnRun, what };
+            attempt.checked.0.as_mut().unwrap().modules[0].caught.push(fault);
+            then(&cache);
+            let attempt = run.noted(attempt)?;
+            finish(run, attempt)
+        });
+        assert!(!report.is_accepted());
+        report.error(0).message().to_string()
+    }
+
+    #[test]
+    fn a_fault_keeps_every_later_check_out() {
+        let cache = std::env::temp_dir().join(format!("antt-facade-{}-marked", std::process::id()));
+        let mark = |it: &Path| it.join("fault");
+        let before: [fn(&Path); 4] = [
+            |_| {},
+            |it| std::fs::write(it.join("fault"), "mine").unwrap(),
+            |it| std::os::unix::fs::symlink("nothing", it.join("fault")).unwrap(),
+            |it| std::fs::create_dir(it.join("fault")).unwrap(),
+        ];
+        for then in before {
+            let message = message_after_a_fault(&cache, then);
+            assert!(message.contains("a fault of its own at `it` in `Own`: planted"), "{message}");
+            assert!(mark(&cache).symlink_metadata().is_ok() && !cache.join("nothing").exists());
+            let report = crate::check(crate::Project::default(), cache.to_str().unwrap(), 1);
+            assert!(!report.is_accepted() && report.error(0).message().contains(cache.to_str().unwrap()));
+            _ = remove_from(&cache);
+            assert!(mark(&cache).symlink_metadata().is_ok() && in_cache(&cache).is_err());
+        }
+        // Here nothing can tell the next one, so this one has to.
+        let message = message_after_a_fault(&cache, |it| std::fs::remove_dir_all(it).unwrap());
+        assert!(message.contains("can't be marked for it: No such file or directory"), "{message}");
+    }
+
+    /// The process that marks is this test once more. In one of two rounds or so, the kill comes while a mark is being made.
+    #[test]
+    fn a_kill_leaves_the_mark_of_a_fault_or_nothing() {
+        let dir = std::env::temp_dir().join(format!("antt-facade-{}-killed", std::process::id()));
+        if let Some(folder) = std::env::var_os("MARKS") {
+            for number in 0.. {
+                let cache = Path::new(&folder).join(number.to_string());
+                std::fs::create_dir(&cache).unwrap();
+                mark_fault(&cache).unwrap();
+            }
+        }
+        for round in 0..40 {
+            let folder = dir.join(round.to_string());
+            std::fs::create_dir_all(&folder).unwrap();
+            let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+            command.args(["--exact", "check::left::tests::a_kill_leaves_the_mark_of_a_fault_or_nothing"]);
+            let mut marks = command.env("MARKS", &folder).stdout(std::process::Stdio::null()).spawn().unwrap();
+            while !folder.join("20/fault").exists() {
+                assert!(marks.try_wait().unwrap().is_none(), "it ended by itself");
+                std::thread::yield_now();
+            }
+            marks.kill().unwrap();
+            marks.wait().unwrap();
+            for cache in folder.read_dir().unwrap() {
+                let names = cache.unwrap().path().read_dir().unwrap().map(|it| it.unwrap().file_name());
+                assert!(names.into_iter().all(|it| it == "fault"), "round {round}");
+            }
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn what_is_somebodys_own_stays() {
         let dir = std::env::temp_dir().join(format!("antt-facade-{}-own", std::process::id()));
@@ -246,6 +338,7 @@ mod tests {
             "carried/source.rt", "carried/judged", "records/Own.oantt", "records/sum", "long/Own.oantt", "long/long/Own.oantt",
             "begun.partial", "begun.x.partial", "notes.0.partial", "Own.oantt.0.partial", "carried/begun.0.partial",
             "run-/Own.oantt", "run-0/source.rt", "src/Own.oantt", "carried.old.x.1/Own.oantt", "without-holes/notes",
+            "run-0/fault", "fault.tmp.4711.18a3f",
         ];
         for name in others {
             let file = dir.join(name);

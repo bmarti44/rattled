@@ -320,11 +320,14 @@ impl Run {
         self.noted(attempt)
     }
 
-    /// A fault of antt's own stays with the cache.
+    /// A fault of antt's own stays with the cache. If that can't be noted, this check has to say so, since no later one could tell.
     fn noted(&self, attempt: Attempt) -> Result<Attempt, Vec<Error>> {
         if attempt.has_fault() {
-            let cannot = |error| fail(format!("can't use {}: {error}", self.cache.display()));
-            left::put(&self.cache.join(FAULT), &[]).map_err(cannot)?;
+            let cannot = |error| {
+                let (cache, how) = (self.cache.display(), "Give another output, and use that folder no more");
+                fail(format!("antt had a fault of its own, and {cache} can't be marked for it: {error}. {how}"))
+            };
+            left::mark_fault(&self.cache).map_err(cannot)?;
         }
         Ok(attempt)
     }
