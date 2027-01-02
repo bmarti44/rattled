@@ -2659,12 +2659,11 @@ esac
         for labels, refuses, told in (
             ([disks, other], False, False),
             ([disks, other], True, True),
-            ([disks, other], None, True),  # it has no such command
+            ([disks, other], None, False),  # it has no such command, and that is no answer
             ([other], True, False),
         ):
             with self.subTest(labels=labels, refuses=refuses), tempfile.TemporaryDirectory() as folder:
                 root, given = Path(folder), []
-                (root / "sh").symlink_to(shutil.which("sh"))
                 if refuses is not None:
                     (root / "unshare").write_text(
                         f'#!/bin/sh\necho "$*" >> "{root}/asked"\nexit {int(refuses)}\n', encoding="utf-8"
@@ -2687,11 +2686,15 @@ esac
                     self.assertRaises(SystemExit) as ended,
                 ):
                     runner.main("others", "1/1")
+                if refuses is None:
+                    self.assertRegex(ended.exception.code, "^error: can't ask whether this machine allows small disks")
+                    self.assertEqual(given, [])
+                    continue
                 self.assertFalse(ended.exception.code)
                 self.assertEqual(given, [(labels, (*(["--test_env=WITHOUT_DISKS=1"] if told else []), *always))])
                 said = f"{disks} left out its small disks, since this machine lets nobody make one\n"
                 self.assertEqual(said in (root / "summary").read_text(encoding="utf-8"), told)
-                if refuses is not None and disks in labels:
+                if disks in labels:
                     self.assertEqual((root / "asked").read_text(encoding="utf-8"), "--user --map-root-user --mount true\n")
 
     def test_a_trial_allows_small_disks_only_for_the_test_that_makes_them(self):
