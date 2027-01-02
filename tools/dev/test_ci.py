@@ -3635,9 +3635,10 @@ esac
         call, after = rest.split("\necho '== several at once'\n")
         after, _, last = after.rstrip("\n").rpartition("\n")
         script = f"{beginning}{goes_on}{disks}{call}\n{last}\n"
-        for cases in (before, between, after):  # what isn't run here may end the script only as a failure
+        for cases in (before, between, after):  # what isn't run here may end the script only as a failure, and forget none
             cases = re.sub(r"<< '(\w+)'\n.*?^\1\n|^ *#.*?\n", "\n", f"{cases}\n", flags=re.MULTILINE | re.DOTALL)
             self.assertEqual(re.findall(r".*\b(?:finish\b|exit\b(?! 1\b)).*", cases), [])
+            self.assertEqual(re.findall(r".*(?<!\()\bfailed=(?!1\b).*", cases), [])  # a subshell may begin with none
         stand_ins = {
             "system/unshare": """
                 echo "unshare ${*:1:3} ${size:-}" >> "$ASKED"
