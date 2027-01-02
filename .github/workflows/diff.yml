@@ -1,52 +1,140 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# By the Rattled project. Disposable comparison, never a source for releases.
+# SPDX-License-Identifier: Apache-2.0
 name: Diff
-
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
 
 permissions:
   contents: read
-
 defaults:
   run:
     shell: bash
+    working-directory: .
 
 jobs:
-  diff:
+  cold:
+    if: github.repository == 'bmarti44/rattled' && github.ref == 'refs/heads/trial/twenty-profile-pinned'
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 145
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 12
           persist-credentials: false
 
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
+      - name: Test the arguments, timers, comparison and refusal criteria
+        run: |
+          git switch --detach "$GITHUB_SHA^"
+          (cd tools/dev && python3 -B -m unittest -v test_image test_profile test_check.OldPython \
+            test_ci.Scripts.test_a_job_takes_what_the_parts_leave_to_other_targets \
+            test_ci.Scripts.test_the_same_antt_key_is_used_to_find_it_and_to_keep_it \
+            test_ci.Scripts.test_another_recipe_makes_another_compiler)
+          (cd tools/image-trial && python3 -B -m unittest -v test_compare)
+          test -z "$(git diff --name-only HEAD^ HEAD -- rattle antt tools/ci tools/dev)"
+          test -z "$(git diff --name-only HEAD "$GITHUB_SHA" -- antt/kernels)"
 
-      - name: Get their compilers
+      - name: Fetch the published builder
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
+        run: bash tools/image-trial/build.sh fetch
 
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
+      - name: Build D without and with the profile in ABBA order, checking both rebuilds
+        id: built
+        timeout-minutes: 65
+        run: bash tools/image-trial/build.sh build
 
-      - name: Keep the difference
+      - name: Audit the linked instructions and start on Conroe
+        if: ${{ !cancelled() && steps.built.outcome == 'success' }}
+        timeout-minutes: 6
+        run: bash tools/image-trial/start.sh
+
+      - name: Save builds and startup independently
+        if: ${{ !cancelled() && steps.built.outcome != 'skipped' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: difference
-          path: difference
+          name: pinned-builds
+          path: times
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Compile proof inputs afresh with A and B
+        id: setup
+        if: ${{ !cancelled() && steps.built.outcome == 'success' }}
+        timeout-minutes: 20
+        run: bash tools/image-trial/proofs.sh setup
+
+      - name: Measure eight ABBA sweeps and three larger actions
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        timeout-minutes: 30
+        run: bash tools/image-trial/proofs.sh compare
+
+      - name: Bracket the stack refusal of both compilers
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        timeout-minutes: 6
+        run: python3 -B tools/image-trial/limits.py stack "$RUNNER_TEMP/images" times
+
+      - name: Check the memory refusal in capped containers
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        timeout-minutes: 5
+        run: python3 -B tools/image-trial/limits.py memory "$RUNNER_TEMP/images" times
+
+      - name: Compare all files with a common stamp
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        timeout-minutes: 11
+        run: bash tools/image-trial/proofs.sh control
+
+      - name: Test refusals on A and B
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        timeout-minutes: 17
+        run: bash tools/image-trial/proofs.sh refuse
+
+      - name: Check both sets of modules with both kernels
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        timeout-minutes: 10
+        run: bash tools/image-trial/proofs.sh check
+
+      - name: Test the image allocator and memory routines at baseline
+        if: ${{ !cancelled() && steps.built.outcome == 'success' }}
+        timeout-minutes: 3
+        run: bash tools/image-trial/check.sh image
+
+      - name: Compare every recorded reply for a whole theorem
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        timeout-minutes: 12
+        run: bash tools/image-trial/check.sh exchanges
+
+      - name: Save timing, equality, refusal and kernel evidence
+        if: ${{ !cancelled() && steps.built.outcome != 'skipped' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: pinned-comparisons
+          path: times
+          retention-days: 14
+          if-no-files-found: error
+
+  changed:
+    if: github.repository == 'bmarti44/rattled' && github.ref == 'refs/heads/trial/twenty-profile-pinned'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch the published builder
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci/learn-profile fetch
+      - name: Collect a new profile on the four AnTT changes
+        run: tools/ci/learn-profile learn 2>&1 | tee learned/training.log
+      - name: Measure the old profile against the new one on the changed code
+        run: tools/ci/learn-profile compare pinned 2>&1 | tee learned/comparison.log
+      - name: Compare both profiles with unprofiled D on these same sources
+        run: bash tools/image-trial/changed.sh 2>&1 | tee learned/control.log
+      - name: Keep the profile, samples and LLVM diagnostics
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: pinned-renewal
+          path: learned
+          retention-days: 14
+          if-no-files-found: error
