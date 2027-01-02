@@ -4911,10 +4911,14 @@ fn incremental_oracle_lib() {
 
 /// Report the actual edits, including the second draw against the already broken text.
 /// The confinement flag identifies the intended scenario even if two draws happen to coincide.
+/// A scenario that failed isn't done. Its failure has the edits, and [`report`] prints that and fails.
 fn completed(b: &Bench, shard: usize, serial: usize, written: &[Edit]) {
+    let row = b.rows.last().expect("the edited run");
+    if !row.ok {
+        return;
+    }
     history::finished(|| {
-        let row = b.rows.last().expect("the edited run");
-        assert!(row.ok && row.modules > 0 && row.file_checks > 0);
+        assert!(row.modules > 0 && row.file_checks > 0);
         assert_eq!(written.len(), 1 + usize::from(b.then_drawn.is_some()));
         let kinds: Vec<_> = written.iter().map(|e| e.kind.name()).collect();
         assert_eq!(row.kind, kinds.join("+"));
@@ -4935,6 +4939,53 @@ fn completed(b: &Bench, shard: usize, serial: usize, written: &[Edit]) {
             .collect();
         serde_json::json!([shard, serial, b.then_drawn, edits])
     });
+}
+
+/// A scenario that fails says its edit, what differs and how to run it again, also where the runner asks for a record of each. And it
+/// is not recorded as done. The difference is planted into what the last run, with the edit undone, has to give again.
+#[test]
+fn a_failed_scenario_says_its_edit_where_histories_are_recorded() {
+    const TEST: &str = "a_failed_scenario_says_its_edit_where_histories_are_recorded";
+    if std::env::var_os("ANTT_HISTORY_LOG").is_some() {
+        let worker = std::thread::spawn(|| {
+            antt_terms::with_large_stack(|stack| {
+                let mut b = Bench::new(&INCR, "a planted difference".into(), 1, 1, stack);
+                let mut rng = Rng::for_scenario(1, &[TEST]);
+                let edit = b.ws.every_edit(Kind::Comment, &mut rng, None).remove(0);
+                let (_, module) = (b.reference.iter_mut())
+                    .find(|(_, m)| m.own)
+                    .expect("a module of the fixture");
+                module.items.insert("def planted".into(), "-".into());
+                b.forced = Some((edit, TEST));
+                let written = b.scenario(&[Kind::Comment], 0);
+                completed(&b, 0, 1, &written);
+                let _ = std::fs::remove_dir_all(&b.ws.scratch);
+                (b.rows, b.failures)
+            })
+        });
+        return report("with a planted difference", vec![worker]);
+    }
+    let dir = scratch("planted");
+    let log = dir.join("histories");
+    std::fs::write(&log, "").expect("the history log");
+    let ended = std::process::Command::new(std::env::current_exe().expect("this program"))
+        .args([TEST, "--exact", "--nocapture"])
+        .env("ANTT_HISTORY_LOG", &log)
+        .output()
+        .expect("a run of this program");
+    let said = String::from_utf8_lossy(&ended.stderr);
+    assert!(!ended.status.success(), "{said}");
+    for words in [
+        "INCREMENTAL-ORACLE: 1 failure(s):",
+        "re-run: ANTT_ORACLE_SEED=1 ANTT_ORACLE_KINDS=comment ANTT_ORACLE_FILE=",
+        &format!("-- --nocapture {TEST}  # failing edit 1 of its kind"),
+        "\ncomment in ",
+        "def planted: fresh only",
+    ] {
+        assert!(said.contains(words), "it lacks `{words}`:\n{said}");
+    }
+    assert_eq!(std::fs::read_to_string(&log).expect("the log"), "");
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// EVERY edit of every kind in `tree`, not one drawn of each, spread over ANTT_ORACLE_THREADS threads (default
