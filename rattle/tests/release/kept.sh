@@ -95,10 +95,11 @@ source=low/src/main.rt specs=low/specs/Lib.antt proofs=low/proofs/Lib.antt
 again() { rm -rf programs/low && cp -R first programs/low; }
 
 # run NAME OPTION...: proves the program, and leaves NAME, NAME.status, what it said, how many files AnTT made and whether
-# the run took kept ones.
+# the run took kept ones. NAME.began is from before it.
 takes='takes the proofs of an earlier run that still hold'
 leaves='neither takes nor keeps proofs'
 run() {
+  : > "$1.began"
   local status=0 began=$EPOCHREALTIME
   echo - > "$1.made"
   MADE=$PWD/$1.made "${script:-release/rattle-run}" --output "$1" "${@:2}" "${program:-programs/low}" > "$1.said" 2>&1 || status=$?
@@ -108,10 +109,16 @@ run() {
   grep -v -e "$takes" -e "$leaves" "$1.said" > "$1.rest" || true
 }
 
-# same TOOK: the runs `clean` and `kept` say and make the same, and the second took files or didn't.
+# alike ONE OTHER: both runs end, say and make the same, and no program there is from an earlier run.
+alike() {
+  local it
+  for it in "$1" "$2"; do [ ! -e "$it" ] || [ "$it" -nt "$it.began" ] || { echo "$it is from an earlier run"; return 1; }; done
+  cmp "$1.status" "$2.status" && cmp "$1.rest" "$2.rest" && if [ -e "$1" ]; then cmp "$1" "$2"; else [ ! -e "$2" ]; fi
+}
+
+# same TOOK: the runs `clean` and `kept` are alike, and the second took files or didn't.
 same() {
-  cmp clean.status kept.status && cmp clean.rest kept.rest || { wrong 'it ends otherwise than from nothing'; head -c 3000 kept.said; }
-  [ ! -e clean ] || cmp clean kept || wrong 'it makes another program than from nothing'
+  alike clean kept || { wrong 'it is otherwise than from nothing'; head -c 3000 kept.said; }
   [ "$(< clean.took)" = no ] || wrong '--disk-cache=off took something'
   [ "$(< kept.took)" = "$1" ] || wrong "whether it took files: $(< kept.took)"
   echo "$(< clean.time) from nothing, $(< kept.time) now, took files: $(< kept.took), made: $(< kept.made) of $(< clean.made)," \
@@ -196,13 +203,13 @@ small_disks() {
     return
   fi
   for size in "${sizes[@]}"; do
-    rm -f kept kept.*
+    rm -f full_first full_first.* kept kept.*
     # Two runs, and what the folder has then. Only the largest of these disks has room for the files.
     # shellcheck disable=SC2016 # the inner shell expands it
     size=$size script=release/rattle-run unshare --user --map-root-user --mount bash -c "$(declare -f run); takes='$takes' leaves='$leaves'"'
       mount -t tmpfs -o mode=700,size=$size full "$XDG_CACHE_HOME" && run full_first && run kept && du -sk "$XDG_CACHE_HOME"' ||
       wrong "no disk of $size"
-    cmp clean full_first || wrong "the first run with a disk of $size makes another program"
+    alike clean full_first || { wrong 'the first run with it is otherwise than without'; head -c 3000 full_first.said; }
     echo "a disk of $size"
     same "$([ $size = 100m ] && echo yes || echo no)"
   done
@@ -510,7 +517,7 @@ echo '== with -O3, which the step for the theorem never gets'
 [ "$(uname -m)" != x86_64 ] || {
   run clean3 --disk-cache=off -O3
   WORDS=$PWD/words run kept -O3
-  cmp clean3 kept && cmp clean3.rest kept.rest || wrong 'with -O3 it makes another program than from nothing'
+  alike clean3 kept || wrong 'with -O3 it is otherwise than from nothing'
   [ "$(< clean3.took) $(< kept.took) $(< kept.made)" = 'no yes 0' ] || wrong 'with -O3 it should take the files of a run without'
   ! grep -qe '^-O' words || wrong 'the step for the theorem got an option for the optimizer'
 }
@@ -737,7 +744,7 @@ during() {
 keeps_nothing() { ! ls -d "$kept"/*/state 2> /dev/null || wrong 'it kept the files of the other library'; }
 for back in true "$move_back"; do
   during "the link to the release moves meanwhile, then: $back" "$move_there" "$back"
-  cmp clean.status swapped.status && cmp clean.rest swapped.rest || wrong 'it went by the library to which the link moved'
+  alike clean swapped || wrong 'it went by the library to which the link moved'
   keeps_nothing
   eval "$move_back"
 done
@@ -809,7 +816,7 @@ for it in {1..9}; do
   rm -rf "${state%/state}/lock"
 done
 run kept
-cmp clean kept && cmp clean.rest kept.rest || wrong 'after runs that were killed at some moment'
+alike clean kept || wrong 'after runs that were killed at some moment'
 rm -rf "${state%/state}"/new.* # which the next runs would delete after ten hours
 
 echo '== small disks'
@@ -819,7 +826,7 @@ echo '== several at once'
 rm -rf "${state:?}"
 for it in 1 2 3 4; do run "side$it" & done
 wait
-for it in 1 2 3 4; do cmp clean "side$it" && cmp clean.rest "side$it.rest" || wrong "run $it of four differs"; done
+for it in 1 2 3 4; do alike clean "side$it" || wrong "run $it of four differs"; done
 one 'after them' yes
 [ "$(ls "${state%/state}")" = $'made-by-rattle-run\nstate' ] || wrong "something else was left: $(ls "${state%/state}")"
 # Two programs of one name, in two folders. Each has a key of its own, so that neither takes or replaces the other's files.
@@ -831,7 +838,7 @@ two() {
   for it in 1 2; do program=pair/$it/low run "pair$it" & done
   wait
   for it in 1 2; do
-    cmp "clean$it" "pair$it" && cmp "clean$it.rest" "pair$it.rest" || wrong "run $it of two differs"
+    alike "clean$it" "pair$it" || wrong "run $it of two differs"
     echo "took files: $(< "pair$it.took"), made: $(< "pair$it.made")"
   done > two
   cat two
@@ -883,7 +890,7 @@ for it in '1 no' '2 no' '2 yes' '1 yes'; do COUNT=${it% *} PATH=$PWD/count:$PATH
 mkdir other
 cp -R programs other
 run kept
-(failed=0 && cd other && ln -s ../release release && cp ../clean* . && one 'the same program in another folder' no && [ $failed = 0 ]) ||
+(failed=0 && cd other && ln -s ../release release && cp -p ../clean* . && one 'the same program in another folder' no && [ $failed = 0 ]) ||
   wrong 'in another folder'
 echo '== with --only'
 for it in no yes; do
