@@ -60,9 +60,9 @@ pub fn validate<'a>(
         &items,
         |item|
             panics_only_if { ⊥ }
-        { validation::bounds(*item, summaries) },
+        { (*item, validation::bounds(*item, summaries)) },
     );
-    let (choices, faults) = validation::choices_for(&items, summaries, bounds);
+    let (choices, faults) = validation::choices_for(bounds, summaries);
 
     let (mut all, debugs) = (BTreeMap::new(), statements::derived_debug_methods(located));
     for it in located {

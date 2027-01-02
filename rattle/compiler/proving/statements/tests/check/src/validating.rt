@@ -133,9 +133,9 @@ pub fn modules<'a>(
         &own,
         |item|
             panics_only_if { ⊥ }
-        { validation::bounds(*item, summaries) },
+        { (*item, validation::bounds(*item, summaries)) },
     );
-    let (choices, faults) = validation::choices_for(&own, summaries, bounds);
+    let (choices, faults) = validation::choices_for(bounds, summaries);
     for (_, fault) in &faults {
         errors.push(String::from(fault.message()));
     }

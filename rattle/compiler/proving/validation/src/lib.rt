@@ -24,12 +24,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use types::{ItemRef, KindRef, OwnerRef};
 
 /// What `compiler/proving/statements` picked for these items, which are all of one crate.
-/// It takes the [`bounds`] of each item, in the same order.
+/// It takes each item together with its [`bounds`].
 /// It also gives each item that has a fault, and so lacks its choices.
 pub fn choices_for(
-    items: &[ItemRef<'_>],
+    items: Vec<(ItemRef<'_>, Bounds)>,
     summaries: &Summaries,
-    bounds: Vec<Bounds>,
 ) -> (Choices, Vec<(ItemId, Error)>) {
     let mut choices = Choices {
         late_lifetimes: BTreeMap::new(),
@@ -50,7 +49,7 @@ pub fn choices_for(
     };
 
     let mut described = Vec::new();
-    for item in items {
+    for (item, _) in &items {
         if let KindRef::Impl(it) = &item.kind()
             && let Some(ty) = statements::described_type(*it)
         {
@@ -60,7 +59,7 @@ pub fn choices_for(
 
     // In item order, also when several impls name the same trait.
     let mut faults = Vec::new();
-    for (&item, names) in items.iter().zip(bounds) {
+    for (item, names) in items {
         if let Err(fault) = add_choices(&mut choices, item, &described, summaries, names) {
             faults.push((item.id(), fault));
         }
