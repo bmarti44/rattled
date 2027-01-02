@@ -332,7 +332,7 @@ class Shares(unittest.TestCase):
     def test_the_history_inventory_comes_from_the_sources(self):
         tool = runpy.run_path(str(ANTT / "tools/par-tests/histories.py"))
         with self.assertRaisesRegex(ValueError, "no completion check"):
-            tool["required"]([dict(name="unlisted", shown="test.rs", harness=False)], "a" * 64)
+            tool["required"]([dict(name="unlisted", shown="test.rs", harness=False)], json.dumps(["a" * 64]))
         cases = tool["histories"]()
         listed = self.starts["table"](ANTT / "tools/par-tests/long-tests.txt", 3)
         names = [test for rows in listed.values() for _, _, test in rows]
@@ -362,20 +362,23 @@ class Shares(unittest.TestCase):
         tool = runpy.run_path(str(ANTT / "tools/par-tests/histories.py"))
         check = tool["check"]
         expected = {
-            "sha256": "1" * 64,
+            "sha256": ["1" * 64] * 2,
             "programs": {"program": "split", "empty": "other"},
             "cases": {"program": ["a", "b"], "empty": []},
             "histories": {"b": [[0, 1], [0, 2], [1, 1]]},
         }
-        first = dict(share=[1, 2], sha256=expected["sha256"], ran=[["program", ["a"]], ["empty", []]], histories={})
-        last = dict(share=[2, 2], sha256=expected["sha256"], ran=[["program", ["b"]]], histories={"b": [[0, 1], [1, 1], [0, 2]]})
+        first = dict(share=[1, 2], sha256=expected["sha256"][0], ran=[["program", ["a"]], ["empty", []]], histories={})
+        last = dict(share=[2, 2], sha256=expected["sha256"][1], ran=[["program", ["b"]]], histories={"b": [[0, 1], [1, 1], [0, 2]]})
         first["here"] = {"": ["empty"], "split": ["a"]}
         last["here"] = {"": [], "split": ["b"]}
         check(expected, 2, [last, first])
         sums = tool["digests"](json.dumps(["1" * 64, "2" * 64]))
         separate = [dict(last, sha256=sums[1]), first]
         check(dict(expected, sha256=sums), 2, separate)
-        for wrong in (sums[::-1], sums[:1], sums * 2):
+        for scalar in (sums[0], json.dumps(sums[0])):
+            with self.assertRaises(ValueError):
+                tool["digests"](scalar)
+        for wrong in (sums[0], sums[::-1], sums[:1], sums * 2):
             with self.assertRaises(ValueError):
                 check(dict(expected, sha256=wrong), 2, separate)
         for bad in (

@@ -99,11 +99,13 @@ def listed(p, *more):
 
 
 def digests(text):
-    """One archive for everyone, or a builder's ordered list with one archive per share."""
-    values = json.loads(text) if text.startswith("[") else [text]
-    if not values or not all(isinstance(s, str) and re.fullmatch("[a-f0-9]{64}", s) for s in values):
+    """One hash per archive, in the builder's order. Never reuse a scalar for every share."""
+    values = json.loads(text)
+    if not isinstance(values, list) or not values:
+        raise ValueError("expected the builder's list of archive digests")
+    if not all(isinstance(s, str) and re.fullmatch("[a-f0-9]{64}", s) for s in values):
         raise ValueError("missing or invalid digest of the programs")
-    return values if text.startswith("[") else text
+    return values
 
 
 def required(programs, sha256):
@@ -193,9 +195,7 @@ def check(expected, parts, accounts):
     if parts < 1 or sorted(a["share"] for a in accounts) != [[i + 1, parts] for i in range(parts)]:
         raise ValueError(f"expected one account for each of {parts} shares")
     sums = expected["sha256"]
-    if isinstance(sums, str):
-        sums = [sums] * parts
-    if len(sums) != parts:
+    if not isinstance(sums, list) or len(sums) != parts:
         raise ValueError("missing or extra archive digest")
     cases, done = {}, {}
     for account in accounts:

@@ -13,6 +13,7 @@ import itertools
 import json
 import os
 import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -2969,6 +2970,107 @@ esac
                 env = os.environ | {"SHARES": str(shares)}
                 done = subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=at, env=env, capture_output=True, text=True)
                 self.assertEqual(done.returncode, status, (files, shares, done.stdout, done.stderr))
+
+    def test_the_gate_checks_the_actual_completions_against_all_the_archives(self):
+        """Run both workflow commands. Exchanging evidence preserves even the counts of the assignment."""
+        root = CI.parents[1]
+        folder = root / ".github/workflows"
+
+        def command(text, title, settings):
+            [step] = [s for s in text.split("\n      - ") if s.startswith(f"name: {title}\n")]
+            header, run = step.strip().split("\n        run: ")
+            # A different guard, shell, hash input or continue-on-error can make a failing command pass.
+            self.assertEqual(header.splitlines()[1:], ["        " + s for s in settings])
+            if run.startswith("|\n"):
+                self.assertTrue(all(s.startswith("          ") for s in run.splitlines()[1:]))
+                return textwrap.dedent(run[2:])
+            self.assertEqual(len(run.splitlines()), 1)
+            return run
+
+        build = command(
+            (folder / "antt.yml").read_text().partition("\n  programs:\n")[2].partition("\n  checks:\n")[0],
+            "List the required tests on the builder before dividing them",
+            ["if: ${{ !cancelled() && steps.packed.outputs.sha256 }}", "env:", "  SHA256: ${{ steps.packed.outputs.sha256 }}"],
+        )
+        check = command(
+            (folder / "tests.yml").read_text().partition("\n  all-tests:\n")[2],
+            "Check the completed cases against the builder's list",
+            ["if: ${{ steps.gate.outputs.needed && !inputs.machine }}"],
+        )
+        tools = root / "antt/tools/par-tests"
+        pieces = runpy.run_path(str(tools / "histories.py"))["PIECES"]
+        ignored = {s for s in (tools / "landing-skip-tests.txt").read_text().splitlines() if s and s[0] not in "#["}
+        sums = [c * 64 for c in "abc"]
+        with tempfile.TemporaryDirectory() as at:
+            work = Path(at)
+            (work / "antt").symlink_to(root / "antt")
+            required = work / "gate/antt-gate-required/required.json"
+            required.parent.mkdir(parents=True)
+            listing = work / ".cache/antt-devloop/build/test-programs.json"
+            listing.parent.mkdir(parents=True)
+
+            def run(script, good, hashes=json.dumps(sums)):
+                env = dict(os.environ, HOME=at, RUNNER_TEMP=str(required.parent), SHA256=hashes)
+                done = subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=at, env=env, capture_output=True)
+                self.assertEqual(done.returncode == 0, good, (done.stdout, done.stderr))
+
+            # Only the two test executables are stand-ins. The builder calls both forms of --list.
+            programs = []
+            for elab, name in enumerate(("antt:incremental_oracle", "antt-elab:antt_elab (unit tests)")):
+                tests = {t for t in pieces if t.startswith("tests::") == bool(elab)}
+                skip = ignored if elab else set()
+                exe = work / f"list-{elab}"
+                exe.write_text(
+                    "#!/bin/sh\nif [ $# -eq 4 ]; then\n"
+                    + "".join(f"echo '{t}: test'\n" for t in sorted(skip))
+                    + ":\nelse\n"
+                    + "".join(f"echo '{t}: test'\n" for t in sorted(tests | skip))
+                    + "fi\n"
+                )
+                exe.chmod(0o755)
+                programs.append(dict(name=name, shown=exe.name, program=str(exe), harness=True, folder=at))
+            listing.write_text(json.dumps(programs))
+            run(build, False, sums[0])
+            run(build, True)
+            expected = json.loads(required.read_text())
+            self.assertEqual(expected["sha256"], sums)
+            inventory = {"": [], **{expected["programs"][k]: v for k, v in expected["cases"].items()}}
+            totals = {k: [len(v), hashlib.sha256(json.dumps(v).encode()).hexdigest()] for k, v in inventory.items()}
+            files = []
+            for i, digest in enumerate(sums):
+                path = work / f"gate/antt-gate-{i + 1}/account.json"
+                path.parent.mkdir()
+                here, ran, logs = {"": []}, [], {}
+                for key, names in expected["cases"].items():
+                    here[expected["programs"][key]] = names[i::3]
+                    for test in names[i::3]:
+                        ran.append([key, [test]])
+                        if test in pieces:
+                            logs[test] = expected["histories"][test]
+                record = dict(share=[i + 1, 3], sha256=digest, all=totals, here=here, ran=ran, histories=logs)
+                path.write_text(json.dumps(record))
+                files.append(path)
+
+            run(check, True)
+            a, b, _ = (json.loads(p.read_text()) for p in files)
+            files[0].write_text(json.dumps(dict(a, sha256=sums[1])))
+            run(check, False)
+            for fields in (["histories"], ["ran", "histories"]):
+                for f, own, other in ((files[0], a, b), (files[1], b, a)):
+                    f.write_text(json.dumps(own | {key: other[key] for key in fields}))
+                run(check, False)
+            for f, data in zip(files, [a, b], strict=False):
+                f.write_text(json.dumps(data))
+            # Same kind and confinement, different replacement in the second draw.
+            for f in files:
+                account = json.loads(f.read_text())
+                for name, rows in account["histories"].items():
+                    if name.startswith("incremental_oracle_edits_behind_a_broken_proof_"):
+                        rows[0][3][1][-1] += " "
+                        f.write_text(json.dumps(account))
+                        run(check, False)
+                        return
+            self.fail("missing broken-proof histories")
 
     def test_the_jobs_of_antts_gate_ask_for_all_of_its_parts(self):
         text = (CI.parents[1] / ".github/workflows/antt.yml").read_text(encoding="utf-8")
