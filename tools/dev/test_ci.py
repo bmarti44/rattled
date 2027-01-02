@@ -2645,6 +2645,33 @@ esac
         sizes = {"programs": 12, "others": 3, "variants": 3}
         self.assertEqual(parts, [f"{group} {part}/{size}" for group, size in sizes.items() for part in range(1, size + 1)])
         self.assertIn('"rattle/$TESTS/run.py" "${words[@]}"', job)
+        # These machines allow no small disks, and the job turns no switch for them. So the test there is told, and run.py says so.
+        self.assertNotIn("apparmor", job)
+        told = '    if WITH_DISKS in rest:\n        options.append("--test_env=WITHOUT_DISKS=1")\n        print('
+        self.assertEqual(run.count(told), 1)
+        self.assertEqual(run.count("WITHOUT_DISKS"), 1)
+
+    def test_a_trial_allows_small_disks_only_for_the_test_that_makes_them(self):
+        """Bazel takes another sandbox once a user may make file systems."""
+        workflows = CI.parents[1] / ".github/workflows"
+        trial = (workflows / "tests.yml").read_text(encoding="utf-8").partition("\n  trial:\n")[2].partition("\n  compiler:\n")[0]
+        switch = "sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0"
+        lines = trial[trial.index("          if [[ $TARGETS == *kept_in_full_test*") :].partition("          tools/ci/measure.py part-1")[0]
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, "sudo").write_text('#!/bin/sh\necho "sudo $*"\n', encoding="utf-8")
+            Path(folder, "sudo").chmod(0o755)
+            for targets, said in (
+                ("//tests/release:kept_in_full_test", f"{switch}\n"),
+                ("--nocache_test_results //tests/release:run_test //tests/release:kept_in_full_test", f"{switch}\n"),
+                ("//tests/release:kept_test //tests/release:run_test", ""),
+            ):
+                with self.subTest(targets=targets):
+                    environment = {"PATH": f"{folder}:{os.environ['PATH']}", "TARGETS": targets}
+                    ended = subprocess.run(["bash", "-ec", lines], env=environment, capture_output=True, text=True, check=True)
+                    self.assertEqual(ended.stdout, said)
+        weekly = (workflows / "macos.yml").read_text(encoding="utf-8").partition("\n  kept:\n")[2].partition("\n  whole:\n")[0]
+        self.assertIn(switch, weekly)
+        self.assertNotIn("WITHOUT_DISKS", weekly)
 
     def test_what_arm64s_workflow_takes_from_an_earlier_run_is_made_again(self):
         text = (CI.parents[1] / ".github/workflows/arm64-linux.yml").read_text(encoding="utf-8")
@@ -3288,6 +3315,58 @@ esac
         for word in rules:
             with self.subTest(word=word):
                 self.assertEqual(runner.count(word), 1)
+
+    def test_the_release_cache_tests_leave_nothing_out_unasked(self):
+        script = CI.parents[1] / "rattle/tests/release/kept.sh"
+
+        # Each of these would once have left cases out without a word.
+        with tempfile.TemporaryDirectory() as folder:
+            libraries = ["own", folder, "other", folder]
+            for words, setting in (
+                (["all", "without-disks"], None),
+                (["everything"], None),
+                (["all"], ""),
+                (["all"], "0"),
+                (["all"], "yes"),
+            ):
+                with self.subTest(words=words, setting=setting):
+                    environment = {"PATH": os.environ["PATH"], "RATTLE": "none"}
+                    if setting is not None:
+                        environment["WITHOUT_DISKS"] = setting
+                    command = ["bash", script, Path(folder, "made"), *libraries, *words]
+                    ended = subprocess.run(command, cwd=folder, env=environment, capture_output=True, text=True)
+                    self.assertEqual(ended.returncode, 1, ended)
+                    self.assertRegex(ended.stdout, "^error: the only argument" if setting is None else "^error: WITHOUT_DISKS")
+                    self.assertFalse(Path(folder, "made").exists())
+
+        parts = re.findall(r"^(?:wrong|small_disks|finish)\(\) \{.*?\}\n(?=\n)", script.read_text(encoding="utf-8"), re.M | re.S)
+        self.assertEqual(len(parts), 3)
+        stand_ins = """
+            set -euo pipefail
+            failed=0 left_out=0 takes= leaves= XDG_CACHE_HOME=none
+            unshare() { [ "${!#}" != true ] || return "$REFUSED"; echo mounted; }
+            run() { :; }
+            cmp() { :; }
+            same() { echo "$1"; }
+        """
+        says = "3 cases left out, those with small disks, since WITHOUT_DISKS is set"
+        disks = [f"{line}\n" for it in (("16k", "no"), ("1m", "no"), ("100m", "yes")) for line in ("mounted", f"a disk of {it[0]}", it[1])]
+        for refused, setting, status, said in (
+            ("0", {}, 0, "".join(disks) + "== the end, failed: 0\n"),
+            ("0", {"WITHOUT_DISKS": "1"}, 0, f"== the end, failed: 0\n{says}\n"),  # though it could make them
+            ("1", {"WITHOUT_DISKS": "1"}, 0, f"== the end, failed: 0\n{says}\n"),
+            ("1", {}, 1, None),
+        ):
+            with self.subTest(refused=refused, setting=setting):
+                command = ["bash", "-c", stand_ins + "".join(parts) + "small_disks\nfinish\n"]
+                environment = {"PATH": os.environ["PATH"], "REFUSED": refused, **setting}
+                ended = subprocess.run(command, env=environment, capture_output=True, text=True)
+                self.assertEqual((ended.returncode, ended.stderr), (status, ""))
+                if said is None:
+                    self.assertRegex(ended.stdout, r"^WRONG: .* 3 cases can't run\n")
+                    self.assertTrue(ended.stdout.endswith("== the end, failed: 1\n"))
+                else:
+                    self.assertEqual(ended.stdout, said)
 
     def test_the_faults_plant_a_program_that_rattle_run_deletes(self):
         # Only a release runs all of faults.sh. Here a compiler that makes one program, or none, takes the real one's place.

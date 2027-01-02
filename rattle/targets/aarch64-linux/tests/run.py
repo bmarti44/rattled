@@ -81,6 +81,9 @@ AS_PROVED = (
 )
 # On one machine this takes three hours.
 LONG = "//tests/programs:variants_test"
+# It makes small disks, which Ubuntu allows only after a switch that would also give Bazel another sandbox. The workflow macOS
+# runs the test with them, on x86-64.
+WITH_DISKS = "//tests/release:kept_in_full_test"
 IN_ORDER = "//targets/aarch64-linux/tests/in_order:in_order"
 TIMES = 200
 # These take about 30 seconds or more, up to 12 minutes. Each runs as often as fits into about ten minutes. That is written
@@ -455,6 +458,9 @@ def main(group, which_part):
     print(f"== {len(expected)} tests", flush=True)
     proofs = [label for label in expected if rules[label]["ruleClass"] in PROOFS]
     rest = [label for label in expected if label not in proofs]
+    if WITH_DISKS in rest:
+        options.append("--test_env=WITHOUT_DISKS=1")
+        print(f"== {WITH_DISKS} leaves out its small disks here", flush=True)
     # The slowest program takes 19 minutes without the optimizer.
     options += ["--norun_validations", "--test_timeout=3600,3600,10800,14400"]
     found = test(proofs) | test(rest, *options)
