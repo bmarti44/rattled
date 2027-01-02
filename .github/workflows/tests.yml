@@ -159,11 +159,15 @@ jobs:
           sudo sysctl --quiet --write kernel.core_pattern=core # Ubuntu's handler writes 20 GB for some tests that crash
           read -rd '' -a targets <<< "$TARGETS" || true
           # This test makes disks that are too small, and Ubuntu lets nobody do that before this switch. Bazel takes another
-          # sandbox then, so no other target may be here. A machine of our own keeps the settings that it has.
+          # sandbox then, so no other target may be here. An option can name some too, so there are only these two: not to prove
+          # the library again, and to see what a green test said. A machine of our own keeps the settings that it has.
           disks=//tests/release:kept_in_full_test
           if [ "$THROWN_AWAY" ] && [[ " ${targets[*]} " == *" $disks "* ]]; then
             for it in "${targets[@]}"; do
-              [[ $it == "$disks" || $it == --* ]] || { echo "error: $disks needs a run of its own, without $it"; exit 1; }
+              case $it in
+                "$disks" | --norun_validations | --test_output=all) ;;
+                *) echo "error: $disks needs a run of its own, without $it"; exit 1 ;;
+              esac
             done
             sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0
           fi
