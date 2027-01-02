@@ -197,7 +197,7 @@ without() {
 }
 
 small_disks() {
-  local size refusal sizes=(16k 1m 100m)
+  local size it refusal sizes=(16k 1m 100m)
   if [ -n "${WITHOUT_DISKS:-}" ]; then
     left_out=${#sizes[@]}
     return
@@ -209,6 +209,9 @@ small_disks() {
   fi
   for size in "${sizes[@]}"; do
     rm -f full_first full_first.* kept kept.*
+    # Without a disk neither run starts, and then these say so. None from the size before may pass for it, and where one is
+    # missing, this script would end: Bash 5.2 does that at $(< FILE) even in a condition.
+    for it in {full_first,kept}.{said,status,rest,took,time,made}; do echo 'not started' > "$it"; done
     # Two runs, and what the folder has then. Only the largest of these disks has room for the files.
     # shellcheck disable=SC2016 # the inner shell expands it
     size=$size script=release/rattle-run unshare --user --map-root-user --mount bash -c "$(declare -f run); takes='$takes' leaves='$leaves'"'

@@ -3719,12 +3719,14 @@ esac
         with concurrent.futures.ThreadPoolExecutor(8) as pool:
             for fault, (status, said, _) in zip(faults, pool.map(lambda fault: ended("all", fault=fault), faults)):
                 with self.subTest(fault=fault):
-                    self.assertNotEqual(status, 0, said)
+                    # One bad disk doesn't keep it from trying the others.
+                    self.assertEqual((status, re.findall("^a disk of (.*)$", said, re.MULTILINE)), (1, [*sizes]), said)
+                    self.assertTrue(said.endswith("\n== the end, failed: 1\n"), said)
                     words = ["it is otherwise than"] if fault.startswith("kept") else ["the first run with it is otherwise than"]
                     if "took=" in fault:
                         words = ["whether it took files: "]
-                    if fault.startswith(("unshare", "mount")):  # and then nothing of the size before may pass for that run
-                        words.append(f"no disk of {fault.split()[1]}")
+                    if fault.startswith(("unshare", "mount")):  # and then nothing of the size before may pass for a run
+                        words += [f"no disk of {fault.split()[1]}", "it is otherwise than", "whether it took files: "]
                     for it in words:
                         self.assertIn(f"WRONG: {it}", said)
 
