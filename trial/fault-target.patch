@@ -1,0 +1,11 @@
+--- a/rattle/compiler/proving/proof-terms/src/certificate/entry.rt
++++ b/rattle/compiler/proving/proof-terms/src/certificate/entry.rt
+@@ -564,7 +564,7 @@
+         let longest_path = twice_places.saturating_add(self.plan.unseen_nesting());
+         let tables = x.value(&[
+             ("types", x.list(&type_infos)),
+-            ("callees", x.list(&callee_infos)),
++            ("callees", x.list(&callee_infos.iter().rev().copied().collect::<Vec<Expr<'a>>>())),
+             ("local_count", x.number(count(locals.len()))),
+             ("locals", x.table(0, &locals)),
+             ("has_wide_words", x.truth(self.tables.has_wide_words)),

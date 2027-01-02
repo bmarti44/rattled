@@ -1,0 +1,11 @@
+--- a/rattle/compiler/proving/proof-terms/src/certificate/entry.rt
++++ b/rattle/compiler/proving/proof-terms/src/certificate/entry.rt
+@@ -746,7 +746,7 @@
+     /// The proof that the table describes each callee, as one equation. It has only names, where antt
+     /// would write out a whole description for each callee.
+     fn described_at_once(&self, parts: [Expr<'a>; 3], each: Expr<'a>) -> Expr<'a> {
+-        if self.takes_locks() || self.tables.callees.is_empty() {
++        if self.tables.callees.is_empty() {
+             return each;
+         }
+ 

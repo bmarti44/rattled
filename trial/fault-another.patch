@@ -1,0 +1,11 @@
+--- a/rattle/compiler/proving/proof-terms/src/callees/bounds/erasing.rt
++++ b/rattle/compiler/proving/proof-terms/src/callees/bounds/erasing.rt
+@@ -131,7 +131,7 @@
+             let claim = x.call("IsWithinDepth", &[x.number(depth)]);
+             self.declare_inner(DEPTH, Role::Lemma, claim, x.call("within_known_depth", &parts))
+         };
+-        x.call("from_part_to", &[x.number(depth), within, self.identity()])
++        x.call("from_part_to", &[x.number(depth.saturating_sub(1)), within, self.identity()])
+     }
+ 
+     /// An impl may name one such type at several lifetimes, so its part is found at `'static`.
