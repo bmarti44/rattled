@@ -3,9 +3,10 @@
 # look for it, in rattle/build/rattle. It needs GH_TOKEN and GITHUB_REPOSITORY.
 #
 # If the workflow Compiler has published one for the same sources, this downloads it. If not, the newest published one
-# builds it, by stages 2 and 3 of rattle/bootstrap.sh. They end with a dev build, which is enough to test a change.
-# A release is always built. It has stages 4 and 5 too, which are O3 builds and have to be equal, byte for byte. In each
-# case the last line has the compiler's SHA-256.
+# builds it, by stages 2 and 3 of rattle/bootstrap.sh. Here stage 3 is an O3 build, since the tests' large programs wait
+# much longer for a dev build. If that fails this is an error, and nothing takes its place (see `stage3` below).
+# A release is always built. There stage 3 is a dev build, and stages 4 and 5 are O3 builds that have to be equal, byte for
+# byte. In each case the last line has the compiler's SHA-256.
 #
 # What Cargo builds, the proof checker and the image that has it for the linker, takes 20 minutes and all else about 2.
 # So both are published with each compiler, and serve again as long as nothing has changed that could count for them.
@@ -98,6 +99,12 @@ elif earlier "$wanted" build; then
 fi
 
 [ "$last" ] || last=$(tail -n 1 <<< "$published")
+if [ ! "$last" ]; then
+  echo "error: no compiler is published in the prerelease toolchain, so nothing here can build $wanted." \
+    "Start the workflow Compiler with start=seed first, which publishes one" >&2
+  exit 1
+fi
+rm -f build/rattle # `finished` may have left one that doesn't count
 echo "$last" > build/built-with
 echo "Building $wanted with $last"
 fetch "$last" build/last
@@ -310,13 +317,27 @@ stage() {
   cp "build/stage$1/rattle" build/rattle
 }
 
-stage 3 build/last
+# How stage 3 makes the compiler that tests run with. There is no other way to fall back on: a dev build would get the same
+# name as an O3 build, and the job that makes the compiler again would make other bytes. Only a commit that mends just what
+# keeps the published compiler from building it at O3 may say `stage3=()` here, which asks for a dev build, and the next one
+# takes that back. This script counts in the name, so a dev build gets its own.
+o3=(-O3 --profile compiler/cli/rattle/profile.txt)
+stage3=("${o3[@]}")
+
+no_optimized_build() {
+  echo "error: $last didn't build $wanted at O3, so there is no compiler. If the machine failed, start this job again." \
+    "If $last can't do it, the commit that mends this has to set stage3=() in tools/ci/get-compiler" >&2
+}
+
+[ "$mode" != release ] || stage3=()
+[ "${#stage3[@]}" = 0 ] || trap no_optimized_build EXIT
+stage 3 build/last "${stage3[@]}"
+trap - EXIT
 if [ "$mode" = release ]; then
   # From here on this compiler builds itself, and it may write the image's two files in another way than the last did.
   echo "== the image for a release"
   compile_with_prover build/stage3/rattle build/stage2
   make_image
-  o3=(-O3 --profile compiler/cli/rattle/profile.txt)
   stage 4 build/stage3/rattle "${o3[@]}"
   stage 5 build/stage4/rattle "${o3[@]}"
   diff --recursive --brief build/stage4 build/stage5
