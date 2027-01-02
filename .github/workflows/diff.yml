@@ -1,52 +1,75 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
 name: Diff
-
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
-
 permissions:
   contents: read
-
 defaults:
   run:
     shell: bash
-
 jobs:
-  diff:
+  entry:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
-      - name: Get the commit
+      - &checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
-        env:
-          GH_TOKEN: ${{ github.token }}
+          fetch-depth: 12
+      - &prepare
+        name: Check tools and install the pinned Rust toolchain
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
+          for tool in jq lscpu gzip python3 tar cargo rustup; do command -v "$tool"; done
+          test -x /usr/bin/time
+          cd antt
+          rustup toolchain install
+      - name: Check equality and limits, compare every builder and ticket case
+        run: bash trial/compare.sh entry
+      - &keep
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: difference
-          path: difference
+          name: prelude-${{ github.job }}
+          path: out
+          retention-days: 21
+          if-no-files-found: error
+  oracle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - *checkout
+      - *prepare
+      - name: Compare all four groups of fixture edits and check the remaining scenarios
+        run: bash trial/compare.sh oracle
+      - *keep
+      - name: Check the changed Rust targets
+        if: ${{ !cancelled() }}
+        run: |
+          cd antt
+          cargo fmt --check -p antt-elab -p antt
+          cargo clippy --locked -p antt-elab --lib --tests -- -D warnings
+          cargo clippy --locked -p antt --test incremental_oracle -- -D warnings
+  census:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - *checkout
+      - *prepare
+      - name: Compare every broken-proof history and print round trip
+        run: bash trial/compare.sh census
+      - name: Sample the original prelude on fresh, cached, rejected and host inputs
+        run: bash trial/census.sh run
+      - name: Read the completed sample
+        run: bash trial/census.sh read
+      - *keep
+  arm:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - *checkout
+      - *prepare
+      - name: Check stack limits, text and loaded prelude on ARM64
+        run: bash trial/compare.sh arm
+      - *keep
