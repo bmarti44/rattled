@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+# For image-profile.yml on one disposable Linux runner. Only the fetch step needs a read token.
+set -euo pipefail
+export LC_ALL=C
+unset ANTT_CACHE_DIR ANTT RATTLED_PROOF_TIMES MAX_TYPE_DEPTH SEARCH_DEPTH MAX_MACRO_DEPTH RUN_UNDER TIME JOBS LLVM_PROFILE_FILE
+[[ ${GITHUB_REPOSITORY:?} == bmarti44/rattled && ${GITHUB_EVENT_NAME:?} == workflow_dispatch ]]
+[[ ${GITHUB_SHA:?} == "$(git rev-parse HEAD)" && $(uname -sm) == 'Linux x86_64' && $(nproc) == 4 ]]
+work=${RUNNER_TEMP:?}/profile root=$PWD out=$PWD/learned
+steps=$root/tools/ci/profile_steps.py
+[[ $work =~ ^/[A-Za-z0-9_./-]+$ && $work/ != "$root/"* ]]
+musl=x86_64-unknown-linux-musl
+
+fetch() {
+    mkdir "$work" "$out"
+    local seed
+    seed=$(gh release view toolchain --repo "$GITHUB_REPOSITORY" --json assets \
+        --jq '.assets | sort_by(.createdAt)[].name | select(endswith(".sha256")) | rtrimstr(".sha256")' | tail -1)
+    [[ $seed =~ ^rattle-[0-9a-f]{16}$ ]]
+    gh release download toolchain --repo "$GITHUB_REPOSITORY" --dir "$work" -p "$seed.zst" -p "$seed.sha256"
+    echo "$seed" > "$work/seed"
+}
+
+# Keep the compiler's objects fixed across all three links.
+prepare() (
+    local seed
+    seed=$(< "$work/seed")
+    [[ ! -e rattle/build && $seed =~ ^rattle-[0-9a-f]{16}$ ]]
+    mkdir -p rattle/build/{stage2,stage3}
+    zstd -qd "$work/$seed.zst" -o rattle/build/last
+    echo "$(cut -d ' ' -f 1 "$work/$seed.sha256")  rattle/build/last" | tee "$out/seed" | sha256sum -c -
+    chmod 755 rattle/build/last
+    (cd antt
+        rustup toolchain install
+        rustup target add "$musl"
+        rustup component add llvm-tools
+        rustc -vV | tee "$out/toolchain"
+        cargo fetch --locked
+    )
+    cd rattle
+    # shellcheck source=/dev/null
+    source bootstrap/steps.sh
+    export ANTT_CACHE_DIR=$PWD/build/antt-cache
+    build_antt --config profile.release.lto=false --config profile.release.codegen-units=16 --config profile.release.opt-level=0
+    generate_sources
+    bootstrap/mounts/generate.sh
+    compile_with_prover build/last build/stage2
+    optimize build/last build/stage3 -O3 --profile compiler/cli/rattle/profile.txt
+)
+
+# T counts. A uses the current pin. B uses a new pin in its own copy of the same sources.
+compiler() (
+    local arm=$1 dir=$work/$1
+    mkdir -p "$dir/src/rattle/build/stage2"
+    git archive HEAD | tar xf - -C "$dir/src"
+    cp rattle/build/stage2/{antt.shims,rattle.imports} "$dir/src/rattle/build/stage2/"
+    (
+        cd "$dir/src/rattle"
+        # shellcheck source=/dev/null
+        source bootstrap/image.sh
+        export CARGO_TARGET_DIR=$dir/target
+        case $arm in
+            T) # shellcheck disable=SC2329 # Called by build_image in the sourced script.
+               image_profile() { RUSTFLAGS+=" -Cprofile-generate=$work/ignored"; } ;;
+            A) cp bootstrap/image/profile.sha256 "$out/old.sha256" ;;
+            B) cp "$out/profile.sha256" bootstrap/image/
+               mkdir build/profiles
+               cp "$out"/image-*.profdata build/profiles/ ;;
+            *) exit 2 ;;
+        esac
+        build_image
+    )
+    cd rattle
+    # shellcheck source=/dev/null
+    source bootstrap/steps.sh
+    mkdir "build/$arm"
+    ln build/stage3/*.object "build/$arm/"
+    link build/last "build/$arm" rattle --image "$dir/target/$musl/release/image"
+    mv "build/$arm/rattle" "$dir/"
+    if [[ $arm != T ]]; then python3 -B "$root/tools/ci/image_start.py" "$dir/rattle"; fi
+    rm -rf -- "$dir/src" "$dir/target"
+)
+
+# No shared caches. The wrapper records counts while Bazel makes its proofs, without running them again.
+proofs() (
+    local arm=$1
+    local targets=(//compiler/base:base //library/os:os)
+    cd rattle
+    local bazel=(bazelisk --ignore_all_rc_files --batch "--output_base=$work/$arm/base")
+    local options=(--lockfile_mode=error --repo_contents_cache= --disk_cache= --remote_cache= --incompatible_strict_action_env
+        --sandbox_default_allow_network=false --jobs=4 --@rules_rust//rust/toolchain/channel=nightly
+        --//bazel:rattle=//:bootstrapped --define=checked=off --noshow_loading_progress --noshow_progress)
+    if [[ $arm == T ]]; then
+        targets=(//library/std:std //tests/programs/reports:reports)
+        mkdir -p "$work/raw" "$work/ignored"
+        options+=("--sandbox_writable_path=$work/raw" "--sandbox_writable_path=$work/ignored")
+        printf '#!/bin/bash\nexec /usr/bin/python3 -B %q collect %q "$@"\n' "$steps" "$work" > build/rattle
+        chmod 755 build/rattle
+    else
+        install -m 755 "$work/$arm/rattle" build/rattle
+    fi
+    "${bazel[@]}" build "${options[@]}" --output_groups=verdict,crate_theorem "${targets[@]}"
+    cmp bazel-bin/rattle build/rattle
+    if [[ $arm != T ]]; then
+        "${bazel[@]}" aquery "${options[@]}" --output=jsonproto \
+            "mnemonic(\"Rattle(Contracts|Theorem)\", set(${targets[*]}))" > "$work/$arm/actions.json"
+    fi
+)
+
+learn() {
+    local profdata sum
+    profdata=$(cd antt && rustc --print target-libdir)/../bin/llvm-profdata
+    compiler T
+    proofs T
+    python3 -B "$steps" merge "$work" "$profdata"
+    "$profdata" show "$work/new.profdata" | tee "$out/counts"
+    sum=$(sha256sum < "$work/new.profdata" | cut -d ' ' -f 1)
+    echo "$sum" > "$out/profile.sha256"
+    mv "$work/new.profdata" "$out/image-$sum.profdata"
+    printf '%s\n' "$GITHUB_SHA" "${GITHUB_RUN_ID:?}" "$(< "$work/seed")" > "$out/origin"
+}
+
+case ${1:?} in
+    fetch) fetch ;;
+    learn) prepare; learn ;;
+    compare)
+        for arm in A B; do compiler "$arm"; proofs "$arm"; done
+        python3 -B "$steps" measure "$work" | tee "$out/samples"
+        { echo '### Image profile'; echo; cat "$out/profile.sha256"; echo; tail -1 "$out/samples"; } >> "$GITHUB_STEP_SUMMARY"
+        ;;
+    *) exit 2 ;;
+esac
+git diff --exit-code --quiet HEAD --
