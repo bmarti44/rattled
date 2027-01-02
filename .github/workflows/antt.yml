@@ -8,7 +8,8 @@
 # First one machine builds the test programs, while two others do all that needs none of them: the checks of the sources, clippy,
 # the release profile, the recursion audit and the audit builds. Then three machines share the test programs. Each gets those of
 # its share from the first, and refuses any but those of this run and this commit (antt/tools/par-tests/handed.py). Each writes
-# which tests it was given, and the last job of tests.yml adds that up. So each program and each test runs on just one of them.
+# which tests it was given. Only pieces of the programs sent to all three can move according to processor speed. The last job
+# of tests.yml holds the three plans together and checks each completion against the builder's list.
 #
 # With `machine` all of it runs at once on that large machine, in the job `checks (all)`.
 
@@ -231,6 +232,9 @@ jobs:
 
   tests:
     needs: [programs, checks] # the checks only so that no more than three machines are in use
+    permissions:
+      contents: read
+      actions: read
     if: ${{ !cancelled() && needs.programs.outputs.sha256 }}
     runs-on: ubuntu-24.04
     timeout-minutes: 350
@@ -248,7 +252,12 @@ jobs:
         with:
           persist-credentials: false
 
-      - run: tools/ci/make-room 40
+      - name: Read this machine's processor
+        id: processor
+        run: python3 -B tools/ci/pace.py gate-host >> "$GITHUB_OUTPUT"
+
+      - name: Prepare the disk, processor time ${{ steps.processor.outputs.model || 'unknown' }}
+        run: tools/ci/make-room 40
 
       - name: Get the test programs
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -256,9 +265,18 @@ jobs:
           name: antt-programs-${{ matrix.part }}
           path: ${{ runner.temp }}/handed
 
+      - name: Read the three processors of the first attempt
+        id: division
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          machines=$(timeout -k 1s 4s python3 -B tools/ci/pace.py gate) || machines=fixed
+          echo "machines=$machines" >> "$GITHUB_OUTPUT"
+
       - name: Run this part of AnTT's own gate
         id: part
         env:
+          ANTT_TEST_MACHINES: ${{ steps.division.outputs.machines || 'fixed' }}
           HANDED_SHA256: ${{ fromJSON(needs.programs.outputs.sha256)[strategy.job-index] }}
           SHARE: ${{ matrix.part }}/${{ strategy.job-total }}
           # Keep the four original sequences. Each fixture part owns one worker, each broken-proof part two.

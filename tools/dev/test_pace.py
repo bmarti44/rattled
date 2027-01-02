@@ -26,6 +26,45 @@ def job(part, relative, end="00:00:20"):
 
 
 class Readings(unittest.TestCase):
+    def test_the_gate_reads_all_three_machines_of_attempt_one_or_keeps_the_original_shares(self):
+        def share(i, model, end="00:00:18"):
+            return dict(job(i, model, end), name=f"antt / tests ({i})")
+
+        two = [share(3, "7763"), share(1, "9V74"), job(2, 92)]
+        second = share(2, "9V45")
+        with (
+            mock.patch.dict(os.environ, GITHUB_RUN_ID="123", GITHUB_RUN_ATTEMPT="2"),
+            mock.patch.object(pace.earlier, "listing", return_value=[*two, second]) as asked,
+            contextlib.redirect_stdout(io.StringIO()) as output,
+        ):
+            pace.main("gate")
+            asked.assert_called_once_with("runs/123/attempts/1/jobs?per_page=100", "jobs")
+            self.assertEqual(output.getvalue(), "9V74 9V45 7763\n")
+        for extra in (
+            [],
+            [second, second],
+            [dict(second, steps=second["steps"] * 2)],
+            [dict(second, status="queued")],
+            [dict(second, steps=[dict(second["steps"][-1], conclusion="failure")])],
+            [share(2, "unknown")],
+            [share(2, "9V45", "00:00:19")],
+        ):
+            self.assertEqual(pace.roster(two + extra, 3, gate=True), {})
+
+    def test_the_gate_announces_before_download_and_reads_once_before_testing(self):
+        gate = (ROOT / ".github/workflows/antt.yml").read_text().split("\n  tests:\n")[1]
+        self.assertIn("actions: read", gate)
+        self.assertIn(f"- name: {pace.MARK}${{{{ steps.processor.outputs.model ", gate)
+        self.assertLess(gate.index("pace.py gate-host"), gate.index(pace.MARK))
+        self.assertLess(gate.index(pace.MARK), gate.index("Get the test programs"))
+        read = gate.split("- name: Read the three processors of the first attempt\n")[1].split("      - name:")[0]
+        self.assertLess(gate.index("Get the test programs"), gate.index(read))
+        self.assertIn("GH_TOKEN: ${{ github.token }}", read)
+        self.assertEqual(gate.count("github.token"), 1)
+        self.assertIn("timeout -k 1s 4s python3 -B tools/ci/pace.py gate) || machines=fixed", read)
+        self.assertIn("ANTT_TEST_MACHINES: ${{ steps.division.outputs.machines || 'fixed' }}", gate)
+        self.assertLess(gate.index(read), gate.index("ANTT_TEST_MACHINES"))
+
     def test_the_models_in_run_53146121848_and_another(self):
         self.assertEqual(pace.relative("INTEL(R) XEON(R) PLATINUM 8573C, 2999.2 MHz"), 119)
         self.assertEqual(pace.relative("Intel(R) Xeon(R) 6973P-C, 4023.013 MHz"), 92)

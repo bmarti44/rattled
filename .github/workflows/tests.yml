@@ -761,6 +761,9 @@ jobs:
   # Up to the empty line, tools/ci/antt-gate compares this job with main's.
   antt:
     if: ${{ !inputs.targets && !inputs.checked_by }}
+    permissions:
+      contents: read
+      actions: read
     uses: ./.github/workflows/antt.yml
     with:
       machine: ${{ inputs.machine }}

@@ -3264,8 +3264,9 @@ esac
             self.assertEqual(ask(first, later, changed, "")[0], 1)  # which has the same AnTT, so the gate would seem not needed
             self.assertEqual(ask(first, changed, first)[0], 1)
             # Each thing that it reads, and what it doesn't. None of the first may reach main without a run of all tests.
+            reads = ("antt-gate", "earlier.py", "ledger.py", "make-room", "measure.py", "pace.py")
             for file, needed in (
-                *((f"tools/ci/{name}", True) for name in ("antt-gate", "ledger.py", "make-room", "measure.py")),
+                *((f"tools/ci/{name}", True) for name in reads),
                 (".github/workflows/antt.yml", True),
                 (".cargo/config.toml", True),
                 ("Cargo.toml", True),

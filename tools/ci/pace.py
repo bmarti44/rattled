@@ -1,9 +1,12 @@
 """One division of the tests for the whole run, even if a part runs again on a different machine.
 
-Only the independent job that lists the targets reads the job list, once in attempt one. It publishes the
+For the compiler's tests only the independent job that lists the targets reads the job list, once in attempt one. It publishes the
 relative times and starts, including how long machines were still queued. A retry reads that same artifact. If attempt one surely
 saved none, all keep the original division, and otherwise a missing one is an error. A later view of the job list can never change
 the division. No label or test result comes from the artifact.
+
+AnTT's three test shares have no such job beside them. Each reads the first attempt after download, with the same
+cutoff. The final job compares the readings and assignments recorded before the tests, including on a retry.
 """
 
 import contextlib
@@ -37,14 +40,20 @@ SOON = (0, 1, 2, 4)
 LATER = (60,) * 29
 
 
+def model(processor):
+    words = processor.partition(",")[0].replace("-", " ").split()
+    return next((name for name in MODELS if name in words), "unknown")
+
+
 def relative(processor):
-    model = processor.partition(",")[0].replace("-", " ").split()
-    return next((time for name, time in MODELS.items() if name in model), 100)
+    return MODELS.get(model(processor), 100)
 
 
-def roster(jobs, parts, *, observed=None):
+def roster(jobs, parts, *, observed=None, gate=False):
     """Freeze the information available now. Without a snapshot time only exchange work among the first machines."""
-    names = {f"test ({part})": part for part in range(1, parts + 1)}
+    prefix = "antt / tests" if gate else "test"
+    names = {f"{prefix} ({part})": part for part in range(1, parts + 1)}
+    allowed = MODELS if gate else set(map(str, MODELS.values()))
     read, starts, ends, seen = {}, {}, {}, set()
     for job in jobs:
         if job["name"] not in names:
@@ -62,13 +71,17 @@ def roster(jobs, parts, *, observed=None):
             continue
         step = steps[0]
         value = step["name"].removeprefix(MARK)
-        if value not in map(str, MODELS.values()) or not job.get("started_at") or not step.get("completed_at"):
+        if value not in allowed or not job.get("started_at") or not step.get("completed_at"):
             return {}
-        read[part] = int(value)
+        read[part] = value if gate else int(value)
         ends[part] = datetime.fromisoformat(step["completed_at"].replace("Z", "+00:00"))
     if len(seen) != parts or len(read) < 2:
         return {}
     first = min(starts.values())
+    if gate:
+        # On ten simultaneous starts the last make-room ended by second 17 and the first download
+        # no earlier than second 20. A later machine must reach the same decision as the first.
+        return read if len(read) == parts and (max(ends.values()) - first).total_seconds() <= 18 else {}
     if observed is not None:
         for part in seen:
             delay = min(3600, int((starts.get(part, observed) - first).total_seconds()))
@@ -161,10 +174,18 @@ def too_late(*_):
 
 
 def main(arg, role=None):
+    if arg == "gate-host":
+        print(f"model={model(measure.processor())}")
+        return
     if arg == "host":
         print(f"time={relative(measure.processor())}")
         return
     run = int(os.environ["GITHUB_RUN_ID"])
+    if arg == "gate":
+        jobs = earlier.listing(f"runs/{run}/attempts/1/jobs?per_page=100", "jobs")
+        machines = roster(jobs, 3, gate=True)
+        print(" ".join(machines[k] for k in (1, 2, 3)) if machines else "fixed")
+        return
     parts = int(arg)
     if role == "fixed" and os.environ["GITHUB_RUN_ATTEMPT"] == "1":
         return store(run, "fixed")
