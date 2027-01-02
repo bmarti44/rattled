@@ -22,6 +22,13 @@ import json
 UNKNOWN = 3  # seconds
 PILES = 2  # for each share: the smaller they are, the more evenly they fill the shares
 
+# Relative processor time for the same start (9V74 = 100). Fit the 339 starts common to
+# 52988948786, 53013757558, 53044144755, 53114260998, 53146121848, 53159156359, 53167619358,
+# 53194431278, 53195506760, 53209959065, 53227094172 and 53275181052, excluding calm retries.
+# Alternate total seconds / total rates for each start and total seconds / total start costs
+# for each model. In table order, 6, 6, 5, 3, 7 and 2 runs.
+RATES = {"9V45": 82, "6975P": 85, "9V74": 100, "8573C": 115, "7763": 130, "8370C": 124}
+
 
 def table(path, columns):
     """The lines of the file under each line '[PROGRAM]', split into so many columns. Those above the first are under ''."""
@@ -82,7 +89,29 @@ def of_all(programs, seconds, longest, wanted, parts, processors):
     return found
 
 
-def divided(starts, parts):
+def by_speed(shares, machines):
+    """Only the programs in pieces are in every archive. Keep all the others on their original machines."""
+    rates = [RATES.get(model) for model in machines.split()]
+    if len(rates) != len(shares) or None in rates or len(set(rates)) == 1:
+        return shares
+    before = [sum(s["seconds"] for s in share) * rate for share, rate in zip(shares, rates)]
+    given = [[s for s in share if "of" not in s] for share in shares]
+    load = [sum(s["seconds"] for s in share) * rate for share, rate in zip(given, rates)]
+    # As in tools/ci/balance.py, give the longest remaining start to the machine that can finish it first.
+    pieces = [(i, s) for i, share in enumerate(shares) for s in share if "of" in s]
+    for old, piece in sorted(pieces, key=lambda p: (-p[1]["seconds"], p[1]["name"], p[1]["shown"])):
+        cost = piece["seconds"]
+        to = min(range(len(load)), key=lambda i: (load[i] + cost * rates[i], i != old, i))
+        given[to].append(piece)
+        load[to] += cost * rates[to]
+    # Cover six seconds of observation per four-processor machine, both in total and on the last one.
+    overhead = 6 * 4 * 100
+    if not all(given) or max(before) - max(load) <= overhead or sum(before) - sum(load) <= len(shares) * overhead:
+        return shares
+    return given
+
+
+def divided(starts, parts, machines="fixed"):
     """The starts of each share, those that take longest by the clock first. Each goes where the machine has the least to do.
 
     The order in which cargo listed the programs plays no part, since it differs from machine to machine."""
@@ -91,6 +120,7 @@ def divided(starts, parts):
         to = work.index(min(work))
         work[to] += start["seconds"]
         shares[to].append(start)
+    shares = by_speed(shares, machines)
     return [sorted(share, key=lambda s: (-s["seconds"] / s["threads"], s["name"], s["shown"])) for share in shares]
 
 

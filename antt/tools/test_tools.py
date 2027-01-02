@@ -183,6 +183,31 @@ class Shares(unittest.TestCase):
         for _ in range(20):
             self.assertEqual(self.shares(3, draw.sample(self.programs, len(self.programs))), right)
 
+    def test_only_pieces_in_every_archive_can_follow_the_processors(self):
+        self.seconds["p:large"] = (6000, 4)
+        self.longest["p:large"] = [(1000, 1, f"t::{i}") for i in range(36)]
+        original, _ = self.shares(3)
+        starts = [s for share in original for s in share]
+        divide = self.starts["divided"]
+        for models in ("fixed", "9V45 7763", "9V45 7763 unknown", "9V45 7763 6973P", "9V74 9V74 9V74"):
+            self.assertEqual(divide(starts, 3, models), original)
+        models = "7763 9V74 9V45"
+        moved = divide(starts, 3, models)
+        self.assertEqual(moved, divide(reversed(starts), 3, models))
+        self.assertEqual(sorted(id(s) for s in starts), sorted(id(s) for share in moved for s in share))
+        for old, new in zip(original, moved):
+            self.assertEqual([s for s in old if "of" not in s], [s for s in new if "of" not in s])
+        rates = [self.starts["RATES"][m] for m in models.split()]
+
+        def prices(shares):
+            return [rate * sum(s["seconds"] for s in share) for rate, share in zip(rates, shares)]
+
+        self.assertLess(max(prices(moved)), max(prices(original)))
+        self.assertLess(sum(prices(moved)), sum(prices(original)))
+        for s in starts:
+            s["seconds"] /= 1000
+        self.assertEqual(divide(starts, 3, models), divide(starts, 3))
+
     def test_no_share_has_more_to_do_than_another_by_more_than_one_start(self):
         for parts in (2, 3, 5):
             work = [[start["seconds"] for start in share] for share in self.shares(parts)[0]]

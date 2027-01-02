@@ -62,8 +62,9 @@ If a test runs another such program, that one has to come to its end too.
 programs run each test once. Each start goes to the share with the least to do until then (starts.py beside this tool). With
 --account the run also writes what it was given into FILE. `account` takes the files of all shares and fails unless each program
 and each test of those in pieces was given to just one. It is told how many shares there have to be: the files could all be wrong.
-With --attest SHA256 the account includes the actual completions from the programs with this digest. histories.py checks those
-against the independent list from the builder.
+With --attest SHA256 the account includes the actual completions from the programs with this digest. Only then can
+ANTT_TEST_MACHINES give the processors in share order, to move pieces of the programs included in every archive.
+histories.py checks the division against every share and the completions against the independent list from the builder.
 
 --times adds lines to FILE, as times.py beside this tool describes them: how long each crate took to compile, each program to
 run and each single test. Without it nothing is measured. A program with 'harness = false' tells of its parts only if it runs in pieces.
@@ -561,7 +562,7 @@ def tests_of_the_cut(programs, longest, ignored):
     return wanted
 
 
-def division(programs, names_tests, ignored_too, parts):
+def division(programs, names_tests, ignored_too, parts, machines="fixed"):
     """Every start of the whole run, those of each share, the tests to run of each program that is cut, and the ignored tests named."""
     ignored = ignored_tests(programs, names_tests) if names_tests else []
     seconds, longest = (
@@ -587,7 +588,7 @@ def division(programs, names_tests, ignored_too, parts):
                 if test in histories.PIECES:
                     parts_of_test = histories.PARTS[test.rsplit("_", 1)[0]]
                     start["threads"] = min(start["threads"], histories.WORKERS // parts_of_test)
-    return everything, starts.divided(everything, parts), wanted, ignored
+    return everything, starts.divided(everything, parts, machines), wanted, ignored
 
 
 def list_of(path):
@@ -671,11 +672,13 @@ def run(argv):
     names_tests = options.get("--ignored") or options.get("--without")
     part, parts = share
     programs = list_of(argv[0])
+    machines = "fixed"
     if "--attest" in options:
+        machines = os.environ.get("ANTT_TEST_MACHINES", "fixed")
         for p in programs:
             p["id"] = histories.program_id(p)
     everything, shares, wanted, ignored = division(
-        programs, names_tests, "--ignored" in options, parts
+        programs, names_tests, "--ignored" in options, parts, machines
     )
     ordered = shares[part - 1]
     # (`account` holds the shares together that the machines were given. This holds the division itself, on each.)
@@ -686,7 +689,7 @@ def run(argv):
     if not ordered:
         stop("there is no program for this share")
     if "--attest" in options:
-        plan = histories.division("fixed", plans)
+        plan = histories.division(machines, plans)
         print("Division before the first test:", plan, flush=True)
         note(times, "division", json.dumps(plan), json.dumps(plans[part - 1]["here"]))
     began, failed, took, again, passed = time.monotonic(), [], {}, [], []
