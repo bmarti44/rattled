@@ -1,52 +1,48 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# Disposable. No output may supply a run.
 name: Diff
-
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
-
 permissions:
   contents: read
-
-defaults:
-  run:
-    shell: bash
-
+  actions: read
 jobs:
-  diff:
+  map:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 12
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Plant bad inputs and bad counts
+        run: python3 -B -m unittest discover -s tools/dev -p test_input_map.py
+      - name: Map this checkout twice
+        run: |
+          python3 -B tools/ci/input_map.py list first.json
+          python3 -B tools/ci/input_map.py list second.json
+          cmp first.json second.json
+          sha256sum first.json
+          python3 -B tools/ci/input_map.py host host.json
+          test -s host.json
+  verdict:
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [command, first_program, other_module, programs]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
+      - name: Prepare the disk
+        run: tools/ci/make-room 16
+      - name: Get this compiler
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
+        run: tools/ci/get-compiler . finished
+      - name: Exercise the private checkout including the refusal cases
         env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: difference
-          path: difference
+          SUITE: ${{ matrix.suite }}
+        run: |
+          test -x rattle/build/rattle
+          tools/ci/tests.py 1 1 "//tests/verdict:${SUITE}_test" --cache_test_results=no
