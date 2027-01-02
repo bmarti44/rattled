@@ -306,6 +306,29 @@ class Shares(unittest.TestCase):
         self.assertEqual(sorted(parts), [(name + str(i + 1), str(i)) for i in range(4)])
         self.assertEqual(sorted(test for _, _, test in listed if test.startswith(name)), sorted(test for test, _ in parts))
 
+    def test_a_share_cannot_rewrite_its_assignment_after_starting(self):
+        folder = ANTT / "tools/par-tests"
+        with mock.patch.object(sys, "path", [str(folder), *sys.path]):
+            run = runpy.run_path(str(folder / "par_tests.py"))["run"]
+
+        def changed(starts, *_):
+            starts[0]["shown"] = "another.rs"
+            yield starts[0], 0, "", 0, []
+
+        with tempfile.TemporaryDirectory() as at:
+            programs, account = Path(at, "programs"), Path(at, "account")
+            programs.write_text(json.dumps([dict(self.programs[0], program="exe")]))
+            with (
+                mock.patch.dict(run.__globals__, side_by_side=changed),
+                contextlib.redirect_stdout(io.StringIO()),
+                contextlib.redirect_stderr(io.StringIO()) as said,
+            ):
+                with self.assertRaises(SystemExit) as stopped:
+                    run([str(programs), "--account", str(account)])
+            self.assertEqual(stopped.exception.code, 2)
+            self.assertIn("original assignment", said.getvalue())
+            self.assertFalse(account.exists())
+
     def test_the_history_inventory_comes_from_the_sources(self):
         tool = runpy.run_path(str(ANTT / "tools/par-tests/histories.py"))
         with self.assertRaisesRegex(ValueError, "no completion check"):

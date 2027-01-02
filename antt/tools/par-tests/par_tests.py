@@ -679,9 +679,8 @@ def run(argv):
     )
     ordered = shares[part - 1]
     # (`account` holds the shares together that the machines were given. This holds the division itself, on each.)
-    wrong = starts.missing(
-        [starts.account(everything, s, wanted, k, parts) for k, s in enumerate(shares, 1)], parts
-    )
+    plans = [starts.account(everything, s, wanted, k, parts) for k, s in enumerate(shares, 1)]
+    wrong = starts.missing(plans, parts)
     if wrong:
         stop("the tests were not divided well: " + "; ".join(wrong))
     if not ordered:
@@ -754,7 +753,9 @@ def run(argv):
     if "--account" in options:
         # Only after every exit and any required calm retry. The retry has already had to
         # run exactly the failed names, successfully. It is not a second assignment.
-        told = starts.account(everything, completed, wanted, part, parts)
+        told = plans[part - 1]
+        if starts.account(everything, completed, wanted, part, parts) != told:
+            stop("the completed starts differ from this share's original assignment")
         if "--attest" in options:
             told.update(histories.evidence(completed, options["--attest"]))
         pathlib.Path(options["--account"]).write_text(json.dumps(told))
