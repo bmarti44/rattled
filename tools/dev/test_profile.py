@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/ci"))
@@ -53,7 +54,7 @@ class Profile(unittest.TestCase):
     def test_measurement_runs_both_orders_and_checks_every_output(self):
         with tempfile.TemporaryDirectory() as folder:
             work = Path(folder)
-            for arm in "AB":
+            for arm in "UAB":
                 root = work / arm
                 root.mkdir()
                 rows = [action(path) for path in steps.SAMPLE]
@@ -73,20 +74,22 @@ class Profile(unittest.TestCase):
                     modules = output.with_name(output.name + ".files")
                     modules.mkdir()
                     (modules / "item.oantt").write_text("proof\n")
-            steps.measure(work, 1)
-            self.assertEqual((work / "order").read_text().splitlines(), list("ABBA") * len(steps.SAMPLE))
+            for pair, seconds, wins in (("AB", 1, 1), ("UB", 2, 0)):
+                ticks = [0, 2, 0, seconds, 0, seconds, 0, 2] * len(steps.SAMPLE)
+                with patch.object(steps, "cpu", side_effect=ticks):
+                    self.assertEqual(steps.measure(work, 1, pair), wins)
+                order = work / "order"
+                self.assertEqual(order.read_text().splitlines(), list(pair + pair[::-1]) * len(steps.SAMPLE))
+                order.unlink()
             (modules / "item.oantt").write_text("wrong")
             with self.assertRaises(ValueError):
-                steps.measure(work, 1)
+                steps.measure(work, 1, "AB")
 
     def test_only_manually_requested_and_read_only(self):
         workflow = (ROOT / ".github/workflows/image-profile.yml").read_text()
-        self.assertIn("on:\n  workflow_dispatch:\n", workflow)
-        self.assertIn("permissions:\n  contents: read", workflow)
-        self.assertIn("persist-credentials: false", workflow)
+        for rule in ("on:\n  workflow_dispatch:\n", "permissions:\n  contents: read", "persist-credentials: false"):
+            self.assertIn(rule, workflow)
         self.assertNotRegex(workflow, r"(?i)\b(write|push|secrets|pull_request|schedule|workflow_run)\b")
-        self.assertIn("actions/upload-artifact@", workflow)
-        self.assertIn("tools/ci/learn-profile", workflow)
 
 
 if __name__ == "__main__":

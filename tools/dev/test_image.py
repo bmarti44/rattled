@@ -335,6 +335,7 @@ class Image(unittest.TestCase):
         script = f"export CARGO_TARGET_DIR=$PWD/build/cargo; source bootstrap/image.sh; {script}"
         return subprocess.run(["bash", "-euo", "pipefail", "-c", script], cwd=rattle, capture_output=True, text=True)
 
+    @unittest.skipUnless(TOOLS, "GitHub's machines have them")
     def test_only_the_x86_release_image_gets_v3_and_four_elaborator_units(self):
         # Capture the complete invocation on a Mac too, where env -C may be missing.
         script = r"""
@@ -415,6 +416,7 @@ class Image(unittest.TestCase):
             commit(folder, **{PIN: SUM + "\n"})
             self.assertEqual({kind for kind, old in was.items() if key(folder, kind) != old}, set(KINDS))
 
+    @unittest.skipUnless(TOOLS, "GitHub's machines have them")
     def test_profile_download_offline_copy_and_record(self):
         with tempfile.TemporaryDirectory() as folder:
             script = """
@@ -438,11 +440,52 @@ class Image(unittest.TestCase):
             self.assertNotEqual(done.returncode, 0)
             self.assertIn(PROFILE, done.stderr)
 
+    def test_profile_size_limit_includes_exactly_64_mib(self):
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder, "rattle/profile")
+            file.parent.mkdir()
+            with file.open("wb") as stream:
+                for extra in (0, 1):
+                    stream.truncate((64 << 20) + extra)
+                    done = self.layout(folder, "", "require_profile_size profile")
+                    self.assertEqual(done.returncode, extra, done.stderr)
+            self.assertIn("64 MiB", done.stderr)
+
+    def test_profile_cache_never_follows_a_linked_directory(self):
+        for hit in (False, True):
+            with self.subTest(hit=hit), tempfile.TemporaryDirectory() as folder:
+                files = {PIN: SUM + "\n"}
+                if hit:
+                    files[f"rattle/elsewhere/{PROFILE}"] = "counters"
+                script = """
+                mkdir -p build/cargo/image elsewhere
+                ln -s ../elsewhere build/profiles
+                curl() { printf counters; }
+                image_profile
+                """
+                done = self.layout(folder, "", script, **files)
+                self.assertNotEqual(done.returncode, 0)
+                self.assertIn("build/profiles", done.stderr)
+                self.assertEqual(sorted(p.name for p in Path(folder, "rattle/elsewhere").iterdir()), [PROFILE] if hit else [])
+
+    @unittest.skipUnless(TOOLS, "GitHub's machines have them")
+    def test_profile_cache_is_published_only_by_rename(self):
+        with tempfile.TemporaryDirectory() as folder:
+            script = """
+            mkdir -p build/cargo/image
+            curl() { printf counters; }
+            mv() { return 39; }
+            image_profile
+            """
+            done = self.layout(folder, "", script, **{PIN: SUM + "\n"})
+            self.assertEqual(done.returncode, 39, done.stderr)
+            self.assertEqual(list(Path(folder, "rattle/build/profiles").iterdir()), [])
+
     def test_wrong_or_missing_profile_never_gets_to_cargo(self):
         for pin, fetch, cached, error in (
             ("broken", "exit 22", None, "profile.sha256"),
             (SUM + "\nother", "exit 22", None, "profile.sha256"),
-            (SUM, "return 22", None, "download"),
+            (SUM, "printf partial; return 22", None, "download"),
             (SUM, "printf other", None, "SHA-256"),
             (SUM, "exit 22", "other", "SHA-256"),
         ):
@@ -462,7 +505,7 @@ class Image(unittest.TestCase):
                 self.assertIn(error, done.stderr)
                 self.assertNotIn("cargo", done.stdout)
                 if not cached:
-                    self.assertFalse(Path(folder, "rattle/build/profiles", PROFILE).exists())
+                    self.assertFalse(list(Path(folder, "rattle/build/profiles").glob("*")))
 
     def test_only_rustc_gets_the_absolute_profile_path(self):
         wrapper = ROOT / "rattle/bootstrap/for-musl.sh"
@@ -483,18 +526,18 @@ class Image(unittest.TestCase):
         split = ["-C", "target-cpu=x86-64-v3"]
         long = ["--codegen=target-cpu=x86-64-v3"]
         target = ["--target", "x86_64-unknown-linux-musl"]
-        for name, options, expected, last in (
-            ("image", [v3], [baseline], [baseline]),
-            ("image", split, split, [baseline]),
-            ("image", long, long, [baseline]),
-            ("image", [v3, *split], [baseline, *split], [baseline]),
-            ("antt_facade", [v3], [v3], []),
-            ("image", [], [], []),
+        for name, options, last in (
+            ("image", [v3], [baseline]),
+            ("image", split, [baseline]),
+            ("image", long, [baseline]),
+            ("image", [v3, *split], [baseline]),
+            ("antt_facade", [v3], []),
+            ("image", [], []),
         ):
             prefix = ["--crate-name", name, "--emit=dep-info,link", *target]
             cmd = ["bash", wrapper, "printf", "%s\\n", *prefix, *options, "link-arg=-Wl,--as-needed"]
             done = subprocess.run(cmd, capture_output=True, text=True, check=True)
-            self.assertEqual(done.stdout.splitlines(), [*prefix, *expected, "link-arg=--as-needed", "-Clinker=rust-lld", *last])
+            self.assertEqual(done.stdout.splitlines(), [*prefix, *options, "link-arg=--as-needed", "-Clinker=rust-lld", *last])
 
     def test_the_workspace_has_what_the_list_names_and_nothing_else(self):
         listed = "# x\nantt/a/src\nantt/Cargo.lock  Cargo.lock\nantt/a/src/deep  facade/src\nantt/absent -\n"

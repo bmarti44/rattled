@@ -43,10 +43,41 @@ lay_out_image() {
   chmod u+w $workspace/Cargo.lock
 }
 
+profile_limit=67108864
+require_profile_size() {
+  local bytes
+  bytes=$(wc -c < "$1")
+  if (( bytes > profile_limit )); then
+    echo "error: $1 exceeds the profile limit of 64 MiB" >&2
+    exit 1
+  fi
+}
+
+verify_profile() {
+  require_profile_size "$1"
+  if [[ $(sha256sum < "$1") != "$2  -" ]]; then
+    echo "error: the profile from $3 failed the SHA-256 in bootstrap/image/profile.sha256" >&2
+    exit 1
+  fi
+}
+
+# Publish only complete, verified downloads. Keep the temporary file on the same filesystem as its destination.
+download_profile() (
+  local from=https://github.com/bmarti44/rattled/releases/download/toolchain/$1 temp
+  mkdir -p build/profiles
+  cd build/profiles || exit 1
+  temp=$(mktemp .profile.XXXXXXXX)
+  trap 'rm -f "$temp"' EXIT
+  curl -q --proto '=https' --fail --silent --show-error --location --retry 3 --max-filesize "$profile_limit" "$from" > "$temp" ||
+    { echo "error: cannot download $from. For an offline build put it in build/profiles/$1" >&2; exit 1; }
+  verify_profile "$temp" "$2" "$from"
+  mv "$temp" "$1"
+)
+
 # Set the caller's profile to the file name that Cargo and antt-elab's stamp will see. Check the actual input to LLVM
 # even on a cache hit. The name never ends in .sha256, which get-compiler takes for a published compiler.
 image_profile() {
-  local pin=bootstrap/image/profile.sha256 sum cached from=''
+  local pin=bootstrap/image/profile.sha256 sum cached
   require_plain_files "$pin"
   if ! read -r sum < "$pin" || [[ ! $sum =~ ^[0-9a-f]{64}$ ]] || ! printf '%s\n' "$sum" | cmp -s - "$pin"; then
     echo "error: expected one SHA-256 in $pin" >&2
@@ -54,22 +85,14 @@ image_profile() {
   fi
   profile=image-$sum.profdata
   cached=build/profiles/$profile
-  if [[ -e $cached || -L $cached ]]; then
-    require_plain_files "$cached"
-    cp -p "$cached" "$workspace/$profile"
-  else
-    from=https://github.com/bmarti44/rattled/releases/download/toolchain/$profile
-    curl -q --proto '=https' --fail --silent --show-error --location --retry 3 --max-filesize 67108864 "$from" > "$workspace/$profile" ||
-      { echo "error: cannot download $from. For an offline build put it in $cached" >&2; exit 1; }
-  fi
-  if [[ $(sha256sum < "$workspace/$profile") != "$sum  -" ]]; then
-    echo "error: the profile from ${from:-$cached} failed the SHA-256 in $pin" >&2
+  if [[ -L build/profiles ]]; then
+    echo "error: build/profiles must not be a symbolic link" >&2
     exit 1
   fi
-  if [[ $from ]]; then
-    mkdir -p build/profiles
-    cp -p "$workspace/$profile" "$cached"
-  fi
+  if [[ ! -e $cached && ! -L $cached ]]; then download_profile "$profile" "$sum"; fi
+  require_plain_files "$cached"
+  cp -p "$cached" "$workspace/$profile"
+  verify_profile "$workspace/$profile" "$sum" "$cached"
   location=(RATTLED_PROFILE_DIR="$PWD/$workspace")
   RUSTFLAGS+=" -Cllvm-args=-pgso=false -Cprofile-use=$profile"
 }

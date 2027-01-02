@@ -49,7 +49,7 @@ prepare() (
     optimize build/last build/stage3 -O3 --profile compiler/cli/rattle/profile.txt
 )
 
-# T counts. A uses the current pin. B uses a new pin in its own copy of the same sources.
+# T counts. A uses the pin, B the new counts. U is a control for a Rust upgrade that rejects the pin.
 compiler() (
     local arm=$1 dir=$work/$1
     mkdir -p "$dir/src/rattle/build/stage2"
@@ -63,6 +63,8 @@ compiler() (
         case $arm in
             T) # shellcheck disable=SC2329 # Called by build_image in the sourced script.
                image_profile() { RUSTFLAGS+=" -Cprofile-generate=$work/ignored"; } ;;
+            U) # shellcheck disable=SC2329
+               image_profile() { :; } ;;
             A) cp bootstrap/image/profile.sha256 "$out/old.sha256" ;;
             B) cp "$out/profile.sha256" bootstrap/image/
                mkdir build/profiles
@@ -108,26 +110,36 @@ proofs() (
     fi
 )
 
-learn() {
+learn() (
     local profdata sum
     profdata=$(cd antt && rustc --print target-libdir)/../bin/llvm-profdata
     compiler T
     proofs T
     python3 -B "$steps" merge "$work" "$profdata"
+    cd rattle
+    # shellcheck source=/dev/null
+    source bootstrap/image.sh
+    require_profile_size "$work/new.profdata"
     "$profdata" show "$work/new.profdata" | tee "$out/counts"
     sum=$(sha256sum < "$work/new.profdata" | cut -d ' ' -f 1)
     echo "$sum" > "$out/profile.sha256"
     mv "$work/new.profdata" "$out/image-$sum.profdata"
     printf '%s\n' "$GITHUB_SHA" "${GITHUB_RUN_ID:?}" "$(< "$work/seed")" > "$out/origin"
-}
+)
 
 case ${1:?} in
     fetch) fetch ;;
     learn) prepare; learn ;;
     compare)
-        for arm in A B; do compiler "$arm"; proofs "$arm"; done
-        python3 -B "$steps" measure "$work" | tee "$out/samples"
-        { echo '### Image profile'; echo; cat "$out/profile.sha256"; echo; tail -1 "$out/samples"; } >> "$GITHUB_STEP_SUMMARY"
+        case ${2:?} in
+            pinned) control=A ;;
+            unprofiled) control=U ;;
+            *) exit 2 ;;
+        esac
+        echo "$2" > "$out/baseline"
+        for arm in "$control" B; do compiler "$arm"; proofs "$arm"; done
+        python3 -B "$steps" measure "$work" "${control}B" | tee "$out/samples"
+        { echo "### Image profile against $2"; echo; cat "$out/profile.sha256"; echo; tail -1 "$out/samples"; } >> "$GITHUB_STEP_SUMMARY"
         ;;
     *) exit 2 ;;
 esac

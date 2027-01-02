@@ -3,6 +3,13 @@
 name: Image profile
 on:
   workflow_dispatch:
+    inputs:
+      baseline:
+        description: Compare with the pin unless a Rust upgrade rejects it
+        type: choice
+        options: [pinned, unprofiled]
+        default: pinned
+        required: true
 permissions:
   contents: read
 defaults:
@@ -24,8 +31,10 @@ jobs:
       - name: Build the counting image and learn from five proof steps
         id: training
         run: tools/ci/learn-profile learn
-      - name: Compare the pinned and new profiles in both orders
-        run: tools/ci/learn-profile compare
+      - name: Compare the new profile with the selected baseline in both orders
+        env:
+          BASELINE: ${{ inputs.baseline }}
+        run: tools/ci/learn-profile compare "$BASELINE"
       - name: Save the profile, its SHA-256, provenance and timings
         if: ${{ !cancelled() && steps.training.outcome == 'success' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

@@ -89,14 +89,17 @@ def cpu():
     return usage.ru_utime + usage.ru_stime
 
 
-def measure(work, repeats):
-    old, new = [commands(json.loads((work / arm / "actions.json").read_bytes())["actions"]) for arm in "AB"]
+def measure(work, repeats, pair):
+    control, candidate = pair
+    old, new = [commands(json.loads((work / arm / "actions.json").read_bytes())["actions"]) for arm in pair]
     if old != new:
         raise ValueError("old and new proof commands differ")
-    total = {"A": 0.0, "B": 0.0}
+    total = dict.fromkeys(pair, 0.0)
+    wins = 0
     for sweep in range(repeats):
+        used_cpu = dict.fromkeys(pair, 0.0)
         for path, (words, env) in old.items():
-            for arm in "ABBA":
+            for arm in pair + pair[::-1]:
                 root = work / arm / "base/execroot/_main"
                 args = words.copy()
                 index = args.index("--output") + 1
@@ -111,8 +114,12 @@ def measure(work, repeats):
                     if manifest(before) != manifest(after):
                         raise ValueError(f"{arm} changed the outputs of {path}")
                     print(sweep, path, arm, seconds, wall, flush=True)
+                    used_cpu[arm] += seconds
                     total[arm] += seconds
-    print(f"Measured CPU change on these actions {100 * (total['B'] / total['A'] - 1):+.2f}%")
+        wins += used_cpu[candidate] < used_cpu[control]
+    change = 100 * (total[candidate] / total[control] - 1)
+    print(f"Measured CPU change of {candidate} against {control} {change:+.2f}%, lower in {wins}/{repeats} sweeps")
+    return wins
 
 
 if __name__ == "__main__":
@@ -129,6 +136,6 @@ if __name__ == "__main__":
     elif mode == "merge":
         subprocess.run([args[0], "merge", "-sparse", "-o", work / "new.profdata", *counters(work / "raw")], check=True)
     elif mode == "measure":
-        measure(work, 3)
+        measure(work, 3, args[0])
     else:
         raise SystemExit(mode)

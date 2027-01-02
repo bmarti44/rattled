@@ -27,31 +27,38 @@ The release image for x86-64 Linux includes AnTT. We give LLVM execution counts 
 
 The build downloads it once from the `toolchain` prerelease. To prepare for an offline build, run this from `rattle/` while online, or copy the file to the same place beside your other build inputs.
 
-```sh
-sum=$(cat bootstrap/image/profile.sha256)
-file=image-$sum.profdata
-mkdir -p build/profiles
-curl -fL "https://github.com/bmarti44/rattled/releases/download/toolchain/$file" -o "build/profiles/$file"
-echo "$sum  build/profiles/$file" | sha256sum -c -
+```bash
+(
+  set -euo pipefail
+  source bootstrap/image.sh
+  workspace=$(mktemp -d)
+  trap 'rm -r -- "$workspace"' EXIT
+  image_profile
+)
 ```
 
-The build checks the copy in Cargo's workspace every time. A wrong file stops it. Remove the named file in `build/profiles` before trying the download again. A new pin changes the compiler and image keys and AnTT's source stamp, even when no Rust source changed.
+The cache is `build/profiles/image-SHA256.profdata`. Use a real directory and a plain file. The build checks the copy in Cargo's workspace every time. A wrong file stops it. Remove the named file before trying the download again. A new pin changes the compiler and image keys and AnTT's source stamp, even when no Rust source changed.
 
 ### Renewing the profile
 
 [Run Image profile](https://github.com/bmarti44/rattled/actions/workflows/image-profile.yml) by hand on the revision to measure. It learns from checked logic, the contracts and theorem of `std` and the theorem and verdict of `reports`. It compares the current and new profiles on the contracts and theorems of `base` and `os`, three times in old, new, new, old order on one runner. The job has read access only.
 
-LLVM can discard counts when a function changes. It can also find no matching function without warning. After changing the pinned Rust toolchain or making substantial changes to a busy part of AnTT, run the job and look at the samples. Renew when the new profile saves time consistently on these other crates. Check that the new counts suit the pinned toolchain before updating Rust.
+LLVM can discard counts for changed functions or silently miss them. Remeasure when updating Rust or changing the judge (`antt/kernels/judge`), the prover (`antt/crates/antt-{elab,refiner,tactics,terms,values,bytes}`), its interface (`rattle/compiler/antt-facade`) or memory routines (`rattle/bootstrap/image`). Use the default `pinned` comparison. Renew only when the new counts use less total processor time in **3 of 3 sweeps**. Each sweep sums both runs of all four actions for each compiler. A tie loses.
+
+If the new Rust toolchain rejects the old profile, verify the format error in the build log. Run the same revision again with `baseline` set to `unprofiled`. This builds the control without counts and tests the new profile against it under the same rule. Only this manual job has that choice. If the comparison fails, hold the upgrade. Land a compatible pin with the toolchain change so every release build can use it.
 
 Review the run, its sources, builder and counts. Only after a successful run, download the `image-profile` artifact. From a trusted checkout, with the extracted directory named `learned`, verify the hash and add the file to the prerelease without replacing any earlier file.
 
 ```bash
-set -eu
+set -euo pipefail
 sum=$(cat learned/profile.sha256)
 [[ $sum =~ ^[0-9a-f]{64}$ ]]
 file=learned/image-$sum.profdata
+(( $(wc -c < "$file") <= 67108864 ))
 echo "$sum  $file" | sha256sum -c -
 gh release upload toolchain "$file" --repo bmarti44/rattled
+curl -q --proto '=https' -fsSL --max-filesize 67108864 \
+  "https://github.com/bmarti44/rattled/releases/download/toolchain/${file##*/}" | cmp - "$file"
 printf '%s\n' "$sum" > rattle/bootstrap/image/profile.sha256
 ```
 

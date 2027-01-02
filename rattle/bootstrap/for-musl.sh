@@ -31,9 +31,9 @@ unset RATTLED_STAGE2
 # antt words its linker option for a C compiler.
 set -- "${@/#link-arg=-Wl,/link-arg=}" -Clinker=rust-lld
 
-# musl copies TLS with the image's memcpy before Rattle can check for v3. Replace
-# Cargo's flag and set the baseline last in case rustc also sees a split -C or --codegen.
+# musl copies TLS with the image's memcpy before Rattle can check for v3.
+# rustc takes the last target-cpu, including after a split -C or --codegen.
 if [[ " $* " == *" --crate-name image "* && " $* " == *"target-cpu=x86-64-v3 "* ]]; then
-  set -- "${@/#-Ctarget-cpu=x86-64-v3/-Ctarget-cpu=x86-64}" -Ctarget-cpu=x86-64
+  set -- "$@" -Ctarget-cpu=x86-64
 fi
 exec "$@"
