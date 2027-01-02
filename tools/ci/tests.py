@@ -492,12 +492,14 @@ def report(found):
 
 def all_variants(shares):
     """Report the target once. Keep all logs, and put a concrete failure before a missing result."""
-    ordered = sorted(shares, key=lambda share: (is_good(share), share["status"] == "NO RESULT", share["variants"]))
+    ordered = sorted(shares, key=lambda share: (share["status"] == "PASSED", share["status"] == "NO RESULT", share["variants"]))
     result = {"status": ordered[0]["status"], "shares": {share["variants"]: share for share in ordered}}
+    if is_good(result) and result["status"] != "PASSED":
+        result["status"] = "INCOMPLETE SHARE"
     if all("seconds" in share for share in ordered):
         result["seconds"] = round(sum(share["seconds"] for share in ordered), 1)
     for share in ordered:
-        if is_good(share):
+        if share["status"] == "PASSED":
             continue
         header = f"== variants {share['variants']} ({share['status']})"
         if share.get("log"):
@@ -598,6 +600,9 @@ def counted(folder, listed):
         if VARIANTS in ran and len(parts) > 1 and ran[VARIANTS].get("variants") != variants_of(part):
             wrong.append(f"{VARIANTS} ran in part {part} as share {ran[VARIANTS].get('variants')}")
     shares = [its[VARIANTS] for its in found.values() if VARIANTS in its]
+    for share in shares:
+        if is_good(share) and share["status"] != "PASSED":
+            wrong.append(f"{VARIANTS}, {share.get('variants', 'whole')} was {share['status']} instead of PASSED")
     if all(map(is_good, shares)):  # a red one lacks programs, and its part has said so
         has_all = len(shares) == (len(VARIANTS_PARTS) if len(parts) > 1 else 1)
         names = variant_shards.programs() if has_all else ()

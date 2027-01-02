@@ -129,6 +129,16 @@ class Counted(unittest.TestCase):
         good[2]["says"]["programs"].remove(program)
         self.assertEqual(self.judged(), [f"{upstream.VARIANTS}, {program} ran in no share"])
 
+    def test_a_build_cannot_answer_for_one_of_the_four_shares(self):
+        label = upstream.VARIANTS
+        shares = [self.found[p][label] for p in upstream.VARIANTS_PARTS]
+        for share in shares:
+            for word in ("BUILT", "PASSED part"):
+                share["status"] = word
+                self.assertEqual(self.judged(), [f"{label}, {share['variants']} was {word} instead of PASSED"])
+                self.assertFalse(upstream.is_good(upstream.all_variants(shares)))
+            share["status"] = "PASSED"
+
     def test_the_results_do_not_say_how_many_parts_there_are(self):
         """A smaller run that agrees with itself is not this commit's."""
         lost = self.found.pop(PARTS)
