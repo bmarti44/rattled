@@ -470,6 +470,8 @@ mistakes() {
     if [[ $(id -u) != 0 ]]; then
         title='a module that nobody may read'; chmod 000 part.rt; at[low.path]=/dev/null; check 1
         title='one that can be read again'; chmod 644 part.rt; at[low.path]=part.rt; check 1
+    else
+        echo 'left out: a module that nobody may read, since root may read any'
     fi
     title='no main'; at[app.main]=other; check 2 app
     title='main is there again'; at[app.main]=main; check 1 app
@@ -942,6 +944,8 @@ homes() {
         expect_line "this build keeps no more on the disk, since it can't write" plain
         chmod u+w $crates/*
         title='it can be written again'; check 1 low
+    else
+        echo 'left out: a cache that can not be written, since root can write any'
     fi
 }
 

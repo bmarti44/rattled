@@ -3,7 +3,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # Changed by the Rattled project: it says that `core` has a proof, that ARM64 declines at O3 and
 # gives a verdict only with the baseline generator, it proves a program at a larger depth, and one verdict writes several
-# executables. One test does it all. The old outputs that have to go are programs and lists, since nothing else may.
+# executables. One test does it all. The old outputs that have to go are programs and lists, since nothing else may. As root, it
+# says what it leaves out.
 
 # Builds and proves programs in each way, at type depths below and above the default, and runs what it built.
 set -euo pipefail
@@ -93,6 +94,8 @@ several() {
     rm locked/program
     rmdir locked
     [ ! -e second.exe ] && [ ! -e second.exe.axioms ] && [ ! -e second.exe.left_out ] || exit 1
+  else
+    echo "left out: an old executable that can't be removed, since root can remove any"
   fi
 
   # The second one here can't be built, and then can't be written.
