@@ -1,52 +1,31 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
 name: Diff
-
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
-
 permissions:
   contents: read
-
 defaults:
   run:
     shell: bash
-
 jobs:
-  diff:
+  parts:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 75 # 35 estimated
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
+          fetch-depth: 100
+      - name: Check the commits, and that the comparison sees planted differences
+        run: bash trial/job.sh check
+      - name: Build AnTT from main, from engine and from the join
+        run: bash trial/job.sh build
+      - name: Compare their reports at each step limit
+        run: bash trial/job.sh limits
+      - name: Save the results
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: difference
-          path: difference
+          name: parts
+          path: times
