@@ -1,19 +1,26 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: nothing proves its crates.
+# Changed by the Rattled project: nothing proves its crates, and an argument that it doesn't know is an error.
 
 # After each edit to a `main` or to what defines another crate's function, checks that an incremental
-# build prints what a fresh one does. It runs the programs, so it needs a sandbox. Its last argument
+# build prints what a fresh one does. It runs the programs, so it needs a sandbox. Its only argument
 # may be `--baseline`.
 set -euo pipefail
 
+# The rule gives a folder, and each library's name and folder. What comes after those is the test's own.
+folder=$1
+shift $((1 + 2 * $(wc -l < "$LOGIC_HASHES")))
+case "$# $*" in
+'0 ') level= ;;
+'1 --baseline') level=--baseline ;;
+*) echo "error: the only argument that this test knows is --baseline, and it got: $*"; exit 1 ;;
+esac
+
 rattle=$(realpath -s "$RATTLE")
 core=$(realpath -s "$(dirname "$0")/../../library/core/core")
-level=
-[[ ${!#} != --baseline ]] || level=--baseline
-mkdir -p "$1"
-cd "$1"
+mkdir -p "$folder"
+cd "$folder"
 
 build() {
     "$rattle" build --unproved $level --crate-name app --library-crates core,alloc "$@" \

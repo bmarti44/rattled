@@ -3389,6 +3389,57 @@ esac
             with self.subTest(word=word):
                 self.assertEqual(runner.count(word), 1)
 
+    def test_an_argument_never_takes_the_place_of_a_tests_own(self):
+        """`bazel test --test_arg` adds one behind those of the rule, and such a test ran another part of itself then."""
+        tests = CI.parents[1] / "rattle/tests"
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            (root / "hashes").write_text("own 0 One.antt\nother 1 Two.antt Three.antt\n", encoding="utf-8")
+            rules = ["made", "own", root, "other", root]
+
+            def ended(*command, **settings):
+                environment = {"PATH": os.environ["PATH"], "RATTLE": "none", "LOGIC_HASHES": "hashes"} | settings
+                return subprocess.run(["bash", *command], cwd=root, env=environment, capture_output=True, text=True)
+
+            baseline, parts = (
+                {"": "", "--baseline": "--baseline"},
+                {"within": "links_again", "first": "first_answer", "past": "past"},
+            )
+            for name, known in (
+                ("unproved/incremental.sh", baseline),
+                ("unproved/entries.sh", baseline),
+                ("unproved/sessions.sh", baseline),
+                ("unproved/kept_sessions.sh", parts),
+                ("release/kept.sh", {"": "", "all": "1"}),
+            ):
+                text = (tests / name).read_text(encoding="utf-8")
+                # Its look at the arguments, and then what it goes by. In the last one of unproved/, that is the cases themselves.
+                script = text.partition("\nesac\n")[0] + '\nesac\n[ "$folder" = made ]\n'
+                if known is parts:
+                    cases = re.findall(r"^case \$1 in\n.*?^esac\n", text, re.MULTILINE | re.DOTALL)
+                    self.assertEqual(len(cases), 1)
+                    script += f'command_not_found_handle() {{ echo "$1"; }}\n{cases[0]}'
+                else:
+                    script += 'echo "${level-}${all-}"\n'
+                for word, chosen in known.items():
+                    own = [word] if word else []
+                    with self.subTest(name=name, own=own):
+                        found = ended("-c", script, "test", *rules, *own)
+                        self.assertEqual((found.returncode, found.stderr, found.stdout.splitlines()[0]), (0, "", chosen))
+                    others = ("", "x", "--baseline", "all", "first", "without-disks")
+                    for more in ([[it] for it in others], [["x", "."], ["own", root]], [["", ""]]):
+                        for words in (own + it for it in more):
+                            if words in ([it] for it in known if it):
+                                continue
+                            with self.subTest(name=name, words=words):
+                                found = ended(tests / name, *rules, *words)
+                                self.assertEqual((found.returncode, found.stderr), (1, ""))
+                                self.assertRegex(found.stdout, r"^error: .* argument.*, and it got: .*\n$")
+                    with self.subTest(name=name, own=own, fewer="libraries"):
+                        self.assertNotEqual(ended("-c", script, "test", *rules[:3], *own).returncode, 0)
+                        self.assertNotEqual(ended("-c", script, "test", *rules, *own, LOGIC_HASHES="none").returncode, 0)
+            self.assertEqual([it.name for it in root.iterdir()], ["hashes"])
+
     def test_the_release_cache_tests_leave_nothing_out_unasked(self):
         script = CI.parents[1] / "rattle/tests/release/kept.sh"
         with tempfile.TemporaryDirectory() as folder:
