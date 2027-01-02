@@ -1,0 +1,15 @@
+--- a/rattle/compiler/proving/proof-terms/src/certificate/entry.rt
++++ b/rattle/compiler/proving/proof-terms/src/certificate/entry.rt
+@@ -754,7 +754,11 @@
+         let dangling = if self.does_io() {
+             x.list(&[])
+         } else {
+-            self.dangling_lifetimes()
++            let mut all = Vec::new();
++            for key in 1..self.first_local_key() {
++                all.push(x.pair(x.number(key), x.list(&[])));
++            }
++            x.list(&all)
+         };
+         let stated = x.call("own_descriptions", &[self.own_givens(), callees]);
+         x.call(

@@ -1,0 +1,10 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:rules.bzl", "rattle_library")
+
+# For the fault `ended`. job.sh puts this crate beside the examples of proof_terms, for both compilers.
+rattle_library(
+    name = "ended",
+    deps = ["//library/std"],
+)

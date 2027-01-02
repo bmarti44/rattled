@@ -1,0 +1,11 @@
+--- a/rattle/compiler/proving/proof-terms/src/callees/bounds/erasing.rt
++++ b/rattle/compiler/proving/proof-terms/src/callees/bounds/erasing.rt
+@@ -123,7 +123,7 @@
+ 
+     /// Of an impl among the function's uses. A lemma of the function's own looks up the type depth.
+     fn part_in_view(&mut self) -> Expr<'a> {
+-        let (x, depth) = (self.exprs, self.plan.type_depth());
++        let (x, depth) = (self.exprs, self.plan.type_depth().saturating_add(1));
+         let within = if self.has_definition(DEPTH) {
+             self.cite_inner(DEPTH)
+         } else {

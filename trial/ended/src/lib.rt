@@ -1,0 +1,23 @@
+// By the Rattled project.
+// SPDX-License-Identifier: Apache-2.0
+
+//! A drop that marks its lifetime as one that may have ended, and calls a function. Among the base's examples each such drop
+//! calls nothing, so its proof describes no callee.
+
+pub struct Late<'a>(&'a u8, u8);
+
+fn clear(count: &mut u8) {
+    *count = 0;
+}
+
+unsafe impl<#[may_dangle] 'a> Drop for Late<'a> {
+    fn drop(&mut self) {
+        clear(&mut self.1);
+    }
+}
+
+pub fn late() {
+    let _late;
+    let byte = 1;
+    _late = Late(&byte, 2);
+}
