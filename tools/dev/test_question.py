@@ -52,7 +52,7 @@ FIELDS = {
     "handles.Handles": "taken written",
     "pieces/homes.Homes": "BTreeMap<String, Listed>",
     "pieces/homes.Listed": "modules lines starts table",
-    "interface.Head": "places body sums hash",
+    "interface.Head": "places body sums hash verified",
     "interface.Interface": "head body",
     "interface.Stored": "file start length",
     "interface.Body": "Whole ByNeed",

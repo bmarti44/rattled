@@ -7,6 +7,7 @@
 
 //! Runs antt on a project.
 
+mod answers;
 mod filed;
 pub(crate) mod hashed;
 pub(crate) mod held;
@@ -116,7 +117,7 @@ impl Leaves {
 pub fn check(project: Project, cache: &str, threads: usize) -> Report {
     match held::check((project, PathBuf::from(cache), threads)) {
         Ok(report) => report,
-        Err((project, cache, threads)) => report_of(move |stack| run(project, cache, threads, stack)),
+        Err((project, cache, threads)) => answers::check(project, cache, threads),
     }
 }
 
@@ -175,7 +176,9 @@ fn run(
     cache: PathBuf,
     threads: usize,
     stack: StackBudget,
+    trace: Option<(&std::path::Path, u64)>,
 ) -> Result<Accepted, Vec<Error>> {
+    answers::entered(trace);
     Run::new(project, cache, threads, stack)?.to_the_end(|_| {})
 }
 

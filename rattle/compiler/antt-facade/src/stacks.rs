@@ -106,7 +106,7 @@ fn end_without_thread(why: &std::io::Error) -> ! {
     ))
 }
 
-fn end(message: &str) -> ! {
+pub(crate) fn end(message: &str) -> ! {
     // Nobody is left to tell if this fails.
     _ = writeln!(std::io::stderr(), "error: {message}");
     antt_process_sys::exit_now(1)

@@ -199,13 +199,43 @@ pub(crate) struct Head {
     body: Range<usize>,
     sums: Vec<[u8; 8]>,
     hash: [u8; HASH_LENGTH],
+    verified: bool,
 }
 
 impl Head {
+    /// Repeat the writer's SHA-256 over the header and all shares. The block and header
+    /// checksums are useful for damage but don't bind these bytes to a proof question.
+    fn verified(bytes: &impl Bytes, head: &[u8], body: Range<usize>, hash: &[u8]) -> Option<()> {
+        let mut sum = Sha256::new();
+        sum.bytes(head);
+        let mut hashes = Vec::new();
+        let mut block = vec![0; SHARE.min(body.len())];
+        for at in (body.start..body.end).step_by(SHARE) {
+            let part = &mut block[..SHARE.min(body.end - at)];
+            bytes.read(part, at).ok()?;
+            hashes.extend(Sha256::digest(part).0);
+        }
+        sum.bytes(&hashes);
+        (sum.finish().0 == hash).then_some(())
+    }
+
     /// Its checksum has to be `expected`, if that is given.
     pub(crate) fn read(
         bytes: &impl Bytes,
         expected: Option<&[u8]>,
+    ) -> Option<(Head, Floors, Homes)> {
+        Self::read_with(bytes, expected, std::env::var_os("RATTLED_ANSWER_STEP").is_some())
+    }
+
+    pub(crate) fn can_pack(interface: &[u8]) -> bool {
+        let bytes = &interface[crate::records::records_length(interface)..];
+        Self::read_with(&bytes, None, true).is_some()
+    }
+
+    fn read_with(
+        bytes: &impl Bytes,
+        expected: Option<&[u8]>,
+        verify: bool,
     ) -> Option<(Head, Floors, Homes)> {
         let (mut numbers, mut hash) = ([0; 2 * NUMBER_LENGTH], [0; HASH_LENGTH]);
         let end = bytes.length().checked_sub(HASH_LENGTH)?;
@@ -220,6 +250,9 @@ impl Head {
         let found = in_hexadecimal(checksum(&[head_length, &head, &hash]));
         if sum != found.as_bytes() || expected.is_some_and(|it| it != sum) {
             return None;
+        }
+        if verify {
+            Self::verified(bytes, &head, body.clone(), &hash)?;
         }
 
         let text = CStr::from_bytes_until_nul(&head).ok()?.to_str().ok()?;
@@ -242,6 +275,7 @@ impl Head {
             body,
             sums,
             hash,
+            verified: verify,
         };
         fits.then_some((head, floors, homes))
     }
@@ -295,6 +329,10 @@ enum Body {
 }
 
 impl Interface {
+    pub(crate) fn verified(&self) -> bool {
+        self.head.verified
+    }
+
     pub(crate) fn stated_hash(&self) -> [u8; 32] {
         self.head.hash
     }
@@ -427,3 +465,6 @@ impl Archive for Interface {
         false
     }
 }
+
+#[cfg(test)]
+mod answer_tests;
