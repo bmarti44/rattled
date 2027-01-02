@@ -5,9 +5,18 @@
 # Checks what a session does with the cache on the disk. With `--disk-cache=on` it has its crates kept there while nothing is
 # edited, so that the next new process finds them. Past its limit of memory, a new process makes each of its builds. After
 # each edit it has to answer once, with what a new process without a cache says, and with a program that does the same. How
-# many processes it starts is counted, since one too many would hide what a case looks for. The last argument is `within`,
+# many processes it starts is counted, since one too many would hide what a case looks for. The only argument is `within`,
 # `first` or `past`.
-source "$(dirname "$0")/kept_crates.sh"
+set -euo pipefail
+
+# The rule gives a folder, and each library's name and folder. What comes after those is the test's own.
+folder=$1
+shift $((1 + 2 * $(wc -l < "$LOGIC_HASHES")))
+case "$# $*" in
+    '1 within' | '1 first' | '1 past') ;;
+    *) echo "error: this test takes one argument, within, first or past, and it got: $*"; exit 1 ;;
+esac
+source "$(dirname "$0")/kept_crates.sh" "$folder"
 
 starts=0 input= output= server= counter= way=--watch
 trap 'status=$?
@@ -1765,7 +1774,7 @@ many_files() {
     rm ${long}_*
 }
 
-case ${!#} in
+case $1 in
     within) links_again; failed_note; pauses; in_vain; damaged; said_once; of_no_use; save_only; gone; long_program ;;
     first) first_answer; meanwhile; idle_limit; newer_at_handover; blocked_partial; both_errors; different_notes ;;
     past)
@@ -1781,7 +1790,6 @@ case ${!#} in
         flushed
         many_files
         ;;
-    *) echo 'the last argument is within, first or past'; exit 1 ;;
 esac
 trap - EXIT
 echo "$failures cases failed, after $SECONDS seconds"

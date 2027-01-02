@@ -16,13 +16,12 @@
 # machine, and the last line then says how many cases that were.
 set -euo pipefail
 
-# The rule gives a folder, and each library's name and folder, which aren't needed here. The test's own arguments come after those.
+# The rule gives a folder, and each library's name and folder. What comes after those is the test's own.
 folder=$1
-shift
-while [ $# -ge 2 ] && [ "$1" != all ] && [ -d "$2" ]; do shift 2; done
-case "$*" in
-  '') all= ;;
-  all) all=1 ;;
+shift $((1 + 2 * $(wc -l < "$LOGIC_HASHES")))
+case "$# $*" in
+  '0 ') all= ;;
+  '1 all') all=1 ;;
   *) echo "error: the only argument that this test knows is all, and it got: $*"; exit 1 ;;
 esac
 if [ "${WITHOUT_DISKS-1}" != 1 ]; then
@@ -99,8 +98,8 @@ again() { rm -rf programs/low && cp -R first programs/low; }
 takes='takes the proofs of an earlier run that still hold'
 leaves='neither takes nor keeps proofs'
 run() {
-  : > "$1.began"
   local status=0 began=$EPOCHREALTIME
+  : > "$1.began"
   echo - > "$1.made"
   MADE=$PWD/$1.made "${script:-release/rattle-run}" --output "$1" "${@:2}" "${program:-programs/low}" > "$1.said" 2>&1 || status=$?
   echo $status > "$1.status"
@@ -209,8 +208,8 @@ small_disks() {
     size=$size script=release/rattle-run unshare --user --map-root-user --mount bash -c "$(declare -f run); takes='$takes' leaves='$leaves'"'
       mount -t tmpfs -o mode=700,size=$size full "$XDG_CACHE_HOME" && run full_first && run kept && du -sk "$XDG_CACHE_HOME"' ||
       wrong "no disk of $size"
-    alike clean full_first || { wrong 'the first run with it is otherwise than without'; head -c 3000 full_first.said; }
     echo "a disk of $size"
+    alike clean full_first || { wrong 'the first run with it is otherwise than without'; head -c 3000 full_first.said; }
     same "$([ $size = 100m ] && echo yes || echo no)"
   done
 }

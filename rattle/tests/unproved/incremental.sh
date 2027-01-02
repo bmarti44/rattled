@@ -1,18 +1,26 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
-# Changed by the Rattled project: one of its programs runs out of stack, one says where it panics, and macOS gets new files.
+# Changed by the Rattled project: one of its programs runs out of stack, one says where it panics, macOS gets new files,
+# and an argument that it doesn't know is an error.
 
 # After each edit, checks that an incremental build prints what a fresh one does, and that their
-# programs exit alike. It runs those programs, so it needs a sandbox. Its last argument may be `--baseline`.
+# programs exit alike. It runs those programs, so it needs a sandbox. Its only argument may be `--baseline`.
 set -euo pipefail
+
+# The rule gives a folder, and each library's name and folder. What comes after those is the test's own.
+folder=$1
+shift $((1 + 2 * $(wc -l < "$LOGIC_HASHES")))
+case "$# $*" in
+'0 ') level= ;;
+'1 --baseline') level=--baseline ;;
+*) echo "error: the only argument that this test knows is --baseline, and it got: $*"; exit 1 ;;
+esac
 
 rattle=$(realpath -s "$RATTLE")
 core=$(realpath -s "$(dirname "$0")/../../library/core/core")
-level=
-[[ ${!#} != --baseline ]] || level=--baseline
-mkdir -p "$1"
-cd "$1"
+mkdir -p "$folder"
+cd "$folder"
 
 # Builds a crate ahead of time, with this number in it.
 build_low() {
