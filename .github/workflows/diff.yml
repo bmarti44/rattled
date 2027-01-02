@@ -1,23 +1,23 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# Disposable. How much sooner part 11 has its large programs if the tests' compiler is an O3 build and not a dev build. All on
+# one machine: both compilers as the job `compiler` makes them, then part 11's first step with O3, dev, O3. Last it makes the
+# O3 compiler again as `same-compiler` does. Two turns of a dev build would take more than the two hours that this may have.
 name: Diff
-
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
 
 permissions:
   contents: read
+  actions: read
 
 defaults:
   run:
-    shell: bash
+    shell: bash # with pipefail
+
+env:
+  BEFORE: 4425895ff5b9b9e5f98b9fd7b2dd066b2f018f74 # join-next, whose get-compiler ends with a dev build
 
 jobs:
-  diff:
+  compare:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -26,27 +26,104 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
+      # The workspace is the commit before, so that the AnTT of its full run serves here. Only the scripts differ.
+      - name: Have both commits, and both compilers' folders
+        run: |
+          echo "BEGAN=$(date +%s)" >> "$GITHUB_ENV"
+          git fetch --quiet --depth=1 origin "$BEFORE"
+          git diff --stat "$BEFORE" HEAD
+          [ -z "$(git diff --name-only "$BEFORE" HEAD -- antt x86-model .cargo rattle ':!rattle/docs')" ]
+          for it in new o3 again; do git worktree add --quiet --detach "$RUNNER_TEMP/$it" HEAD; done
+          git worktree add --quiet --detach "$RUNNER_TEMP/dev" "$BEFORE"
+          git checkout --quiet --detach "$BEFORE"
 
-      - name: Get their compilers
+      - run: tools/ci/make-room 32
+
+      - name: Build the compiler at O3, as the job `compiler` does
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
+          "$RUNNER_TEMP/new/tools/ci/measure.py" compiler-o3 "$RUNNER_TEMP/new/tools/ci/get-compiler" "$RUNNER_TEMP/o3" finished
+          [ ! -e "$RUNNER_TEMP/o3/rattle/build/taken" ]
+          echo "LAST=$(< "$RUNNER_TEMP/o3/rattle/build/built-with")" >> "$GITHUB_ENV"
 
-      - name: Compare
+      # With a name to start from it takes neither a published nor a kept one.
+      - name: Build it as a dev build, by the same published compiler
         env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tools/ci/measure.py compiler-dev tools/ci/get-compiler "$RUNNER_TEMP/dev" "" "$LAST"
+          echo "Both were built by $LAST" | tee -a "$GITHUB_STEP_SUMMARY"
+          sha256sum "$RUNNER_TEMP"/{o3,dev}/rattle/build/rattle | tee -a "$GITHUB_STEP_SUMMARY"
+          ! cmp -s "$RUNNER_TEMP"/{o3,dev}/rattle/build/rattle
 
-      - name: Keep the difference
+      - name: Find AnTT as the full run compiled it
+        id: antt
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci/kept_antt.py find
+
+      - name: Put it where Bazel finds it, or compile it here
+        env:
+          FILES: ${{ steps.antt.outputs.files }}
+        run: |
+          if [ "$FILES" ]; then
+            tools/ci/measure.py antt tools/ci/kept_antt.py take
+          else
+            (cd rattle && ../tools/ci/measure.py antt bazelisk build --noshow_progress @antt_src//:antt)
+          fi
+
+      # The command is part 11's own. Another compiler makes Bazel do each of its steps again.
+      - name: Build part 11's large programs with O3, dev, O3
+        run: |
+          turn() {
+            (cd rattle && bazelisk shutdown)
+            install -m 755 "$RUNNER_TEMP/$2/rattle/build/rattle" rattle/build/rattle.next
+            mv rattle/build/rattle.next rattle/build/rattle
+            sync
+            echo 3 | sudo tee /proc/sys/vm/drop_caches > /dev/null
+            tools/ci/measure.py "turn-$1-$2" python3 tools/ci/shares.py prove 11 17
+            jq -e '.status == 0' share-11.json
+            mv share-11.json "share-$1-$2.json"
+            mv profile-share-11.gz "profile-$1-$2.gz"
+            (cd rattle/bazel-bin && find tests/config library -type f -size +0 -print0 | sort -z | xargs -0 sha256sum) > "files-$1-$2"
+            wc -l "files-$1-$2"
+          }
+          mkdir -p rattle/build # there is none if no AnTT was found
+          turn 1 o3
+          turn 2 dev
+          turn 3 o3
+
+      - name: Compare what they wrote
+        run: |
+          for it in 2-dev 3-o3; do
+            echo "Files of turn $it that turn 1 wrote in another way: $(diff files-1-o3 "files-$it" | grep -c '^>' || true)"
+            diff files-1-o3 "files-$it" | head -n 40 || true
+          done | tee -a "$GITHUB_STEP_SUMMARY"
+          grep -q large_code files-1-o3
+
+      - name: Make the O3 compiler again, as the job `same-compiler` does
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          left=$((113 * 60 - $(date +%s) + BEGAN))
+          if [ "$left" -lt 1200 ]; then
+            echo "Not made again, with $left s left" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit
+          fi
+          timeout "$left" "$RUNNER_TEMP/new/tools/ci/measure.py" again \
+            "$RUNNER_TEMP/new/tools/ci/get-compiler" "$RUNNER_TEMP/again" compare "$LAST"
+          cmp "$RUNNER_TEMP"/{o3,again}/rattle/build/rattle
+          echo "Made again, the compiler has the same bytes" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the results
+        if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: difference
-          path: difference
+          name: optimized-tests
+          path: |
+            *.json
+            *.gz
+            files-*
+          retention-days: 7
+          if-no-files-found: error
