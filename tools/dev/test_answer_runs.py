@@ -115,7 +115,7 @@ class Policies(unittest.TestCase):
             self.assertFalse(runs.eligible(SOURCE))
 
     def test_failed_or_cancelled_weeklies_suspend_even_after_several_weeks(self):
-        first = dict(id=41, created_at="w1", status="completed", conclusion="success")
+        first = dict(run_attempt=1, id=41, created_at="w1", status="completed", conclusion="success")
         weeks = [
             first,
             dict(first, id=50, created_at="w2", conclusion="failure"),
@@ -133,20 +133,31 @@ class Policies(unittest.TestCase):
                 self.listing.return_value = [*weeks, dict(first, id=77, created_at="w4", conclusion=status)]
                 with self.assertRaisesRegex(ValueError, "weekly"):
                     runs.generation(False)
-                self.assertEqual(runs.generation(True), ("w4", "w1"))
+                self.assertEqual(runs.generation(True), ("w4#77.1", "w1#41.1"))
             self.listing.return_value = [dict(first, id=77, created_at="w4")]
-            self.assertEqual(runs.generation(False), ("w4", "w4"))
+            self.assertEqual(runs.generation(False), ("w4#77.1", "w4#77.1"))
             with (
                 mock.patch.object(runs.shared_library, "last_disagreement", return_value="w5"),
                 self.assertRaisesRegex(ValueError, "disputed"),
             ):
                 runs.generation(False)
 
+    def test_a_weekly_retry_during_the_last_comparison_closes_the_store(self):
+        week = dict(id=41, created_at="w1", status="completed", conclusion="success", run_attempt=1)
+        self.listing.side_effect = [[week], [dict(week, run_attempt=2)]]
+        with (
+            mock.patch.object(runs.shared_library, "last_disagreement", return_value=""),
+            mock.patch.object(runs, "compared", return_value=True),
+            mock.patch.object(runs, "since", return_value="w0"),
+            self.assertRaisesRegex(ValueError, "weekly changed"),
+        ):
+            runs.generation(False)
+
     def test_a_week_needs_the_current_attempts_book_and_green_jobs(self):
         self.store()
         self.info.return_value = json.dumps(dict(INFO, head_branch="main", event="schedule"))
         self.item["workflow_run"] = dict(SOURCE, head_branch="main")
-        self.book.update(mode="weekly", ref="refs/heads/main")
+        self.book.update(mode="weekly", ref="refs/heads/main", start="w1#42.1")
         week = dict(INFO, head_branch="main", created_at="w1")
         self.assertTrue(runs.compared(week))
         for what in [dict(mode="take"), dict(attempt=2), dict(start="w0")]:
@@ -211,7 +222,7 @@ class Policies(unittest.TestCase):
         with mock.patch.object(runs, "since", return_value="z"):
             self.assertEqual(runs.history("w1", "same", False), ({}, {}, {}))
 
-    def audit(self, mode, answer, source):
+    def audit(self, mode, answer, source, generations=None):
         identity = ["abcdefgh", "bazel-out/k8-opt/bin", "a.theorem"]
         outputs = [identity[1] + "/" + identity[2]]
         step = [*identity, "1", [] if source else ["0"], [[Q, answer, source]]]
@@ -222,9 +233,40 @@ class Policies(unittest.TestCase):
         Path("accounts/questions-1.json").write_text(json.dumps(report), encoding="utf-8")
         with (
             mock.patch.object(runs.answers, "roles", return_value={"1"}),
-            mock.patch.object(runs, "generation", return_value=("w2" if mode == "weekly" else "w1", "w1")),
+            mock.patch.object(runs, "still_current"),
+            mock.patch.object(runs, "generation", side_effect=generations, return_value=("w2" if mode == "weekly" else "w1", "w1")),
         ):
             runs.finish(dict(mode=mode, offers=self.planned, start="w2" if mode == "weekly" else "w1", image="same"))
+
+    def test_supplier_reruns_during_artifact_lookup(self):
+        self.store()
+        listing = self.listing.side_effect
+
+        def revoke(path, field):
+            result = listing(path, field)
+            if field == "artifacts":
+                self.info.return_value = json.dumps(dict(INFO, status="queued", run_attempt=2))
+            return result
+
+        self.listing.side_effect = revoke
+        with self.assertRaises(ValueError):
+            self.audit("take", A, 42)
+        self.assertFalse(Path("book.json").exists())
+        self.tell.assert_not_called()
+
+    def test_new_week_after_history(self):
+        self.store()
+        with self.assertRaises(ValueError):
+            self.audit("take", A, 42, [("w1", "w1"), ("w2", "w2")])
+        self.assertFalse(Path("book.json").exists())
+        self.tell.assert_not_called()
+
+    def test_confirm_only_suppliers_we_used(self):
+        self.store()
+        self.audit("take", A, 42)
+        self.assertEqual(json.loads(Path("book.json").read_bytes())["used"], [["1", *self.planned["1"][0][:-1]]])
+        self.audit("take", A, 0)
+        self.assertEqual(json.loads(Path("book.json").read_bytes())["used"], [])
 
     def test_no_forwarding_and_no_supplier_revoked_after_the_lookup(self):
         self.store()

@@ -136,9 +136,10 @@ def reconcile(data, role):
     require(len(trace) == len(made) and set(trace) == made, "missing, duplicated or unreceipted action")
 
 
-def audit(folder, run, jobs, mode, allowed, known):
+def audit(folder, run, jobs, mode, allowed, known, seal=None):
     """Compare even partial evidence before failing for missing reports, receipts or calls."""
     counts, fresh, reports, errors, refused = Counter(), {}, {}, [], set()
+    used = set()
     for role in sorted(jobs):
         try:
             data = json.loads((folder / f"questions-{role}.json").read_bytes())
@@ -146,6 +147,8 @@ def audit(folder, run, jobs, mode, allowed, known):
             reports[role] = data
             for *_, decisions in data["actions"]:
                 for key, answer, source in decisions:
+                    if source:
+                        used.add((role, source))
                     if key != "-" and source == 0:
                         if answer == "-":
                             refused.add(key)
@@ -162,6 +165,8 @@ def audit(folder, run, jobs, mode, allowed, known):
         fresh[role] = validate(data["actions"], role, mode, allowed, known, counts)
     made = counts.pop(0, 0)
     require(made or counts, "no calls to AnTT")
+    if seal is not None:
+        seal(fresh, used)
     earlier.tell(
         f"AnTT answers in run {run} — {made} fresh, {sum(counts.values())} taken.",
         *(f"- {n} from run {number}" for number, n in sorted(counts.items())),

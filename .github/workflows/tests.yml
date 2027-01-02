@@ -1399,11 +1399,15 @@ jobs:
           LARGE: ${{ inputs.machine }}
         run: python3 tools/ci/answer_runs.py finish
 
+      - name: No individual AnTT answers taken
+        if: ${{ steps.counted_answers.outputs.hits == '0' }}
+        run: echo "The final account recorded zero hits."
+
       - name: Publish this run's fresh answers for use only after success
         if: ${{ env.USE_ANSWERS == 'on' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: answer-book-v2
+          name: answer-book-v3
           overwrite: true
           path: book.json
           if-no-files-found: ignore

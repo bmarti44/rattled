@@ -22,7 +22,7 @@ import shared_library
 from answers import require
 
 ENV = os.environ
-BOOK = "answer-book-v2"
+BOOK = "answer-book-v3"
 LIMIT = 16_000_000_000
 ERRORS = (OSError, ValueError, LookupError, TypeError, subprocess.SubprocessError, zipfile.BadZipFile)
 
@@ -144,6 +144,11 @@ def read_book(item):
         return json.loads(Path(tmp, "book.json").read_bytes())
 
 
+def stamp(week):
+    # A successful retry keeps the same creation time. Never reopen the old attempt's store.
+    return f"{week['created_at']}#{week['id']}.{week['run_attempt']}"
+
+
 def compared(it):
     """The last schedule actually finished its comparison, in this attempt."""
     if it["status"] != "completed" or it["conclusion"] != "success" or it["head_branch"] != "main":
@@ -159,36 +164,49 @@ def compared(it):
         and book["run"] == number
         and book["sha"] == it["head_sha"]
         and book["ref"] == "refs/heads/main"
-        and book["start"] == it["created_at"]
+        and book["start"] == stamp(it)
         and book["attempt"] == it["run_attempt"]
         and artifacts(number).get(BOOK) == [item["id"], item["digest"]]
+    )
+
+
+def schedules():
+    runs = earlier.listing("workflows/tests.yml/runs?event=schedule&per_page=100", "workflow_runs")
+    return sorted(runs, key=lambda it: (it["created_at"], it["id"]), reverse=True)
+
+
+def still_current(start):
+    latest = schedules()[0]
+    require(
+        stamp(latest) == start and latest["status"] == "completed" and latest["conclusion"] == "success",
+        "weekly changed during comparison",
     )
 
 
 def generation(weekly):
     # The last schedule is a barrier, even in flight or after cancellation. Retries still
     # compare against the preceding green store. A missing comparison never opens a store.
-    runs = earlier.listing("workflows/tests.yml/runs?event=schedule&per_page=100", "workflow_runs")
-    runs.sort(key=lambda it: (it["created_at"], it["id"]), reverse=True)
+    runs = schedules()
     if weekly:
         require(runs and runs[0]["id"] == int(ENV["GITHUB_RUN_ID"]), "missing or superseded weekly run")
-        start = runs.pop(0)["created_at"]
+        start = stamp(runs.pop(0))
         previous = next((it for it in runs if it["conclusion"] == "success"), None)
-        return start, previous["created_at"] if previous else ""
+        return start, stamp(previous) if previous else ""
     require(
         runs and compared(runs[0]),
         "waiting for a green weekly comparison",
     )
     start = runs[0]["created_at"]
     require(start >= since(7) and shared_library.last_disagreement() < start, "expired or disputed store")
-    return start, start
+    still_current(stamp(runs[0]))
+    return stamp(runs[0]), stamp(runs[0])
 
 
 def history(since_reset, image, weekly, planning=False):
     """The last job looks again. Rerunning a supplier revokes even its earlier green attempt."""
     allowed, known, offers, seen = {}, {}, {}, set()
     for item in sorted(earlier.artifacts(BOOK, complete=True), key=lambda it: it["id"], reverse=True):
-        if item["created_at"] < since_reset or (not weekly and item["created_at"] < since(7)):
+        if item["created_at"] < since_reset.partition("#")[0] or (not weekly and item["created_at"] < since(7)):
             continue
         run = item["workflow_run"]
         if not eligible(run, comparing=weekly):
@@ -293,6 +311,24 @@ def start(root, role, choice):
         folder.replace(root / "old")
 
 
+def confirm(used, image, start):
+    """After all downloads, check the immutable identities, then the live jobs of just the actual suppliers."""
+    if not used:
+        return
+    books = {it["id"]: it for it in earlier.artifacts(BOOK, complete=True)}
+    sources = {}
+    for role, number, book, digest, pack, checksum in used:
+        item = books.get(book)
+        require(item and item["digest"] == digest and item["workflow_run"]["id"] == number, "withdrawn book")
+        if number not in sources:
+            sources[number] = item["workflow_run"], artifacts(number)
+        run, kept = sources[number]
+        require(kept.get(BOOK) == [book, digest] and kept.get(f"answers-{role}") == [pack, checksum], "withdrawn pack")
+    for run, _ in sources.values():
+        require(prover(run["head_sha"]) == image and eligible(run), "withdrawn supplier")
+    still_current(start)
+
+
 def finish(choice):
     mode = choice["mode"]
     if mode == "take":
@@ -316,11 +352,20 @@ def finish(choice):
                 require(all(row in offers.get(role, []) for row in entries), "unconfirmed or replaced supplier")
             allowed = {k: v for k, v in allowed.items() if any(it[0] == k[0] for it in planned.get(k[1], []))}
     number = int(ENV["GITHUB_RUN_ID"])
-    fresh = answers.audit(Path("accounts"), number, answers.roles(ENV["LARGE"]), mode, allowed, known)
-    if mode != "observe":
+    taken = []
+
+    def seal(fresh, used):
+        if mode == "observe":
+            return
         kept = artifacts(number)
         packs = {role: kept[f"answers-{role}"] for role, entries in fresh.items() if entries and role != "rest"}
+        for role, source in sorted(used):
+            [offer] = [entry for entry in planned[role] if entry[0] == source]
+            taken.append([role, *offer[:-1]])
+        require(generation(mode == "weekly") == (start_at, compare_from), "obsolete answer store after audit")
+        confirm(taken, choice["image"], start_at)
         book = dict(
+            used=taken,
             run=number,
             mode=mode,
             attempt=int(ENV["GITHUB_RUN_ATTEMPT"]),
@@ -332,6 +377,9 @@ def finish(choice):
             packs=packs,
         )
         Path("book.json").write_text(json.dumps(book), encoding="utf-8")
+
+    answers.audit(Path("accounts"), number, answers.roles(ENV["LARGE"]), mode, allowed, known, seal)
+    return bool(taken)
 
 
 def main(action):
@@ -349,7 +397,8 @@ def main(action):
         if root.exists():
             answers.report(root, "rest", choice["mode"])
             Path("questions-rest.json").rename("accounts/questions-rest.json")
-        return finish(choice)
+        shared_library.output("hits", int(finish(choice)))
+        return
     role = ENV["ANSWER_ROLE"]
     if action == "start":
         return start(root, role, choice)
