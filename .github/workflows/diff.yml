@@ -1,13 +1,11 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
 name: Diff
 
+# Gate only. Same jobs and inputs as twenty-gate-2, with shorter timeouts here.
+# Up to 5 + 33 + 2*28 + 3*65 + 8 = 297 machine minutes for one attempt.
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
 
 permissions:
   contents: read
@@ -17,36 +15,54 @@ defaults:
     shell: bash
 
 jobs:
-  diff:
+  gate:
+    uses: ./.github/workflows/antt.yml
+
+  # As the last job of tests.yml does it.
+  accounts:
+    needs: gate
+    if: ${{ !cancelled() }} # so the times are there too if a test failed
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 8
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
+          fetch-depth: 0 # to compare with main
+      - name: Require AnTT's gate to have run
         env:
-          GH_TOKEN: ${{ github.token }}
+          MAIN: ${{ needs.gate.outputs.main }}
+          RAN: ${{ needs.gate.outputs.ran }}
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+          tools/ci/antt-gate "$MAIN" "$RAN"
+          [[ "$RAN" == true ]]
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: difference
-          path: difference
+          pattern: antt-gate-*
+          path: gate
+      - name: Require each of AnTT's tests to have run in one of its parts
+        run: |
+          mapfile -t accounts < <(find gate -name account.json)
+          python3 -B antt/tools/par-tests/par_tests.py account 3 "${accounts[@]}"
+      - name: Check the completed cases against the builder's list
+        if: ${{ !cancelled() }}
+        run: |
+          mapfile -t accounts < <(find gate -name account.json)
+          python3 -B antt/tools/par-tests/histories.py check gate/antt-gate-required/required.json 3 "${accounts[@]}"
+      - name: Say how long the longest tests took
+        if: ${{ !cancelled() }}
+        run: |
+          find gate -name times.tsv -exec cat {} + | awk -F '\t' '$1 == "test" || $1 == "program"' | sort -t "$(printf '\t')" -k2,2 -rn | sed -n 1,60p |
+            tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Check the uploads, the gate's accounting and the early compiler build with stand-ins
+        run: |
+          python3 -B tools/dev/test_ci.py \
+            Scripts.test_the_gate_uploads_only_portable_names \
+            Scripts.test_the_last_job_adds_up_what_the_machines_of_antts_gate_ran \
+            Scripts.test_the_jobs_of_antts_gate_ask_for_all_of_its_parts \
+            Scripts.test_antts_gate_has_run_only_if_none_of_its_jobs_was_skipped \
+            Scripts.test_an_early_image_counts_only_with_the_fresh_sources
+          python3 -B tools/dev/test_image.py \
+            Image.test_the_first_job_uses_both_fresh_inputs_even_when_the_published_ones_differ \
+            Image.test_a_different_copy_of_either_input_stops_the_first_job

@@ -47,7 +47,7 @@ jobs:
   # Once for all, since main may move before the others start.
   needed:
     runs-on: ubuntu-24.04 # also if there is a machine
-    timeout-minutes: 10
+    timeout-minutes: 5
     outputs:
       needed: ${{ steps.gate.outputs.needed }}
       main: ${{ steps.gate.outputs.main }}
@@ -66,7 +66,7 @@ jobs:
     needs: needed
     if: ${{ needs.needed.outputs.needed && !inputs.machine }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 33
     outputs:
       ran: ${{ steps.part.outputs.ran }}
       sha256: ${{ steps.packed.outputs.sha256 }}
@@ -168,7 +168,7 @@ jobs:
     # A large machine has a runner for this job, and would wait for ever if it never came. So it comes, and then has nothing to do.
     if: ${{ needs.needed.outputs.needed || inputs.machine }}
     runs-on: ${{ inputs.machine || 'ubuntu-24.04' }}
-    timeout-minutes: 350
+    timeout-minutes: 28
     # GitHub puts the outputs of all parts together, and of one name keeps the last that isn't empty. So each part speaks for itself.
     # If only one is started again, the other keeps what it said. The same holds for the tests below.
     # https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idoutputs
@@ -233,7 +233,7 @@ jobs:
     needs: [programs, checks] # the checks only so that no more than three machines are in use
     if: ${{ !cancelled() && needs.programs.outputs.sha256 }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 350
+    timeout-minutes: 65
     outputs:
       ran_1: ${{ steps.part.outputs.ran_1 }}
       ran_2: ${{ steps.part.outputs.ran_2 }}
