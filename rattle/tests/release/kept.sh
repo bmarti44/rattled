@@ -726,6 +726,9 @@ run clean --disk-cache=off
 echo '== the next run, with that library' # with which the functions are proved, and the program is refused after that
 run kept
 same no refused
+for it in clean kept; do
+  [[ "$(< $it.status) $(< $it.made)" =~ ^1\ [1-9] ]] || { wrong "$it should be refused, and after its proofs"; head -c 3000 $it.said; }
+done
 eval "$to_own $own/library"
 warm
 PUT="$to_other $own/library" BACK="$to_own $own/library" changed 'the library is another one while the step reads' yes

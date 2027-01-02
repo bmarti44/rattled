@@ -3817,6 +3817,36 @@ esac
                 self.assertEqual(ended.returncode, int((first, second) != (right, right)), ended)
                 self.assertEqual("WRONG: " in ended.stdout, ended.returncode == 1, ended)
 
+    def test_the_release_cache_test_knows_why_the_next_run_is_refused(self):
+        """With the other library both runs prove the functions, and are refused after that. To stop before says nothing of it."""
+        script = (CI.parents[1] / "rattle/tests/release/kept.sh").read_text(encoding="utf-8")
+        parts = [rf"{name}\(\) \{{\n.*?\n\}}\n" for name in ("wrong", "alike", "same")]
+        parts.append(r"echo '== the next run, with that library'.*?\n(?=eval )")
+        found = [re.findall(f"^{part}", script, re.MULTILINE | re.DOTALL) for part in parts]
+        self.assertEqual([len(it) for it in found], [1] * len(parts))
+        stand_in = """
+            set -euo pipefail
+            failed=0
+            run() {
+              local ends=$SECOND
+              [ "$1" != clean ] || ends=$FIRST
+              : | tee "$1.began" "$1.said" "$1.rest" > "$1.time"
+              echo "${ends% *}" > "$1.status"
+              echo "${ends#* }" > "$1.made"
+              echo no > "$1.took"
+            }
+            run clean
+        """
+        *functions, case = (it[0] for it in found)
+        script = f"{''.join(functions)}{textwrap.dedent(stand_in)}{case}exit $failed\n"
+        right, ways = "1 52", ("1 52", "1 -", "7 -", "139 -", "7 52", "139 52", "0 52", "1 0")
+        for first, second in itertools.product(ways, ways):
+            with self.subTest(first=first, second=second), tempfile.TemporaryDirectory() as folder:
+                environment = {"PATH": os.environ["PATH"], "FIRST": first, "SECOND": second}
+                ended = subprocess.run(["bash", "-c", script], cwd=folder, env=environment, capture_output=True, text=True)
+                self.assertEqual(ended.returncode, int((first, second) != (right, right)), ended)
+                self.assertEqual("WRONG: " in ended.stdout, ended.returncode == 1, ended)
+
     def test_the_faults_plant_a_program_that_rattle_run_deletes(self):
         # Only a release runs all of faults.sh. Here a compiler that makes one program, or none, takes the real one's place.
         script = (CI / "faults.sh").read_text(encoding="utf-8")
