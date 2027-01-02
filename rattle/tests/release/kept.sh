@@ -197,12 +197,12 @@ without() {
 }
 
 small_disks() {
-  local size sizes=(16k 1m 100m)
+  local size refusal sizes=(16k 1m 100m)
   if [ -n "${WITHOUT_DISKS:-}" ]; then
     left_out=${#sizes[@]}
     return
-  elif ! unshare --user --map-root-user --mount true 2> /dev/null; then
-    wrong "this machine lets nobody make a file system of their own, so ${#sizes[@]} cases can't run
+  elif ! refusal=$(unshare --user --map-root-user --mount true 2>&1); then
+    wrong "${#sizes[@]} cases can't run, since they need a file system of their own: $refusal
   Ubuntu: sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0
   Without them: bazel test --test_env=WITHOUT_DISKS=1"
     return

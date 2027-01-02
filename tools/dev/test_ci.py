@@ -3454,20 +3454,24 @@ esac
                     self.assertFalse(Path(folder, "made").exists())
 
     def test_the_release_cache_test_looks_at_both_runs_on_each_small_disk(self):
-        """The real kept.sh, from its arguments to its end, without the cases before and after the disks. Stand-ins for the
-        system and for rattle-run write down what it asks of them, and $FAULT says where one of them fails."""
+        """The real kept.sh, from its arguments to its last line, without the cases before and after the disks. Stand-ins for
+        the system and for rattle-run write down what it asks of them, and $FAULT says where one of them fails."""
         rattle = CI.parents[1] / "rattle"
         script = (rattle / "tests/release/kept.sh").read_text(encoding="utf-8")
         goes_on, disks = '\n[ -n "$all" ] || finish\n', "\necho '== small disks'\n"
         beginning, rest = script.split("\n[ ! -e \"$kept\" ] || wrong '--disk-cache=off kept something'\n")
-        _, long_part = rest.split(goes_on)
-        _, rest = long_part.split(disks)
-        call, _ = rest.split("\necho '== several at once'\n")
-        script = f"{beginning}{goes_on}{disks}{call}\nfinish\n"
+        before, long_part = rest.split(goes_on)
+        between, rest = long_part.split(disks)
+        call, after = rest.split("\necho '== several at once'\n")
+        after, _, last = after.rstrip("\n").rpartition("\n")
+        script = f"{beginning}{goes_on}{disks}{call}\n{last}\n"
+        for cases in (before, between, after):  # what isn't run here may end the script only as a failure
+            cases = re.sub(r"<< '(\w+)'\n.*?^\1\n|^ *#.*?\n", "\n", f"{cases}\n", flags=re.MULTILINE | re.DOTALL)
+            self.assertEqual(re.findall(r".*\b(?:finish\b|exit\b(?! 1\b)).*", cases), [])
         stand_ins = {
             "system/unshare": """
                 echo "unshare ${*:1:3} ${size:-}" >> "$ASKED"
-                [ "$FAULT" != "unshare ${size:-}" ] || exit 1
+                [ "$FAULT" != "unshare ${size:-}" ] || { echo "no permission" >&2; exit 1; }
                 shift 3
                 exec "$@"
             """,
@@ -3480,7 +3484,9 @@ esac
             "rattle-run": """
                 echo "$2 ${size:-}" >> "$ASKED"
                 [ "$FAULT" != "$2 ${size:-}: 7 before it writes" ] || exit 7
-                [ ! -e "$XDG_CACHE_HOME/files" ] || echo 'note: this takes the proofs of an earlier run that still hold'
+                [ -e "$XDG_CACHE_HOME/files" ] && took=yes || took=no
+                [ "$FAULT" != "$2 ${size:-}: took=$took is wrong" ] || took=$([ $took = yes ] && echo no || echo yes)
+                [ $took = no ] || echo 'note: this takes the proofs of an earlier run that still hold'
                 [ "${size:-}" != 100m ] || touch "$XDG_CACHE_HOME/files"
                 [ "$FAULT" != "$2 ${size:-}: nothing written" ] || exit 0
                 sleep 0.02 # for a later time than what was there before
@@ -3502,6 +3508,7 @@ esac
         ends = ("7 before it writes", "7 after it writes", "nothing written", "other bytes")
         faults = [f"{command} {size}" for size in sizes for command in ("unshare", "mount")]
         faults += [f"{name} {size}: {how}" for size in sizes for name in ("full_first", "kept") for how in ends]
+        faults += [f"kept {size}: took={'yes' if size == '100m' else 'no'} is wrong" for size in sizes]
 
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -3538,12 +3545,14 @@ esac
                 self.assertEqual((status, said, asked), (0, f"== small disks\n{left_out}", ["clean "]))
         status, said, asked = ended("all", fault="unshare ")
         self.assertEqual((status, asked), (1, asks[:2]))
-        self.assertRegex(said, r"(?s)\nWRONG: .* 3 cases can't run\n.*\n== the end, failed: 1\n$")
+        self.assertRegex(said, r"(?s)\nWRONG: 3 cases can't run, .*: no permission\n.*\n== the end, failed: 1\n$")
         with concurrent.futures.ThreadPoolExecutor(8) as pool:
             for fault, (status, said, _) in zip(faults, pool.map(lambda fault: ended("all", fault=fault), faults)):
                 with self.subTest(fault=fault):
                     self.assertNotEqual(status, 0, said)
                     words = ["it is otherwise than"] if fault.startswith("kept") else ["the first run with it is otherwise than"]
+                    if "took=" in fault:
+                        words = ["whether it took files: "]
                     if fault.startswith(("unshare", "mount")):  # and then nothing of the size before may pass for that run
                         words.append(f"no disk of {fault.split()[1]}")
                     for it in words:
