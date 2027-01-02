@@ -370,6 +370,18 @@ class Words(unittest.TestCase):
                 right = readers[lost] if said.get("hoped", "PASSED") == "PASSED" else set()
                 self.assertEqual(self.green(*({label: share} for share in shares), needed={label: "PASSED"}), right)
 
+    def test_no_share_says_anything_of_its_shards(self):
+        """So it was before they were counted. Results that say what they need are newer."""
+        label, readers = upstream.VARIANTS, {"the parts", "rest", "./dev test", "a release on x86-64"}
+        for count, said in product((1, 4), ({}, {"hoped": "PASSED"})):
+            arm64 = {"a release on ARM64"} if count > 1 else set()  # which always has it in shares
+            for newer in range(count):
+                shares = [{"status": "PASSED"} | ({"variants": f"{n}/{count}"} if count > 1 else {}) for n in range(1, count + 1)]
+                shares[newer] |= said
+                with self.subTest(count=count, newer=newer, said=said):
+                    found = self.green(*({label: share} for share in shares), needed={label: "PASSED"})
+                    self.assertEqual(found & (readers | arm64 | {"counted"}), {"the parts"} if said else readers | arm64)
+
     def test_results_from_before_they_said_what_they_need(self):
         """The list still knows it. Others can only refuse a word that nobody gives to what is good."""
         needed = {upstream.NAMES: "PASSED", "//p:program": "BUILT", "//wide:x_test": upstream.NOT_RUN}

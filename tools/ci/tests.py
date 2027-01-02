@@ -541,10 +541,11 @@ def all_variants(shares):
 def lost_shards(shares):
     """What is wrong with the shards of each share that passed. Any other is red by its own word, and may lack some.
 
-    Results from before shards were counted name none. `counted`, in the run itself, takes no such results.
+    Results from before shards were counted name none, nor the word that the target needs. `counted`, in the run itself, takes no
+    such results.
     """
-    has_any = any("shards" in share for share in shares)
-    return variant_shards.wrong_together([share for share in shares if is_good(VARIANTS, share)]) if has_any else []
+    counts = any(share.keys() & {"shards", "hoped"} for share in shares)
+    return variant_shards.wrong_together([share for share in shares if is_good(VARIANTS, share)]) if counts else []
 
 
 def gathered(folder):
