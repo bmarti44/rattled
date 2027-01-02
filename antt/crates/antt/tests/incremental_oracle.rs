@@ -4264,8 +4264,8 @@ impl Bench {
     /// One scenario: apply `kinds`' edits in turn, checking warm against fresh after each
     /// (over the directory; the warm run's cache carries over to the next edit), and after the
     /// last one also over the edited file and its importers as single
-    /// files; then restore the tree.
-    fn scenario(&mut self, kinds: &[Kind], repetition: usize) {
+    /// files; then restore the tree. Return the edits actually applied, in order.
+    fn scenario(&mut self, kinds: &[Kind], repetition: usize) -> Vec<Edit> {
         let names: Vec<&str> = kinds.iter().map(|k| k.name()).collect();
         let label = names.join("+");
         let mut words = vec![self.tree.label];
@@ -4307,6 +4307,7 @@ impl Bench {
         let cache0_entries = entries_by_name(&self.reference);
         let mut after_warm = None;
         let mut edits: Vec<String> = Vec::new();
+        let mut written = Vec::new();
         let mut c = Cmp::default();
         let (mut nchanged, mut elaborated, mut unopened, mut file_checks) = (0, 0, 0, 0);
         let mut key = String::new();
@@ -4338,7 +4339,7 @@ impl Bench {
                 ));
                 self.ws.restore();
                 let _ = std::fs::remove_dir_all(&state);
-                return;
+                return written;
             };
             // (a chain whose later kind then finds no site ends here too, unknowingly: its
             // single-file checks are skipped, its comparisons so far stand)
@@ -4623,6 +4624,7 @@ impl Bench {
             }
             let _ = std::fs::remove_dir_all(&fresh_cache);
             fresh_last = Some(fresh);
+            written.push(edit);
         }
         let fresh = fresh_last.expect("at least one edit");
         // (iv) undone: the text as it stood before the scenario, over the cache that has seen the edits: unasked over a copy of it, then warm
@@ -4685,6 +4687,7 @@ impl Bench {
         });
         self.ws.restore();
         let _ = std::fs::remove_dir_all(&state);
+        written
     }
 }
 
@@ -4906,28 +4909,31 @@ fn incremental_oracle_lib() {
     );
 }
 
-/// Keep the worker and the actual first edit, including its replacement text. For a broken proof
-/// the second edit's kind and whether it was confined to the first file distinguish its three chains.
-fn completed(b: &Bench, shard: usize, serial: usize) {
+/// Report the actual edits, including the second draw against the already broken text.
+/// The confinement flag identifies the intended scenario even if two draws happen to coincide.
+fn completed(b: &Bench, shard: usize, serial: usize, written: &[Edit]) {
     history::finished(|| {
-        let edit = &b.forced.as_ref().expect("a given edit").0;
-        let path = edit
-            .file
-            .strip_prefix(b.ws.scratch.join(INCR.root))
-            .expect("an incr file");
         let row = b.rows.last().expect("the edited run");
         assert!(row.ok && row.modules > 0 && row.file_checks > 0);
-        serde_json::json!([
-            shard,
-            serial,
-            path,
-            row.kind,
-            edit.site,
-            edit.start,
-            edit.end,
-            edit.text,
-            b.then_drawn
-        ])
+        assert_eq!(written.len(), 1 + usize::from(b.then_drawn.is_some()));
+        let kinds: Vec<_> = written.iter().map(|e| e.kind.name()).collect();
+        assert_eq!(row.kind, kinds.join("+"));
+        let root = b.ws.scratch.join(INCR.root);
+        let edits: Vec<_> = written
+            .iter()
+            .map(|edit| {
+                let path = edit.file.strip_prefix(&root).expect("an incr file");
+                serde_json::json!([
+                    path,
+                    edit.kind.name(),
+                    edit.site,
+                    edit.start,
+                    edit.end,
+                    edit.text
+                ])
+            })
+            .collect();
+        serde_json::json!([shard, serial, b.then_drawn, edits])
     });
 }
 
@@ -4974,9 +4980,9 @@ fn every_edit_on(
                                 continue;
                             }
                             b.forced = Some((edit, test));
-                            b.scenario(&[kind], i);
+                            let written = b.scenario(&[kind], i);
                             if tree.label == INCR.label {
-                                completed(&b, shard, serial);
+                                completed(&b, shard, serial, &written);
                             }
                         }
                     }
@@ -5313,8 +5319,8 @@ fn broken_part(part: usize) {
                             }
                             b.forced = Some((edit.clone(), TEST));
                             b.then_drawn = Some(in_the_same_file);
-                            b.scenario(&[broken, kind], i);
-                            completed(&b, shard, serial);
+                            let written = b.scenario(&[broken, kind], i);
+                            completed(&b, shard, serial, &written);
                         }
                     }
                     let expected =

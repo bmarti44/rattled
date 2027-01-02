@@ -47,6 +47,10 @@ def histories():
         cases[f"{name}_{index % PARTS[name] + 1}"].append(case)
 
     edits = ROOT / "fixtures/surface/libraries/incr/EDITS.jsonl"
+    # The unpartitioned oracle at 4425895ff, seed 1, on the text after the first edit.
+    # Each line is [chain number, file, kind, site, byte start, byte end, replacement].
+    # Do not use a draw from the program under test to decide what it should have drawn.
+    draws = Path(__file__).with_name("second-edits.jsonl").read_text().splitlines()
     chain = 0
     for index, line in enumerate(edits.read_text().splitlines()):
         edit = json.loads(line)
@@ -56,12 +60,18 @@ def histories():
         add(TICKET, worker, [worker, index, file, kind, *tail])
         serial = index + 1
         worker = serial % WORKERS
-        add(FIXTURE, worker, [worker, serial, file, kind, *tail, None])
+        first = [file, kind, *tail]
+        add(FIXTURE, worker, [worker, serial, None, [first]])
         if kind == "body-retyped":
             for second, same in (("comment", True), ("comment", False), ("body-retyped", False)):
                 chain += 1
                 worker = chain % WORKERS
-                add(BROKEN, worker, [worker, chain, file, f"{kind}+{second}", *tail, same])
+                number, *draw = json.loads(draws[chain - 1])
+                if number != chain or len(draw) != 6 or draw[1] != second or (same and draw[0] != file):
+                    raise ValueError(f"wrong reference draw for chain {chain}")
+                add(BROKEN, worker, [worker, chain, same, [first, draw]])
+    if len(draws) != chain:
+        raise ValueError("the second edits do not cover exactly the broken-proof chains")
 
     for name in (PRINT, WALK, BUILD):
         roots = ["fixtures/surface/accept", "lib/src"]
