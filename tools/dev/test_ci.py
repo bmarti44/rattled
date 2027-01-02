@@ -3179,6 +3179,11 @@ esac
                         "GITHUB_OUTPUT": str(output),
                         "SHARE": "1/3",
                     }
+                    if part == parts[2]:
+                        missing = subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=at, env=env, capture_output=True)
+                        self.assertNotEqual(missing.returncode, 0)
+                        self.assertFalse((at / "asked").exists() or output.exists())
+                        env["ANTT_TEST_MACHINES"] = "fixed"
                     done = subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=at, env=env, capture_output=True)
                     self.assertRegex((at / "asked").read_text(), r"\nantt antt/devloop\.sh( --job=.*)?\n\Z")
                     self.assertEqual(done.returncode == 0, passes)

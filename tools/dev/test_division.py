@@ -5,21 +5,121 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 import time
 import unittest
 import zipfile
 from pathlib import Path
 from unittest import mock
 
-from contexts import enter
+from contexts import enter, inside
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/ci"))
 import pace  # noqa: E402
 import tests  # noqa: E402
+
+
+class Gate(unittest.TestCase):
+    def test_only_a_finalized_division_counts_even_if_an_upload_is_already_in_progress(self):
+        partial = dict(name=pace.GATE, id=42, expired=False, workflow_run={"id": 39}, size_in_bytes=0, digest=None)
+        with mock.patch.object(pace.earlier, "listing", return_value=[partial]) as listing:
+            self.assertIsNone(pace.record(39, pace.GATE))
+            listing.return_value = [partial, dict(partial, id=43)]
+            with self.assertRaisesRegex(ValueError, "exactly one"):
+                pace.record(39, pace.GATE)
+        failed = subprocess.CalledProcessError(1, "gh")
+        with mock.patch.object(pace.time, "sleep") as sleep, mock.patch.object(pace, "record") as read:
+            read.side_effect = [None, failed, None, {"times": "fixed"}]
+            self.assertEqual(pace.gate_decision(39), "fixed")
+            self.assertEqual(read.call_args_list, [mock.call(39, "antt-division")] * 4)
+            sleep.reset_mock()
+            read.side_effect = None
+            read.return_value = None  # the first writer never finished
+            with self.assertRaisesRegex(ValueError, "no AnTT division"):
+                pace.gate_decision(39)
+            self.assertLessEqual(sum(call.args[0] for call in sleep.call_args_list), 60)
+            for invalid in ("", "fixed\nmachines=9V74", "9V74 9V45", "9V74 9V45 unknown"):
+                read.return_value = {"times": invalid}
+                with self.assertRaisesRegex(ValueError, "invalid gate"):
+                    pace.gate_decision(39)
+
+    @unittest.skipUnless(shutil.which("timeout"), "the gate needs GNU timeout")
+    def test_two_concurrent_offers_and_a_single_retry_all_take_the_same_artifact(self):
+        gate = (ROOT / ".github/workflows/antt.yml").read_text().split("\n  tests:\n")[1]
+        with tempfile.TemporaryDirectory() as at, inside(at):
+            Path("tools").symlink_to(ROOT / "tools")
+            Path("gh").write_text(
+                '#!/bin/sh\ncase "$2" in\n'
+                "*/runs/39/attempts/1/jobs*) echo read >> asked; cat jobs;;\n"
+                "*/runs/39/artifacts\\?name=antt-division\\&per_page=100) cat listing;;\n"
+                "*/artifacts/42/zip) cat archive;;\n"
+                "*) exit 1;;\nesac\n"
+            )
+            Path("gh").chmod(0o755)
+            env = {
+                "PATH": at + ":" + os.environ["PATH"],
+                "GITHUB_RUN_ID": "39",
+                "GITHUB_SHA": "a" * 40,
+                "GITHUB_REPOSITORY": "owner/project",
+                "GITHUB_OUTPUT": "out",
+            }
+
+            def step(name, attempt=1, *, passes=True, **extra):
+                script = textwrap.dedent(gate.split(f"id: {name}\n")[1].split("run: |\n")[1].split("\n\n")[0])
+                Path("out").write_text("")
+                run = dict(env, GITHUB_RUN_ATTEMPT=str(attempt), **extra)
+                done = subprocess.run(["bash", "-eo", "pipefail", "-c", script], env=run, capture_output=True, text=True)
+                self.assertEqual(done.returncode == 0, passes, done.stderr)
+                return Path("out").read_text().strip()
+
+            def offer():
+                Path(pace.FILE).unlink(missing_ok=True)
+                deadline = step("offer")
+                self.assertTrue(deadline.startswith("deadline="))
+                return Path(pace.FILE).read_bytes(), deadline.split("=")[1]
+
+            jobs = []
+            for i, model in enumerate(("9V74", "9V45", "7763"), 1):
+                mark = dict(name=pace.MARK + model, completed_at="2027-01-01T00:00:19Z", conclusion="success")
+                jobs.append(dict(id=i, name=f"antt / tests ({i})", started_at="2027-01-01T00:00:00Z", steps=[mark]))
+            for fault in ("lag", "failed call"):
+                if fault == "lag":
+                    partial = [jobs[0], dict(jobs[1], steps=[]), jobs[2]]
+                    Path("jobs").write_text(json.dumps(dict(total_count=3, jobs=partial)))
+                else:
+                    Path("jobs").unlink()
+                first, deadline = offer()
+                Path("jobs").write_text(json.dumps(dict(total_count=3, jobs=jobs)))
+                second, _ = offer()
+                self.assertEqual([json.loads(p)["times"] for p in (first, second)], ["fixed", "9V74 9V45 7763"])
+                # Both prepared before either could see a publication. Exercise both orders of CreateArtifact.
+                for winner, loser in ((first, second), (second, first)):
+                    with zipfile.ZipFile("archive", "w") as zipfile_out:
+                        zipfile_out.writestr(pace.FILE, winner)
+                    data = Path("archive").read_bytes()
+                    item = dict(name=pace.GATE, id=42, expired=False, workflow_run={"id": 39}, size_in_bytes=len(data))
+                    item["digest"] = "sha256:" + hashlib.sha256(data).hexdigest()
+                    Path("listing").write_text(json.dumps(dict(total_count=1, artifacts=[item])))
+                    expected = "machines=" + json.loads(winner)["times"]
+                    for candidate in (winner, loser):
+                        Path(pace.FILE).write_bytes(candidate)
+                        self.assertEqual(step("division", DEADLINE=deadline), expected)
+                    # The replacement machine cannot offer a new model or recover the loser's local proposal.
+                    Path(pace.FILE).unlink()
+                    asked = Path("asked").read_text()
+                    Path("jobs").write_text(json.dumps(dict(total_count=3, jobs=jobs[::-1])).replace("9V45", "7763"))
+                    again = step("offer", 2).split("=")[1]
+                    self.assertFalse(Path(pace.FILE).exists())
+                    self.assertEqual(step("division", 2, DEADLINE=again), expected)
+                    self.assertEqual(Path("asked").read_text(), asked)
+            self.assertEqual(step("division", DEADLINE="1", passes=False), "")
+            Path("archive").write_bytes(b"wrong bytes")
+            self.assertEqual(step("division", DEADLINE=again, passes=False), "")
 
 
 class Saved(unittest.TestCase):

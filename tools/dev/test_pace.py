@@ -26,14 +26,14 @@ def job(part, relative, end="00:00:20"):
 
 
 class Readings(unittest.TestCase):
-    def test_the_gate_reads_all_three_machines_of_attempt_one_or_keeps_the_original_shares(self):
+    def test_the_gate_proposes_all_three_machines_or_the_original_shares(self):
         def share(i, model, end="00:00:18"):
             return dict(job(i, model, end), name=f"antt / tests ({i})")
 
         two = [share(3, "7763"), share(1, "9V74"), job(2, 92)]
-        second = share(2, "9V45")
+        second = share(2, "9V45", "00:00:24")
         with (
-            mock.patch.dict(os.environ, GITHUB_RUN_ID="123", GITHUB_RUN_ATTEMPT="2"),
+            mock.patch.dict(os.environ, GITHUB_RUN_ID="123", GITHUB_RUN_ATTEMPT="1"),
             mock.patch.object(pace.earlier, "listing", return_value=[*two, second]) as asked,
             contextlib.redirect_stdout(io.StringIO()) as output,
         ):
@@ -47,23 +47,32 @@ class Readings(unittest.TestCase):
             [dict(second, status="queued")],
             [dict(second, steps=[dict(second["steps"][-1], conclusion="failure")])],
             [share(2, "unknown")],
-            [share(2, "9V45", "00:00:19")],
         ):
             self.assertEqual(pace.roster(two + extra, 3, gate=True), {})
 
-    def test_the_gate_announces_before_download_and_reads_once_before_testing(self):
+    def test_the_gate_can_lose_an_offer_but_must_take_the_published_division_before_testing(self):
         gate = (ROOT / ".github/workflows/antt.yml").read_text().split("\n  tests:\n")[1]
         self.assertIn("actions: read", gate)
+        caller = (ROOT / ".github/workflows/tests.yml").read_text().split("\n  antt:\n")[1].split("\n\n")[0]
+        self.assertIn("actions: read", caller)
         self.assertIn(f"- name: {pace.MARK}${{{{ steps.processor.outputs.model ", gate)
         self.assertLess(gate.index("pace.py gate-host"), gate.index(pace.MARK))
         self.assertLess(gate.index(pace.MARK), gate.index("Get the test programs"))
-        read = gate.split("- name: Read the three processors of the first attempt\n")[1].split("      - name:")[0]
-        self.assertLess(gate.index("Get the test programs"), gate.index(read))
-        self.assertIn("GH_TOKEN: ${{ github.token }}", read)
-        self.assertEqual(gate.count("github.token"), 1)
-        self.assertIn("timeout -k 1s 4s python3 -B tools/ci/pace.py gate) || machines=fixed", read)
-        self.assertIn("ANTT_TEST_MACHINES: ${{ steps.division.outputs.machines || 'fixed' }}", gate)
-        self.assertLess(gate.index(read), gate.index("ANTT_TEST_MACHINES"))
+        offer, upload, take, run = gate.split("Get the test programs")[1].split("      - name:")[1:5]
+        for step in (offer, take):
+            self.assertIn("GH_TOKEN: ${{ github.token }}", step)
+            self.assertNotIn("continue-on-error:", step)
+            self.assertNotIn("if:", step)
+        self.assertEqual(gate.count("github.token"), 2)
+        self.assertIn("if: ${{ github.run_attempt == 1 }}", upload)
+        self.assertIn("continue-on-error: true", upload)
+        self.assertIn("timeout-minutes: 1", upload)
+        self.assertIn("uses: actions/upload-artifact@", upload)
+        self.assertIn(f"name: {pace.GATE}\n          path: {pace.FILE}\n", upload)
+        self.assertIn("overwrite: false", upload)
+        self.assertIn("DEADLINE: ${{ steps.offer.outputs.deadline }}", take)
+        self.assertIn('timeout -k 1s "${left}s" python3 -B tools/ci/pace.py gate-take >> "$GITHUB_OUTPUT"', take)
+        self.assertIn("ANTT_TEST_MACHINES: ${{ steps.division.outputs.machines }}\n", run)
 
     def test_the_models_in_run_53146121848_and_another(self):
         self.assertEqual(pace.relative("INTEL(R) XEON(R) PLATINUM 8573C, 2999.2 MHz"), 119)

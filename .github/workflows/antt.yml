@@ -265,23 +265,50 @@ jobs:
           name: antt-programs-${{ matrix.part }}
           path: ${{ runner.temp }}/handed
 
-      - name: Read the three processors of the first attempt
-        id: division
+      - name: Propose a division on the first attempt
+        id: offer
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          machines=$(timeout -k 1s 4s python3 -B tools/ci/pace.py gate) || machines=fixed
-          echo "machines=$machines" >> "$GITHUB_OUTPUT"
+          echo "deadline=$((EPOCHSECONDS + 60))" >> "$GITHUB_OUTPUT"
+          if [[ $GITHUB_RUN_ATTEMPT == 1 ]]; then
+            machines=$(timeout -k 1s 4s python3 -B tools/ci/pace.py gate) || machines=fixed
+            python3 -B tools/ci/pace.py gate-offer "$machines"
+          fi
+
+      # Only the offer may lose. A conflict doesn't mean the winner has finished uploading.
+      - name: Keep the first division for all three shares and retries
+        if: ${{ github.run_attempt == 1 }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: antt-division
+          path: speeds.json
+          if-no-files-found: error
+          overwrite: false
+          retention-days: 30
+
+      - name: Take the published division even on the machine that made it
+        id: division
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEADLINE: ${{ steps.offer.outputs.deadline }}
+        run: |
+          left=$((DEADLINE - EPOCHSECONDS))
+          ((left > 0))
+          timeout -k 1s "${left}s" python3 -B tools/ci/pace.py gate-take >> "$GITHUB_OUTPUT"
 
       - name: Run this part of AnTT's own gate
         id: part
         env:
-          ANTT_TEST_MACHINES: ${{ steps.division.outputs.machines || 'fixed' }}
+          ANTT_TEST_MACHINES: ${{ steps.division.outputs.machines }}
           HANDED_SHA256: ${{ fromJSON(needs.programs.outputs.sha256)[strategy.job-index] }}
           SHARE: ${{ matrix.part }}/${{ strategy.job-total }}
           # Keep the four original sequences. Each fixture part owns one worker, each broken-proof part two.
           ANTT_ORACLE_THREADS: 4
         run: |
+          : "${ANTT_TEST_MACHINES:?missing published division}"
           PATH=$(echo /opt/hostedtoolcache/Python/3.13.*/x64/bin):$PATH
           (cd antt && rustup toolchain install)
           tools/ci/measure.py antt antt/devloop.sh --job="tests-$SHARE" --handed="$RUNNER_TEMP/handed"

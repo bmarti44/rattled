@@ -5,8 +5,8 @@ relative times and starts, including how long machines were still queued. A retr
 saved none, all keep the original division, and otherwise a missing one is an error. A later view of the job list can never change
 the division. No label or test result comes from the artifact.
 
-AnTT's three test shares have no such job beside them. Each reads the first attempt after download, with the same
-cutoff. The final job compares the readings and assignments recorded before the tests, including on a retry.
+AnTT's three shares have no such job beside them. In attempt one each offers a division after download.
+All three, even the winner, take the one published artifact before testing. Retries only read.
 """
 
 import contextlib
@@ -27,6 +27,7 @@ import measure
 MODELS = {"9V45": 81, "6975P": 92, "6973P": 92, "9V74": 100, "8573C": 119, "8370C": 125, "7763": 127}
 MARK = "Prepare the disk, processor time "
 PLAN = "test-division"
+GATE = "antt-division"
 KEEPER = "macos-std"
 KEEP = "Keep the division for all parts and retries"
 FILE = "speeds.json"
@@ -77,11 +78,9 @@ def roster(jobs, parts, *, observed=None, gate=False):
         ends[part] = datetime.fromisoformat(step["completed_at"].replace("Z", "+00:00"))
     if len(seen) != parts or len(read) < 2:
         return {}
-    first = min(starts.values())
     if gate:
-        # On ten simultaneous starts the last make-room ended by second 17 and the first download
-        # no earlier than second 20. A later machine must reach the same decision as the first.
-        return read if len(read) == parts and (max(ends.values()) - first).total_seconds() <= 18 else {}
+        return read if len(read) == parts else {}
+    first = min(starts.values())
     if observed is not None:
         for part in seen:
             delay = min(3600, int((starts.get(part, observed) - first).total_seconds()))
@@ -117,19 +116,23 @@ def times(parts):
         return {}
 
 
-def saved(run, parts, *, allow_fixed=False, waits=SOON):
+def published(run, plan, waits):
     # Only retry the artifact, never the observation that determined its contents.
     for delay in waits:
         if delay:
             time.sleep(delay)
         with contextlib.suppress(subprocess.CalledProcessError):  # GitHub gave no answer
-            if decision := record(run):
-                break
-    else:
+            if decision := record(run, plan):
+                return decision
+    return None
+
+
+def saved(run, parts, *, allow_fixed=False, waits=SOON):
+    if not (decision := published(run, PLAN, waits)):
         if not ended_without(run):
             raise ValueError("no division from attempt one. If lost, start a new run")
         # That job can save nothing more, so what GitHub lists now is final, and all parts see the same.
-        if not (decision := record(run)):
+        if not (decision := record(run, PLAN)):
             print("Attempt one ended before it saved a division, so no part had one. Keeping the original folders")
             return None if allow_fixed else {}
     if allow_fixed and decision["times"] == "fixed":
@@ -145,15 +148,19 @@ def ended_without(run):
     return not any(step["name"] == KEEP and step["conclusion"] == "success" for step in jobs[0].get("steps") or ())
 
 
-def record(run):
+def record(run, plan):
     """What attempt one decided, or None if GitHub doesn't list it yet."""
-    items = earlier.listing(f"runs/{run}/artifacts?name={PLAN}&per_page=100", "artifacts")
+    items = earlier.listing(f"runs/{run}/artifacts?name={plan}&per_page=100", "artifacts")
     if not items:
         return None
     if len(items) != 1:
         raise ValueError("need exactly one division from attempt one. Start a new run")
     item = items[0]
-    if item["name"] != PLAN or item["expired"] or item["workflow_run"]["id"] != run or not 0 < item["size_in_bytes"] <= 8192:
+    if item["name"] != plan or item["expired"] or item["workflow_run"]["id"] != run:
+        raise ValueError("unexpected test division artifact")
+    if plan == GATE and not item.get("digest"):
+        return None  # A reservation alone cannot tell us what the winner uploaded.
+    if not 0 < item["size_in_bytes"] <= 8192:
         raise ValueError("unexpected test division artifact")
     with tempfile.TemporaryDirectory() as folder:
         earlier.fetch(item, folder, FILE)  # checks GitHub's SHA-256 before reading the zip
@@ -161,6 +168,19 @@ def record(run):
     if decision["run"] != run or decision["attempt"] != 1 or decision["commit"] != os.environ["GITHUB_SHA"]:
         raise ValueError("test division belongs to another run, attempt or commit")
     return decision
+
+
+def gate_decision(run):
+    # A competing create can fail before the winner finishes uploading. The workflow bounds
+    # the whole wait including the HTTP calls. Missing evidence never means "fixed".
+    if not (decision := published(run, GATE, SOON + (5,) * 10)):
+        raise ValueError("no AnTT division from attempt one. Start a new run if lost")
+    machines = decision["times"]
+    if machines != "fixed":
+        models = machines.split(" ")
+        if len(models) != 3 or any(m not in MODELS for m in models):
+            raise ValueError("invalid gate processors")
+    return machines
 
 
 def store(run, values):
@@ -181,6 +201,11 @@ def main(arg, role=None):
         print(f"time={relative(measure.processor())}")
         return
     run = int(os.environ["GITHUB_RUN_ID"])
+    if arg == "gate-offer" and os.environ["GITHUB_RUN_ATTEMPT"] == "1":
+        return store(run, role)
+    if arg == "gate-take":
+        print(f"machines={gate_decision(run)}")
+        return
     if arg == "gate":
         jobs = earlier.listing(f"runs/{run}/attempts/1/jobs?per_page=100", "jobs")
         machines = roster(jobs, 3, gate=True)
