@@ -150,6 +150,7 @@ jobs:
         env:
           TARGETS: ${{ inputs.targets }}
           CHECKED_BY: ${{ steps.build.outputs.checked_by }}
+          THROWN_AWAY: ${{ !inputs.machine && runner.environment == 'github-hosted' && 'yes' || '' }}
         run: |
           # What the compiler's build left goes, so that Bazel has the room, and finds a checkout with only these files more.
           git clean -ffdxq -e /rattle/build/rattle -e '/rattle/build/checked*' -e '/costs-*.json.gz'
@@ -157,8 +158,13 @@ jobs:
           chmod +x rattle/build/* # an artifact doesn't keep that
           sudo sysctl --quiet --write kernel.core_pattern=core # Ubuntu's handler writes 20 GB for some tests that crash
           read -rd '' -a targets <<< "$TARGETS" || true
-          if [[ $TARGETS == *kept_in_full_test* ]]; then
-            # It makes disks that are too small. Only for it, since Bazel takes another sandbox then.
+          # This test makes disks that are too small, and Ubuntu lets nobody do that before this switch. Bazel takes another
+          # sandbox then, so no other target may be here. A machine of our own keeps the settings that it has.
+          disks=//tests/release:kept_in_full_test
+          if [ "$THROWN_AWAY" ] && [[ " ${targets[*]} " == *" $disks "* ]]; then
+            for it in "${targets[@]}"; do
+              [[ $it == "$disks" || $it == --* ]] || { echo "error: $disks needs a run of its own, without $it"; exit 1; }
+            done
             sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0
           fi
           tools/ci/measure.py part-1 tools/ci/tests.py 1 1 "${targets[@]}"
