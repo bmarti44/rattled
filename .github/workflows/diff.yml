@@ -1,52 +1,65 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
 name: Diff
-
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
-
 permissions:
+  actions: read
   contents: read
-
 defaults:
   run:
     shell: bash
-
 jobs:
-  diff:
+  checker:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 210 # 127 estimated, and a slow machine takes half as long again
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
+          fetch-depth: 8
+      - name: Check the two commits and exercise the measurements
+        run: bash trial/job.sh check
+      - name: Get one compiler
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
+        run: tools/ci/get-compiler . trial
+      - name: Prepare the same tools and two fresh trees
+        id: tools
+        run: bash trial/job.sh tools
+      - name: Baseline core, std and resolve
+        id: a
+        run: bash trial/job.sh theorems A
+      - name: Same generator with the new checker
+        id: c
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        run: bash trial/job.sh theorems C
+      - name: Compare every question, statement and dependency
+        if: ${{ !cancelled() && steps.a.outcome == 'success' && steps.c.outcome == 'success' }}
+        run: bash trial/job.sh compare
+      - name: Trace both sets of goals and contracts into the logic
+        if: ${{ !cancelled() && steps.a.outcome == 'success' && steps.c.outcome == 'success' }}
+        run: bash trial/job.sh reach
+      - name: Judge and Proved on the originals and the checker's soundness proofs
+        if: ${{ !cancelled() && steps.a.outcome == 'success' }}
+        run: bash trial/job.sh kernels A
+      - name: Judge and Proved on the change and the proof of equal answers
+        if: ${{ !cancelled() && steps.c.outcome == 'success' }}
+        run: bash trial/job.sh kernels C
+      - name: Original checker on refusals
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        run: bash trial/job.sh refusals A
+      - name: Revised checker on the same refusals
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        run: bash trial/job.sh refusals C
+      - name: Collect steps and require every arm
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        run: python3 -IB trial/steps.py times
+      - name: Save measurements
+        if: always() # also when the job's time is over
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: difference
-          path: difference
+          name: twenty-checker
+          path: times
+          retention-days: 7
+          if-no-files-found: error
