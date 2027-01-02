@@ -1,6 +1,6 @@
 # Bootstrapping
 
-<!-- Changed by the Rattled project: how to build in a container, huge pages, and the seed. -->
+<!-- Changed by the Rattled project: how to build in a container, huge pages, the seed and the image's profile. -->
 
 The Rattle compiler is written in Rattle, so something else has to compile it first. We use AnTT for this, which means that you can build the whole toolchain from source without a prebuilt Rattle binary. See [building from source](../README.md#building-from-source) for the commands.
 
@@ -20,6 +20,22 @@ The Rattle compiler is written in Rattle, so something else has to compile it fi
 For stage 1, AnTT runs a small Rattle compiler that is itself written in AnTT. [The reference front end](../reference/README.md) lowers source to MIR, and a simple backend in `backend/` turns that MIR into an executable. This backend is verified against [the same theorem](../compiler/backend/refinement/README.md) as the main compiler, and AnTT checks its proof directly. That theorem assumes that the reference's MIR never faults, which we don't prove. The compiler that comes out then compiles itself once, which makes stage 2 faster, and no theorem covers the result of that.
 
 A build that breaks off starts from the beginning the next time, except for what Cargo has built. If `build/stage1/by-antt` is there, AnTT's part is done. To go on from there with the same sources, copy that file to another folder and give the copy to `./bootstrap.sh`.
+
+## The image's profile
+
+The release image for x86-64 Linux includes AnTT. We give LLVM execution counts from [a run of the prover](https://github.com/bmarti44/rattled/actions/runs/53284244155). The [pin](image/profile.sha256) identifies the exact file. The quick image, the ARM64 and Mac builds of the image and standalone AnTT use no such file.
+
+The build downloads it once from the `toolchain` prerelease. To prepare for an offline build, run this from `rattle/` while online, or copy the file to the same place beside your other build inputs.
+
+```sh
+sum=$(cat bootstrap/image/profile.sha256)
+file=image-$sum.profdata
+mkdir -p build/profiles
+curl -fL "https://github.com/bmarti44/rattled/releases/download/toolchain/$file" -o "build/profiles/$file"
+echo "$sum  build/profiles/$file" | sha256sum -c -
+```
+
+The build checks the copy in Cargo's workspace every time. A wrong file stops it. Remove the named file in `build/profiles` before trying the download again. A new pin changes the compiler and image keys and AnTT's source stamp, even when no Rust source changed.
 
 ## From the seed
 

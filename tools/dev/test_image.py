@@ -21,6 +21,9 @@ import merge
 ROOT = Path(__file__).resolve().parents[2]
 CI = ROOT / "tools/ci"
 LIST = "rattle/bootstrap/image/sources"
+PIN = "rattle/bootstrap/image/profile.sha256"
+SUM = hashlib.sha256(b"counters").hexdigest()
+PROFILE = f"image-{SUM}.profdata"
 GIT = ["git", "-c", "user.name=test", "-c", "user.email=test", "-c", "commit.gpgsign=false"]
 KINDS = ("image", "wide", "")  # the hashes that count what the image is made from
 TOOLS = all(shutil.which(it) for it in ("sha256sum", "zstd"))
@@ -259,7 +262,7 @@ class Image(unittest.TestCase):
         self.assertEqual(listed - {"antt"}, everything)  # and none that it doesn't need
         # Cargo would run this one without being told, but only if it is copied.
         self.assertEqual("build.rs" in places, (ROOT / "rattle/bootstrap/image/build.rs").exists())
-        scripts = {LIST, "rattle/bootstrap/image.sh", "rattle/bootstrap/for-musl.sh", "rattle/bazel/rust.bzl"}
+        scripts = {LIST, PIN, "rattle/bootstrap/image.sh", "rattle/bootstrap/for-musl.sh", "rattle/bazel/rust.bzl"}
         settings = {".cargo", "antt/.cargo", "antt/rust-toolchain", "antt/rust-toolchain.toml"}
         self.assertEqual(scripts | settings, {it[0] for it in lines if it[-1] == "-"})
 
@@ -353,7 +356,8 @@ class Image(unittest.TestCase):
         printf '%s' "$RUSTFLAGS"
         """
         with tempfile.TemporaryDirectory() as folder:
-            done = self.layout(folder, "antt/Cargo.lock Cargo.lock\n", script)
+            files = {PIN: SUM + "\n", f"rattle/build/profiles/{PROFILE}": "counters"}
+            done = self.layout(folder, "antt/Cargo.lock Cargo.lock\n", script, **files)
             root = Path(folder, "rattle").resolve()
         self.assertEqual(done.returncode, 0, done.stderr)
         expected = []
@@ -366,9 +370,13 @@ class Image(unittest.TestCase):
         ):
             tuned = arch == "x86_64" and profile == "release"
             expected += [
-                "RUSTFLAGS=-Ctarget-cpu=x86-64-v3 -Cx" if tuned else "RUSTFLAGS=-Cx",
+                f"RUSTFLAGS=-Ctarget-cpu=x86-64-v3 -Cx -Cllvm-args=-pgso=false -Cprofile-use={PROFILE}"
+                if tuned
+                else "RUSTFLAGS=-Cx",
                 f"RUSTC_WRAPPER={root}/bootstrap/for-musl.sh",
             ]
+            if tuned:
+                expected += [f"RATTLED_PROFILE_DIR={root}/build/cargo/image"]
             if early:
                 expected += [f"RATTLED_STAGE2={root}/build/early"]
             expected += [
@@ -397,6 +405,75 @@ class Image(unittest.TestCase):
                 "",
             ]
         self.assertEqual(done.stdout.split("\0"), [*expected, "-Cx"])
+
+    def test_profile_pin_changes_all_three_keys_but_not_standalone_antt(self):
+        self.assertRegex((ROOT / PIN).read_bytes(), rb"\A[0-9a-f]{64}\n\Z")
+        with tempfile.TemporaryDirectory() as folder:
+            subprocess.run([*GIT, "init", "--quiet"], cwd=folder, check=True)
+            commit(folder, **{LIST: (ROOT / LIST).read_text(), PIN: "a" * 64 + "\n"})
+            was = {kind: key(folder, kind) for kind in (*KINDS, "antt")}
+            commit(folder, **{PIN: SUM + "\n"})
+            self.assertEqual({kind for kind, old in was.items() if key(folder, kind) != old}, set(KINDS))
+
+    def test_profile_download_offline_copy_and_record(self):
+        with tempfile.TemporaryDirectory() as folder:
+            script = """
+            mkdir -p build/cargo/image/facade/src
+            touch build/cargo/image/facade/src/lib.rs
+            curl() { echo "${!#}" >&2; printf counters; }
+            image_profile
+            curl() { exit 22; }
+            rm "$workspace/$profile"
+            image_profile
+            printf 'image: %s %s\\n' "$PWD/$workspace/facade/src/lib.rs" "$PWD/$workspace/$profile" > image.d
+            require_listed_sources image.d "$profile"
+            """
+            done = self.layout(folder, "", script, **{PIN: SUM + "\n"})
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertEqual(done.stderr.strip(), f"https://github.com/bmarti44/rattled/releases/download/toolchain/{PROFILE}")
+            for path in ("profiles", "cargo/image"):
+                self.assertEqual(Path(folder, "rattle/build", path, PROFILE).read_bytes(), b"counters")
+            missing = 'echo "image: $PWD/$workspace/facade/src/lib.rs" > image.d; require_listed_sources image.d ' + PROFILE
+            done = self.layout(folder, "", missing)
+            self.assertNotEqual(done.returncode, 0)
+            self.assertIn(PROFILE, done.stderr)
+
+    def test_wrong_or_missing_profile_never_gets_to_cargo(self):
+        for pin, fetch, cached, error in (
+            ("broken", "exit 22", None, "profile.sha256"),
+            (SUM + "\nother", "exit 22", None, "profile.sha256"),
+            (SUM, "return 22", None, "download"),
+            (SUM, "printf other", None, "SHA-256"),
+            (SUM, "exit 22", "other", "SHA-256"),
+        ):
+            with self.subTest(error, cached=cached), tempfile.TemporaryDirectory() as folder:
+                files = {PIN: pin + "\n"}
+                if cached:
+                    files[f"rattle/build/profiles/{PROFILE}"] = cached
+                script = f"""
+                curl() {{ {fetch}; }}
+                mkdir -p build/stage2
+                touch build/stage2/{{antt.shims,rattle.imports}}
+                env() {{ echo cargo; exit 0; }}
+                build_image
+                """
+                done = self.layout(folder, "antt/Cargo.lock Cargo.lock\n", script, **files)
+                self.assertNotEqual(done.returncode, 0)
+                self.assertIn(error, done.stderr)
+                self.assertNotIn("cargo", done.stdout)
+                if not cached:
+                    self.assertFalse(Path(folder, "rattle/build/profiles", PROFILE).exists())
+
+    def test_only_rustc_gets_the_absolute_profile_path(self):
+        wrapper = ROOT / "rattle/bootstrap/for-musl.sh"
+        for crate in ("image", "antt_elab"):
+            cmd = ["bash", wrapper, "printf", "%s\\n", "--crate-name", crate, f"-Cprofile-use={PROFILE}"]
+            done = subprocess.run(
+                cmd, env={**os.environ, "RATTLED_PROFILE_DIR": "/a & b"}, capture_output=True, text=True, check=True
+            )
+            self.assertEqual(
+                done.stdout.splitlines(), ["--crate-name", crate, f"-Cprofile-use=/a & b/{PROFILE}", "-Clinker=rust-lld"]
+            )
 
     def test_the_final_crate_keeps_memcpy_at_the_baseline(self):
         # Stand in for rustc, after the real wrapper has handled both target and linker.

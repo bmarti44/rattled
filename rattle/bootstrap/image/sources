@@ -68,4 +68,5 @@ antt/rust-toolchain.toml               -
 rattle/bazel/rust.bzl                  -
 rattle/bootstrap/for-musl.sh           -
 rattle/bootstrap/image.sh              -
+rattle/bootstrap/image/profile.sha256  -
 rattle/bootstrap/image/sources         -

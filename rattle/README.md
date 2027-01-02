@@ -72,6 +72,8 @@ build/bank
 
 ## Building from source
 
+The x86-64 Linux release image also needs [one pinned profile](bootstrap/README.md#the-images-profile). The first build uses `curl` unless you already have that file.
+
 Bootstrapping the compiler took two hours on a GitHub runner with 4 cores (Intel Xeon 6975P-C) and 16 GB of memory, where it used 9.3 GiB. You will need [rustup](https://rustup.rs), network access, Bash 4.4 or later (5.1 or later lets each free processor take another crate right away), the GNU command line tools (coreutils 8.31 or later), and the x86 model in `../x86-model`. Then run:
 
 ```sh

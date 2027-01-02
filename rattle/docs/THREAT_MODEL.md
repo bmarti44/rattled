@@ -24,6 +24,8 @@ For the named executable without foreign code, under [the assumptions below](#wh
 
 We trust the front end to read source and contracts, the statements of the theorems, MIR semantics, [AnTT](../../antt/docs/overview.md) and its interface, and the processor and Linux models. AnTT checks the generated proof terms, so a proved build doesn't trust the borrow checker or the generator of proofs. The driver, [bootstrapped compiler](../bootstrap/README.md), linked libraries, build rules, dependencies, hashes and machine still have to deliver the right proof and bytes. Checking twice doesn't verify the compiler binary.
 
+The x86-64 Linux [release image](../bootstrap/README.md#the-images-profile) trusts the reviewed profile pin and LLVM's profile reader and optimizations, including for the first kernel and allocator. The build checks the SHA-256 before LLVM reads the file. Replacing the download can stop a build. A bad pin, a compiler bug or a local change after verification could affect correctness, including which calls fit on the stack.
+
 ### The machine
 
 Assume a modelled x86-64-v3 processor, any extra features required by the verdict and Linux behaving as 6.18 intends. Check the [operating conditions](THREAT_MODEL_DETAILS.md#the-machine), including the loader, limits, signals, open descriptors 0–2, no debugger or outside changes to memory, and no special files such as `/proc/self/mem`. A proved executable takes these on trust.
