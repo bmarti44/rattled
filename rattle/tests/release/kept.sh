@@ -11,16 +11,31 @@
 # back, runs that are killed or go on at once, small disks, and programs of one file. Each entry of the key has a case there
 # that is red without it: the program's path (another folder), --only, the steps' options (another number of threads), the
 # limits of the shell, and the files of the compiler and of the release.
+#
+# The part with small disks is red on a machine that can't make them. `bazel test --test_env=WITHOUT_DISKS=1` leaves it out on any
+# machine, and the last line then says how many cases that were.
 set -euo pipefail
+
+# The rule gives a folder, and each library's name and folder, which aren't needed here. The test's own arguments come after those.
+folder=$1
+shift
+while [ $# -ge 2 ] && [ "$1" != all ] && [ -d "$2" ]; do shift 2; done
+case "$*" in
+  '') all= ;;
+  all) all=1 ;;
+  *) echo "error: the only argument that this test knows is all, and it got: $*"; exit 1 ;;
+esac
+if [ "${WITHOUT_DISKS-1}" != 1 ]; then
+  echo "error: WITHOUT_DISKS must be 1 or not set at all, and it is '$WITHOUT_DISKS'"
+  exit 1
+fi
 
 top=$PWD
 [[ $RATTLE == /* ]] || RATTLE=$PWD/$RATTLE
 export RATTLE
 source "$top/tests/prover/edited/edits.sh"
-all=
-[ "${!#}" != all ] || all=1
-mkdir -p "$1"/{release/build,compiler,libraries/own/library,programs}
-cd "$1"
+mkdir -p "$folder"/{release/build,compiler,libraries/own/library,programs}
+cd "$folder"
 cp -L "$top/rattle-run" release
 # As in a checkout, these two are links. So are the library's files here, for a case to put another one in the place of each.
 ln -s "$PWD/compiler/rattle" release/build/rattle
@@ -168,8 +183,35 @@ without() {
   printf '%s\n' "$text" > release/lax
   chmod +x release/lax
 }
+
+small_disks() {
+  local size sizes=(16k 1m 100m)
+  if [ -n "${WITHOUT_DISKS:-}" ]; then
+    left_out=${#sizes[@]}
+    return
+  elif ! unshare --user --map-root-user --mount true 2> /dev/null; then
+    wrong "this machine lets nobody make a file system of their own, so ${#sizes[@]} cases can't run
+  Ubuntu: sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0
+  Without them: bazel test --test_env=WITHOUT_DISKS=1"
+    return
+  fi
+  for size in "${sizes[@]}"; do
+    rm -f kept kept.*
+    # Two runs, and what the folder has then. Only the largest of these disks has room for the files.
+    # shellcheck disable=SC2016 # the inner shell expands it
+    size=$size script=release/rattle-run unshare --user --map-root-user --mount bash -c "$(declare -f run); takes='$takes' leaves='$leaves'"'
+      mount -t tmpfs -o mode=700,size=$size full "$XDG_CACHE_HOME" && run full_first && run kept && du -sk "$XDG_CACHE_HOME"' ||
+      wrong "no disk of $size"
+    cmp clean full_first || wrong "the first run with a disk of $size makes another program"
+    echo "a disk of $size"
+    same "$([ $size = 100m ] && echo yes || echo no)"
+  done
+}
+
+left_out=0
 finish() {
   echo "== the end, failed: $failed"
+  [ $left_out = 0 ] || echo "$left_out cases left out, those with small disks, since WITHOUT_DISKS is set"
   exit $failed
 }
 
@@ -771,21 +813,7 @@ cmp clean kept && cmp clean.rest kept.rest || wrong 'after runs that were killed
 rm -rf "${state%/state}"/new.* # which the next runs would delete after ten hours
 
 echo '== small disks'
-if unshare --user --map-root-user --mount true 2> /dev/null; then
-  for size in 16k 1m 100m; do
-    rm -f kept kept.*
-    # Two runs, and what the folder has then. Only the largest of these disks has room for the files.
-    # shellcheck disable=SC2016 # the inner shell expands it
-    size=$size script=release/rattle-run unshare --user --map-root-user --mount bash -c "$(declare -f run); takes='$takes' leaves='$leaves'"'
-      mount -t tmpfs -o mode=700,size=$size full "$XDG_CACHE_HOME" && run full_first && run kept && du -sk "$XDG_CACHE_HOME"' ||
-      wrong "no disk of $size"
-    cmp clean full_first || wrong "the first run with a disk of $size makes another program"
-    echo "a disk of $size"
-    same "$([ $size = 100m ] && echo yes || echo no)"
-  done
-else
-  echo 'this machine allows no file system of our own'
-fi
+small_disks
 
 echo '== several at once'
 rm -rf "${state:?}"
