@@ -141,6 +141,8 @@ if [ -c /dev/full ]; then
     cat "$work/errors"
     failed=1
   fi
+else
+  echo "left out: notes and an answer that can't be written, since this system has no /dev/full"
 fi
 # misses WORD ERROR [OPTION]
 misses() {

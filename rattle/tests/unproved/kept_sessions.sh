@@ -527,7 +527,7 @@ meanwhile() {
         all_kept
     done
 
-    [[ -d /proc/self/task ]] || return 0
+    [[ -d /proc/self/task ]] || { echo 'left out: a session with room for itself alone, since this system has no /proc/self/task'; return 0; }
     title='the session has room for itself, but not for another process too'
     hold_build --session-memory="$limit"
     at[app.private]=4; edit
@@ -566,7 +566,7 @@ meanwhile() {
 # Cross the threshold on a small edit with a large comment. The reading may come before the
 # answer or just after it. In either case the session must let go before we send another request.
 idle_limit() {
-    [[ -d /proc/self/task ]] || return 0
+    [[ -d /proc/self/task ]] || { echo 'left out: a session that waits above its memory limit, since this system has no /proc/self/task'; return 0; }
     local way number before first=$rattle found
     measure_small_build
     for way in --incremental --watch; do
@@ -1138,6 +1138,8 @@ past() {
         title+=', a file that nobody may read'; chmod 000 part.rt; at[low.path]=/dev/null; rebuilt
         title+=', and one that can be read again'; chmod 644 part.rt; at[low.path]=part.rt; rebuilt
         number=$((number + 2))
+    else
+        echo 'left out: a file that nobody may read, since root may read any'
     fi
     started $number
     [[ $cache != damaged ]] || seconds=1
@@ -1400,7 +1402,7 @@ said_once() {
     says_once 'a new process makes each build, from nothing, since it has only one crate to compile'
     at[order]='low mid up app' at[start]=app
 
-    [[ -d /proc/self/task ]] || return 0
+    [[ -d /proc/self/task ]] || { echo 'left out: a session just within its memory limit, since this system has no /proc/self/task'; return 0; }
     title='a session just within its limit'
     way=--watch
     begin --watch
