@@ -1,4 +1,4 @@
-# By the Rattled project. Only for trial/twenty-image-control.
+# By the Rattled project. Only for trial/twenty-image-missing.
 # SPDX-License-Identifier: Apache-2.0
 name: Diff
 
@@ -13,102 +13,148 @@ defaults:
     shell: bash
 
 jobs:
-  controls:
-    name: Image ${{ matrix.arm }}
-    strategy:
-      fail-fast: false
-      matrix:
-        arm: [A, C]
+  missing:
+    name: Image C remaining controls
+    if: github.repository == 'bmarti44/rattled' && github.ref == 'refs/heads/trial/twenty-image-missing'
     runs-on: ubuntu-24.04
-    timeout-minutes: 98
-    env:
-      ARM: ${{ matrix.arm }}
+    timeout-minutes: 99
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 2
         with:
           persist-credentials: false
 
       - name: Install the pinned toolchain and fetch locked dependencies
         id: prepare
+        timeout-minutes: 5
         run: bash tools/image-control/run.sh prepare
 
-      - name: Check the image recipe and its input keys
-        working-directory: tools/dev
-        run: |
-          python3 -B -m unittest -v test_image 2>&1 | tee ../../results/prepare/image-tests.log
-          grep -q '^test_only_the_x86_release_image_gets_v3_and_four_elaborator_units .* ok$' ../../results/prepare/image-tests.log
-          grep -Eq '^Ran [1-9][0-9]* tests' ../../results/prepare/image-tests.log
-
-      # Preserve failing exit codes. Neither a failing diagnostic nor a failing sibling
-      # stops the remaining checks. Each completed stage has an independent checkpoint.
-      - name: Run the gate profile, refusals and both kernels
+      # Each command has its own timeout inside run.sh. A red control or upload
+      # leaves the job red and cannot skip the following commands.
+      - name: Dual deep
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
-        timeout-minutes: 29
-        run: bash tools/image-control/run.sh gate
+        run: bash tools/image-control/run.sh deep
 
-      - name: Keep gate results
-        if: ${{ always() }}
+      - name: Keep deep results
+        if: ${{ always() && steps.prepare.outcome == 'success' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        timeout-minutes: 1
         with:
-          name: image-${{ matrix.arm }}-gate
+          name: image-C-dual-deep
           path: |
             results/prepare
-            results/gate
+            results/deep
           if-no-files-found: error
           retention-days: 14
 
-      - name: Reproduce the original three failures in the release build with dual checking
+      - name: Audit limits
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
-        timeout-minutes: 42
-        run: bash tools/image-control/run.sh original
+        run: bash tools/image-control/run.sh limits
 
-      - name: Keep original results
-        if: ${{ always() }}
+      - name: Keep limits results
+        if: ${{ always() && steps.prepare.outcome == 'success' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        timeout-minutes: 1
         with:
-          name: image-${{ matrix.arm }}-original
-          path: results/original
+          name: image-C-limits
+          path: results/limits
           if-no-files-found: error
           retention-days: 14
 
-      - name: Complete the original release tests and check finished modules with both kernels
+      - name: Audit cli
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
-        timeout-minutes: 34
-        run: bash tools/image-control/run.sh rest
+        run: bash tools/image-control/run.sh cli
 
-      - name: Keep rest results
-        if: ${{ always() }}
+      - name: Keep cli results
+        if: ${{ always() && steps.prepare.outcome == 'success' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        timeout-minutes: 1
         with:
-          name: image-${{ matrix.arm }}-rest
-          path: results/rest
+          name: image-C-cli
+          path: results/cli
           if-no-files-found: error
           retention-days: 14
 
-      - name: Isolate dual checking in the gate profile
+      - name: Audit plain-way
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
-        timeout-minutes: 21
-        run: bash tools/image-control/run.sh dual
+        run: bash tools/image-control/run.sh plain-way
 
-      - name: Keep dual results
-        if: ${{ always() }}
+      - name: Keep plain-way results
+        if: ${{ always() && steps.prepare.outcome == 'success' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        timeout-minutes: 1
         with:
-          name: image-${{ matrix.arm }}-dual
-          path: results/dual
+          name: image-C-plain-way
+          path: results/plain-way
           if-no-files-found: error
           retention-days: 14
 
-      - name: Run additional refusal, judge and release tests from devloop
+      - name: Audit lower-at-once
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
-        timeout-minutes: 21
-        run: bash tools/image-control/run.sh audits
+        run: bash tools/image-control/run.sh lower-at-once
 
-      - name: Keep audits results
-        if: ${{ always() }}
+      - name: Keep lower-at-once results
+        if: ${{ always() && steps.prepare.outcome == 'success' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        timeout-minutes: 1
         with:
-          name: image-${{ matrix.arm }}-audits
-          path: results/audits
+          name: image-C-lower-at-once
+          path: results/lower-at-once
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Audit any-unix
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: bash tools/image-control/run.sh any-unix
+
+      - name: Keep any-unix results
+        if: ${{ always() && steps.prepare.outcome == 'success' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        timeout-minutes: 1
+        with:
+          name: image-C-any-unix
+          path: results/any-unix
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Audit values
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: bash tools/image-control/run.sh values
+
+      - name: Keep values results
+        if: ${{ always() && steps.prepare.outcome == 'success' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        timeout-minutes: 1
+        with:
+          name: image-C-values
+          path: results/values
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Audit meter
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: bash tools/image-control/run.sh meter
+
+      - name: Keep meter results
+        if: ${{ always() && steps.prepare.outcome == 'success' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        timeout-minutes: 1
+        with:
+          name: image-C-meter
+          path: results/meter
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Audit doors
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: bash tools/image-control/run.sh doors
+
+      - name: Keep doors results
+        if: ${{ always() && steps.prepare.outcome == 'success' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        timeout-minutes: 1
+        with:
+          name: image-C-doors
+          path: results/doors
           if-no-files-found: error
           retention-days: 14
