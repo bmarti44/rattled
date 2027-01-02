@@ -56,7 +56,7 @@ impl Place {
             (Place::Cache, "without-holes") => Some(Place::WithoutHoles),
             (Place::Coming | Place::Long(_), _) => None,
             (_, "long") => Some(Place::Long(self.endings())),
-            (Place::Cache, _) if name.strip_prefix("run-").is_some_and(is_decimal) => Some(Place::Cache),
+            (Place::Cache, _) if name.strip_prefix("run-").is_some_and(is_number) => Some(Place::Cache),
             (Place::Cache, _) => match before_numbers(name)? {
                 "carried.new" => Some(Place::Coming),
                 "carried.old" => Some(Place::Carried),
@@ -88,17 +88,19 @@ impl Place {
 fn before_numbers(name: &str) -> Option<&str> {
     let (rest, time) = name.rsplit_once('.')?;
     let (rest, process) = rest.rsplit_once('.')?;
-    (is_decimal(process) && !time.is_empty() && is_hex(time)).then_some(rest)
+    let is_time = u128::from_str_radix(time, 16).is_ok_and(|it| format!("{it:x}") == time);
+    (is_time && is_number(process)).then_some(rest)
 }
 
 /// What the compiler puts a number and this ending after.
 fn before_partial(name: &str) -> Option<&str> {
     let (rest, number) = name.strip_suffix(".partial")?.rsplit_once('.')?;
-    is_decimal(number).then_some(rest)
+    is_number(number).then_some(rest)
 }
 
-fn is_decimal(text: &str) -> bool {
-    !text.is_empty() && text.bytes().all(|it| it.is_ascii_digit())
+/// Whether it is a number as all three writers write one: with no zero or sign before it, and below the one where they end.
+fn is_number(text: &str) -> bool {
+    text.parse().is_ok_and(|it: u32| it < u32::MAX && it.to_string() == text)
 }
 
 fn is_hex(text: &str) -> bool {
@@ -218,7 +220,8 @@ mod tests {
                 assert_eq!(dir.read_dir().unwrap().count(), 0);
             }
         }
-        for folder in ["carried.old.4711.18a3f", "carried.new.4711.18a3f/carried"] {
+        let last = format!("run-4294967294/carried.old.4294967294.{}", "f".repeat(32));
+        for folder in ["run-0/carried", "carried.old.0.0", "carried.old.4711.18a3f", "carried.new.4711.18a3f/carried", &last] {
             assert!(found(&dir, &dir.join(folder).join("Own.rests")).is_ok());
         }
         // From the logic step, also one that was killed, and from this crate.
@@ -347,11 +350,15 @@ mod tests {
     #[test]
     fn what_is_somebodys_own_stays() {
         let dir = std::env::temp_dir().join(format!("antt-facade-{}-own", std::process::id()));
+        let later = format!("Own.oantt.tmp.4711.1{}", "0".repeat(32)); // one digit more than a time has
         let others = [
             "source.rt", "notes", ".oantt", "Own.oantt.old", "Own.oantt.tmp.x.18a3f", "judged.txt", "sum", "carried.new.1.a/Own.oantt",
             "carried/source.rt", "carried/judged", "records/Own.oantt", "records/sum", "long/Own.oantt", "long/long/Own.oantt",
             "begun.partial", "begun.x.partial", "notes.0.partial", "Own.oantt.0.partial", "carried/begun.0.partial",
             "run-/Own.oantt", "run-0/source.rt", "src/Own.oantt", "carried.old.x.1/Own.oantt", "without-holes/notes",
+            "run-0001/Own.oantt", "run-00/Own.oantt", "run-+1/Own.oantt", "run-4294967295/Own.oantt", "run-4294967296/Own.oantt",
+            "begun.00.partial", "begun.4294967295.partial", "Own.oantt.tmp.04711.18a3f", "Own.oantt.tmp.4711.018a3f",
+            "Own.oantt.tmp.4294967296.18a3f", "carried.old.4711.+18a3f/Own.oantt", &later,
             "run-0/fault", "fault.tmp.4711.18a3f", "begun.tmp.4711.18a3f", "libraries.tmp.4711.18a3f",
             "no-module-files.tmp.4711.18a3f", ".rattled-files.tmp.4711.18a3f",
             // A Mac takes such a folder for antt's own, and antt would replace it.
