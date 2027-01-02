@@ -6,8 +6,9 @@
     layers.py take PART BUNDLE    fetches it, before the part proves its share
     layers.py pack                in part 4, if there was none, keeps what it made itself for later runs
 
-A compiler that was built in this run has no such bundle, and each part makes these steps itself. To make them in the compiler job
-would save 12 parts about 90 seconds each, but all of them would start about 124 seconds later (from run 53206692769).
+A compiler that was built in this run has no such bundle. Then each part makes the ones it needs, or takes them from this run's
+other parts like any shared step. To make them in the compiler job would save 12 parts about 90 seconds each, but all of them
+would start about 124 seconds later (from run 53206692769).
 
 The name only finds candidates. checked.sh computes each actual key on the receiving machine. Even a step from an earlier run needs
 two fresh, equal makers in this run (shares.compare).
