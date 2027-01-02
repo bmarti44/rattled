@@ -780,7 +780,7 @@ def main(part, parts, *words):
         from shares import unfiled  # which imports this file
 
         command += [shared(), unfiled(part, parts)]  # as in shares.py
-    if mode in [f"--define=checked={kind}" for kind in kept_proofs.COMPARED]:
+    if kept_proofs.counting_answers() or mode in [f"--define=checked={kind}" for kind in kept_proofs.COMPARED]:
         command += kept_proofs.marking(RATTLE)
     options += kept_proofs.timed()
     command += options

@@ -1103,6 +1103,12 @@ class Compare(Case):
         # The crate, the small step, the logic, and four files of each of the seven contracts.
         self.assertIn(f"{3 + 4 * 7} files of proof steps were made by two parts or more", self.said.getvalue())
 
+    def test_two_builds_can_have_used_one_answer(self):
+        with mock.patch.dict(os.environ, USE_ANSWERS="on"):
+            self.compare()
+        self.assertIn("with the answer store enabled", self.said.getvalue())
+        self.assertNotIn("from scratch", self.said.getvalue())
+
     def test_a_run_that_shared_nothing_says_so(self):
         self.compare()
         self.assertNotIn("::warning::", self.said.getvalue())

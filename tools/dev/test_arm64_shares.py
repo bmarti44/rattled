@@ -1370,6 +1370,7 @@ class Workflow(Run):
     def way(self, *, kind, branch, machine, allowed, attempt, lookup, zstd):
         """Which comparisons run, in the words of the tables, for a run and one of its ARM64 jobs, by the workflow's own lines."""
         known = {"github.ref_type": kind, "github.ref_name": branch, "github.run_attempt": 1, "inputs.machine": machine}
+        known["env.USE_ANSWERS"] = ""
         known |= {"cancelled()": False, "needs.test.result": "success"}
         share = self.runs("Have the test jobs hand each other proofs, unless two differed lately", known, self.text)
         sharing = "yes" if share and allowed else ""
@@ -1476,7 +1477,7 @@ class Workflow(Run):
     def test_a_green_job_keeps_what_it_made_and_took(self):
         either = "steps.compared.outputs.name || steps.reported.outputs.name"
         keeping = self.step("Keep only a complete set from a fresh job")
-        self.assertIn(f"        if: ${{{{ {either} }}}}\n", keeping)
+        self.assertIn(f"        if: ${{{{ env.USE_ANSWERS != 'on' && ({either}) }}}}\n", keeping)
         self.assertIn(f"          name: ${{{{ {either} }}}}\n", keeping)
         self.assertIn(f"          path: rattle/{proofs.FOLDER}/*.tar\n", keeping)
 

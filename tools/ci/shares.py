@@ -9,7 +9,7 @@
     shares.py report PART TESTED   writes steps-PART.json, with what each of the part's steps made or took
     shares.py compare FOLDER       in the last job, compares the reports of all parts
 
-Two different parts prove each crate in shares.json from scratch, and four prove those of the library, before any test runs on
+Two different parts build each crate in shares.json, and four build those of the library, before any test runs on
 their machines. What a part makes later is compared too, but is no such copy. The others may take any copy. The last job is red
 unless all copies and all that was taken have equal bytes. One of the two leaves out the files of the modules that AnTT
 checked, which no other part gets and no step reads. The last job is red unless the other one has them. shares.json has the
@@ -212,7 +212,7 @@ def pack(who, wanted, folder=GIVEN):
         if it.step not in wanted:
             continue
         if it.what == "taken" or not it.key or it.step in given:
-            raise ValueError(f"{it.step} wasn't made once, from scratch, in this job")
+            raise ValueError(f"{it.step} wasn't made once in this job")
         source = RATTLE / it.configuration / f"{it.step}.record" / f"{it.key}.tar"
         if source.is_symlink() or library.digest(source) != it.archive:
             raise ValueError(f"{it.step} isn't what its step made")
@@ -511,7 +511,8 @@ def compare(folder):
         # As it should be if every part ran again. Otherwise the parts have proved their shares for nothing.
         print("::warning::No part of this run took a proof from another, so sharing only cost time")
     steps = {(it.step, it.key) for _, it in taken}
-    earlier.tell(f"{len(steps)} steps were taken {len(taken)} times. Two parts or more made each from scratch, with equal bytes.")
+    how = " with the answer store enabled" if os.environ.get("USE_ANSWERS") == "on" else " from scratch"
+    earlier.tell(f"{len(steps)} steps were taken {len(taken)} times. Two parts or more made each{how}, with equal bytes.")
     try:
         hint(folder)
     except Exception as why:  # whatever is wrong with the times, it says nothing of the proofs

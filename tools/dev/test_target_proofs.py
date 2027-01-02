@@ -1114,7 +1114,7 @@ class TargetProofs(unittest.TestCase):
         """A later run and a second attempt know of a disagreement only by these uploads."""
         workflow = (ROOT / ".github/workflows/tests.yml").read_text()
         compared = "steps.compared.outcome == 'failure'"
-        final = " || ".join(f"steps.{step}.outcome == 'failure'" for step in ("comparison", "shares", "loads"))
+        final = " || ".join(f"steps.{step}.outcome == 'failure'" for step in ("comparison", "shares", "loads", "counted_answers"))
         for name, file, when in (
             ("disagreement-x86_64-compiler-${{ matrix.part }}", "disagreement-x86_64-compiler", compared),
             (
@@ -1143,7 +1143,8 @@ class TargetProofs(unittest.TestCase):
         self.assertIn("actions: read", targets)
         lookup, proving = targets.split("      - name: Prove\n", 1)
         lookup = lookup.split("id: earlier", 1)[1].split("      - name:", 1)[0]
-        self.assertIn("if: ${{ github.run_attempt == 1 && github.ref_type == 'branch' && github.ref_name != 'main' }}", lookup)
+        branch = "github.run_attempt == 1 && github.ref_type == 'branch' && github.ref_name != 'main'"
+        self.assertIn(f"if: ${{{{ env.USE_ANSWERS != 'on' && {branch} }}}}", lookup)
         self.assertIn("continue-on-error: true", lookup)
         self.assertIn("command -v zstd\n          tools/ci/proof-lookup 15m python3 tools/ci/target_proofs.py get", lookup)
         self.assertIn("EARLIER: ${{ steps.earlier.outcome }}", proving)

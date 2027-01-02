@@ -40,6 +40,10 @@ on:
         description: on, if the x86-64 proofs of a full run are to say where their time went. They then use no proof of an ordinary run
         default: ""
 
+# Set to "on" to keep and take individual AnTT answers in full runs.
+env:
+  USE_ANSWERS: ""
+
 permissions:
   contents: read
 
@@ -226,6 +230,7 @@ jobs:
       actions: read # to find what an earlier run built
       contents: read
     outputs:
+      answers: ${{ steps.answers.outputs.answers }}
       sha256: ${{ steps.build.outputs.sha256 }}
       built_with: ${{ steps.build.outputs.built_with }}
       library: ${{ steps.shared.outputs.library }}
@@ -238,7 +243,16 @@ jobs:
       - name: Get the commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: ${{ env.USE_ANSWERS == 'on' && '0' || '1' }}
           persist-credentials: false
+
+      - name: Find green suppliers in this generation
+        id: answers
+        if: ${{ env.USE_ANSWERS == 'on' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LARGE: ${{ inputs.machine }}
+        run: python3 tools/ci/answer_runs.py plan
 
       - name: Say early if this takes longer than a merge should wait
         if: ${{ inputs.machine }}
@@ -300,7 +314,7 @@ jobs:
 
       - name: Look for library proofs from a full run of a commit in main
         id: shared
-        if: ${{ !inputs.machine && github.run_attempt == 1 && github.ref_type == 'branch' && github.ref_name != 'main' }}
+        if: ${{ env.USE_ANSWERS != 'on' && !inputs.machine && github.run_attempt == 1 && github.ref_type == 'branch' && github.ref_name != 'main' }}
         env:
           GH_TOKEN: ${{ github.token }}
           PROOF_TIMES: ${{ inputs.proof_times }}
@@ -470,6 +484,8 @@ jobs:
         part: ${{ fromJSON(inputs.machine && '[1]' || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]') }}
     env:
       PROOF_TIMES: ${{ inputs.proof_times }}
+      ANSWER_PLAN: ${{ needs.compiler.outputs.answers }}
+      ANSWER_ROLE: ${{ matrix.part }}
       SHARING: ${{ needs.compiler.outputs.sharing }}
       HANDING: ${{ needs.compiler.outputs.sharing && github.run_attempt == 1 && 'yes' || '' }}
       REQUIRE_DIVISION: ${{ needs.compiler.outputs.sharing }}
@@ -525,6 +541,18 @@ jobs:
         env:
           SUMS: ${{ steps.antt.outputs.program }}
         run: tools/ci/use-antt
+
+      - name: Prepare the answer folder
+        id: prepared_answers
+        if: ${{ env.USE_ANSWERS == 'on' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CAN_TAKE: >-
+            ${{ github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && github.ref_name != 'main'
+              && !startsWith(github.ref_name, 'release') && !startsWith(github.ref_name, 'trial') }}
+        run: |
+          if [[ "$CAN_TAKE" != true ]]; then jq -e '.mode != "take"' <<< "$ANSWER_PLAN" >/dev/null; fi
+          python3 tools/ci/answer_runs.py start
 
       - name: Offer the first contracts before proving this part's share
         if: ${{ env.HANDING && needs.compiler.outputs.layers }}
@@ -615,7 +643,7 @@ jobs:
       - name: Look for compiler theorems from a full run that reached main
         id: theorems
         if: >-
-          ${{ !inputs.machine && github.run_attempt == 1 && github.ref_type == 'branch'
+          ${{ env.USE_ANSWERS != 'on' && !inputs.machine && github.run_attempt == 1 && github.ref_type == 'branch'
               && github.ref_name != 'main' && contains(fromJSON('[1,2,3,13]'), matrix.part)
               && !env.SHARING }}
         env:
@@ -650,6 +678,10 @@ jobs:
             exit 1
           fi
           tools/ci/measure.py "part-$PART" tools/ci/tests.py "$PART" "$PARTS" "${options[@]}" ${CHECKED:+"--define=checked=$CHECKED"}
+
+      - name: Account for AnTT calls, including refusals
+        if: ${{ !cancelled() && env.USE_ANSWERS == 'on' && steps.prepared_answers.outcome == 'success' }}
+        uses: ./.github/actions/answers
 
       - name: Record which library steps to compare
         # A test can fail after the library was built. Compare every pair we can still read.
@@ -690,7 +722,7 @@ jobs:
       - name: Pack a copy of the fresh library for a future run
         id: packed
         if: >-
-          ${{ matrix.part == 4 && github.ref_type == 'branch' && github.run_attempt == 1 && steps.tested.outcome == 'success'
+          ${{ env.USE_ANSWERS != 'on' && matrix.part == 4 && github.ref_type == 'branch' && github.run_attempt == 1 && steps.tested.outcome == 'success'
               && !env.SHARING }}
         continue-on-error: true
         run: python3 tools/ci/shared_library.py pack
@@ -851,6 +883,9 @@ jobs:
       contents: read
     runs-on: ubuntu-24.04 # also if there is a machine, which takes no more jobs
     timeout-minutes: 120
+    env:
+      ANSWER_PLAN: ${{ needs.compiler.outputs.answers }}
+      ANSWER_ROLE: macos
     steps:
       - name: Get the commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -934,6 +969,18 @@ jobs:
           if-no-files-found: error
           overwrite: true # if this job is started again
 
+      - name: Prepare the answer folder
+        id: prepared_answers
+        if: ${{ env.USE_ANSWERS == 'on' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CAN_TAKE: >-
+            ${{ github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && github.ref_name != 'main'
+              && !startsWith(github.ref_name, 'release') && !startsWith(github.ref_name, 'trial') }}
+        run: |
+          if [[ "$CAN_TAKE" != true ]]; then jq -e '.mode != "take"' <<< "$ANSWER_PLAN" >/dev/null; fi
+          python3 tools/ci/answer_runs.py start
+
       - name: Prove
         run: |
           macos=(--define=target=aarch64-macos --define=library=macos)
@@ -944,6 +991,10 @@ jobs:
             //compiler/cli/sparse/tests/whole_file:whole_file.proved
             //tests/runner/headers:headers_test_harness //tests/runner/headers:headers_test_io_harness)
           tools/ci/measure.py macos-std tools/ci/tests.py 1 1 "${macos[@]}" "${targets[@]}"
+
+      - name: Account for AnTT calls, including refusals
+        if: ${{ !cancelled() && env.USE_ANSWERS == 'on' && steps.prepared_answers.outcome == 'success' }}
+        uses: ./.github/actions/answers
 
       - name: Keep the results
         if: always()
@@ -1003,6 +1054,8 @@ jobs:
     runs-on: ubuntu-24.04 # also if there is a machine, which takes no more jobs
     timeout-minutes: 350
     env:
+      ANSWER_PLAN: ${{ needs.compiler.outputs.answers }}
+      ANSWER_ROLE: ${{ matrix.target }}-${{ matrix.loads }}
       # Whether a job of this run can take proofs or keep them for others, in any attempt. Then each of the four reports what it
       # made and took, and the last job compares, also if the parts share nothing or run on a large machine.
       REPORTS: ${{ github.ref_type == 'branch' && github.ref_name != 'main' && 'yes' || '' }}
@@ -1047,9 +1100,21 @@ jobs:
 
       # Run all tests and verdicts. On a branch, the run number and commit select earlier proof
       # entries to make again. Main, tags and retries take nothing. A failed comparison leaves a stop notice.
+      - name: Prepare the answer folder
+        id: prepared_answers
+        if: ${{ env.USE_ANSWERS == 'on' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CAN_TAKE: >-
+            ${{ github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && github.ref_name != 'main'
+              && !startsWith(github.ref_name, 'release') && !startsWith(github.ref_name, 'trial') }}
+        run: |
+          if [[ "$CAN_TAKE" != true ]]; then jq -e '.mode != "take"' <<< "$ANSWER_PLAN" >/dev/null; fi
+          python3 tools/ci/answer_runs.py start
+
       - name: Look for this compiler's target proofs in a full run that reached main
         id: earlier
-        if: ${{ github.run_attempt == 1 && github.ref_type == 'branch' && github.ref_name != 'main' }}
+        if: ${{ env.USE_ANSWERS != 'on' && github.run_attempt == 1 && github.ref_type == 'branch' && github.ref_name != 'main' }}
         # Only a successful lookup enables checked=targets. If zstd is missing or GitHub stalls
         # even before a download, run the normal proof job. The comparison below is mandatory on use.
         continue-on-error: true
@@ -1138,6 +1203,10 @@ jobs:
         run: python3 tools/ci/target_proofs.py compare ${{ matrix.target }} ${{ matrix.loads }} "$TESTED"
 
       # Also from a job that shared nothing, or the last job couldn't tell that from a lost report.
+      - name: Account for AnTT calls, including refusals
+        if: ${{ !cancelled() && env.USE_ANSWERS == 'on' && steps.prepared_answers.outcome == 'success' }}
+        uses: ./.github/actions/answers
+
       - name: Record which steps this job made and which it took
         id: reported
         if: ${{ !cancelled() && env.REPORTS }}
@@ -1166,7 +1235,7 @@ jobs:
 
       # What this job took from the other one was made fresh in this run too.
       - name: Keep only a complete set from a fresh job
-        if: ${{ steps.compared.outputs.name || steps.reported.outputs.name }}
+        if: ${{ env.USE_ANSWERS != 'on' && (steps.compared.outputs.name || steps.reported.outputs.name) }}
         continue-on-error: true
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -1302,16 +1371,6 @@ jobs:
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && github.ref_type == 'branch' && github.ref_name != 'main' }}
         run: python3 tools/ci/arm64_shares.py compare loads
 
-      - name: Stop reusing earlier libraries if the comparison failed
-        if: ${{ failure() && (steps.comparison.outcome == 'failure' || steps.shares.outcome == 'failure' || steps.loads.outcome == 'failure') }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: library-disagreement
-          # Only an actual disagreement leaves this file. A missing report still fails the run.
-          path: library-disagreement.txt
-          retention-days: 14
-          if-no-files-found: ignore
-
       - name: Get its compiler
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -1336,9 +1395,50 @@ jobs:
         run: tools/ci/measure.py antt-taken tools/ci/kept_antt.py take
 
       - name: Run the tests that a part left, for lack of AVX-512
+        env:
+          ANSWER_PLAN: ${{ needs.compiler.outputs.answers }}
+          ANSWER_ROLE: rest
         run: |
+          if [ "$USE_ANSWERS" = on ]; then python3 tools/ci/answer_runs.py rest; fi
           tools/ci/measure.py rest tools/ci/tests.py rest found
           echo "Every test of upstream's passed at $GITHUB_SHA"
+
+      - name: Get all accounts of AnTT calls
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && (env.USE_ANSWERS == 'on' || needs.compiler.outputs.answers) }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: questions-*
+          path: accounts
+          merge-multiple: true
+
+      - name: Verify every origin, compare answers and count fresh and taken calls
+        id: counted_answers
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && (env.USE_ANSWERS == 'on' || needs.compiler.outputs.answers) }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ANSWER_PLAN: ${{ needs.compiler.outputs.answers }}
+          LARGE: ${{ inputs.machine }}
+        run: python3 tools/ci/answer_runs.py finish
+
+      - name: Publish this run's fresh answers for use only after success
+        if: ${{ env.USE_ANSWERS == 'on' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: answer-book-v2
+          overwrite: true
+          path: book.json
+          if-no-files-found: ignore
+          retention-days: 15
+
+      - name: Stop reusing earlier libraries if the comparison failed
+        if: ${{ failure() && (steps.comparison.outcome == 'failure' || steps.shares.outcome == 'failure' || steps.loads.outcome == 'failure' || steps.counted_answers.outcome == 'failure') }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: library-disagreement
+          # Only an actual disagreement leaves this file. A missing report still fails the run.
+          path: library-disagreement.txt
+          retention-days: 14
+          if-no-files-found: ignore
 
       # A report for whoever makes the run faster. Nothing that goes wrong here can make this job red. So it doesn't upload
       # costs.json, as that could fail. The same commands write it again from what the jobs kept (docs/BUILD_TIMES.md).

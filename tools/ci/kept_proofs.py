@@ -61,12 +61,21 @@ def timed():
     return [TIMED] if os.environ.get("PROOF_TIMES") == "on" else []
 
 
+def counting_answers():
+    return os.environ.get("USE_ANSWERS") == "on" and os.environ.get("ANSWER_ROLE")
+
+
 def marking(rattle):
     """Options with which each proof step leaves a receipt. Each command of a job needs them, or Bazel makes its steps again."""
     folder = (rattle / BEGUN).resolve()
     folder.mkdir(parents=True, exist_ok=True)
     # Some machines let a step write only where Bazel says.
-    return [f"--define=begun={folder}", f"--sandbox_writable_path={folder}"]
+    options = [f"--define=begun={folder}", f"--sandbox_writable_path={folder}"]
+    if counting_answers():
+        root = Path(os.environ["RUNNER_TEMP"]) / "answers"
+        options.append(f"--define=answers={root}")
+        options.extend(f"--sandbox_writable_path={root}/{name}" for name in ("trace", "new", "verdicts"))
+    return options
 
 
 def only(folder):

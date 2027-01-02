@@ -151,11 +151,16 @@ def _prover_action(ctx, step, logic, output, threads, arguments, inputs, other_o
     if times not in ["on", "off"]:
         fail("--define proof_times has to be on or off")
 
+    env = dict(MALLOC_TUNING, RATTLED_PROOF_TIMES = "1") if times == "on" else MALLOC_TUNING
+    if "answers" in ctx.var and "begun" in ctx.var and ctx.label.repo_name == Label("//:checked").repo_name:
+        words = [] if step == "logic" else limits_for(ctx, step)
+        env = dict(env, RATTLED_ANSWERS = ctx.var["answers"], RATTLED_ANSWER_LIMITS = json.encode(words))
+
     return dict(
         arguments = [common] + arguments,
         inputs = depset(inputs + [logic.hashes], transitive = [logic.sources]),
         outputs = [output] + other_outputs,
-        env = dict(MALLOC_TUNING, RATTLED_PROOF_TIMES = "1") if times == "on" else MALLOC_TUNING,
+        env = env,
         execution_requirements = reserved,
         mnemonic = "Rattle" + step.title().replace("-", ""),
         progress_message = "Checking the %s of %%{label}" % step,

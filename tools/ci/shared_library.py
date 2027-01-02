@@ -261,7 +261,8 @@ def compare(folder):
             raise ValueError(f"missing library report for part {part}")
     if len(reports) != count or len(list(folder.glob("results-*-of-*.json"))) != count:
         raise ValueError("reports and results must come from the same parts")
-    earlier.tell(f"All {times} library steps taken matched fresh proofs in part {MAKER}.")
+    if os.environ.get("USE_ANSWERS") != "on":
+        earlier.tell(f"All {times} library steps taken matched fresh proofs in part {MAKER}.")
     earlier.tell(f"{len(twice)} files of proof steps were made by two parts or more, with equal bytes.")
 
 

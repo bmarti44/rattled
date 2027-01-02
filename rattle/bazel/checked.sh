@@ -177,6 +177,11 @@ modules_in() {
 # run ARGUMENT..: the step itself, and the hashes of what it leaves. It can write into RECORD too, so that is emptied first.
 run() {
   receipt began
+  if [[ ${RATTLED_ANSWERS:-} ]]; then
+    export RATTLED_ANSWER_STEP="$RATTLED_ANSWERS/trace/${id:?}"
+    mkdir "$RATTLED_ANSWER_STEP"
+    touch "$RATTLED_ANSWER_STEP"/{calls,asked,answers}
+  fi
   bash -c "$command" - "$@" "${unfiled[@]}"
   modules=$(modules_in "$bin/${results[0]}.cache") || exit
   [ "${#unfiled[@]}" = 0 ] || [ "$modules" = unfiled ] || refuse "${results[0]} was to leave no module files, and its folder doesn't say so"

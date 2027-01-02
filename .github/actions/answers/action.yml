@@ -1,0 +1,30 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+name: Account for AnTT calls
+description: Send even a partial account to the last job. Only fresh answers can be offered.
+runs:
+  using: composite
+  steps:
+    - name: Match AnTT calls to proof actions
+      if: ${{ !cancelled() }}
+      shell: bash
+      run: python3 tools/ci/answer_runs.py report
+
+    - name: Keep the calls for the last job
+      if: ${{ !cancelled() }}
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      with:
+        name: questions-${{ env.ANSWER_ROLE }}
+        path: questions-${{ env.ANSWER_ROLE }}.json
+        if-no-files-found: error
+        overwrite: true
+
+    - name: Keep only newly checked answers
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      with:
+        name: answers-${{ env.ANSWER_ROLE }}
+        path: ${{ runner.temp }}/answers/new/
+        if-no-files-found: ignore
+        overwrite: true
+        retention-days: 8
+        compression-level: 1

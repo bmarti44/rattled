@@ -821,7 +821,9 @@ exit "$4"
         self.assertIn("Get the results\n        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}", final)
         self.assertLess(final.index(compare), final.index("tools/ci/tests.py rest found"))
         self.assertIn("path: " + library.STOP + ".txt", final)
-        outcomes = " || ".join(f"steps.{step}.outcome == 'failure'" for step in ("comparison", "shares", "loads"))
+        outcomes = " || ".join(
+            f"steps.{step}.outcome == 'failure'" for step in ("comparison", "shares", "loads", "counted_answers")
+        )
         self.assertIn(f"if: ${{{{ failure() && ({outcomes}) }}}}", final)
         self.assertIn("name: " + library.STOP, final)
         # Only one step may fail: the one that keeps what nobody needs but the report of what cost the most.

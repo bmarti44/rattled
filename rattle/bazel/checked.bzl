@@ -86,7 +86,7 @@ def _has_key(ctx, mode, extension):
 
 def _leaves_no_files(ctx, mode, extension):
     """Whether it is one of the theorem steps that --define unfiled names. Only a step with a key of `run` can be one."""
-    return mode == "run" and extension == "theorem" and "//%s:%s" % (ctx.label.package, ctx.label.name) in ctx.var.get("unfiled", "").split(",")
+    return "answers" not in ctx.var and mode == "run" and extension == "theorem" and "//%s:%s" % (ctx.label.package, ctx.label.name) in ctx.var.get("unfiled", "").split(",")
 
 def actions_for(ctx, extension = None):
     """Gives `ctx.actions`, or a stand-in whose `run` and `run_shell` go through checked.sh.
@@ -101,7 +101,9 @@ def actions_for(ctx, extension = None):
     has_key = _has_key(ctx, mode, extension)
     is_ours = ctx.label.repo_name == Label("//:checked").repo_name
     receipt = ["--begun", ctx.var["begun"]] if "begun" in ctx.var and mode != "take" else []
-    if not has_key and not (receipt and is_ours and (not extension or extension in _PROOFS)):
+    if "answers" in ctx.var and is_ours and extension == "verdict":
+        receipt = ["--begun", ctx.var["answers"] + "/verdicts"]
+    elif not has_key and not (receipt and is_ours and (not extension or extension in _PROOFS)):
         return ctx.actions
     compiler = mode in ["compiler", "compiler+share"] and ctx.label.package.startswith("compiler/")
 
