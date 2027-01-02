@@ -1,52 +1,38 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# Disposable. No output may supply a run.
 name: Diff
-
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
-
 permissions:
   contents: read
-
-defaults:
-  run:
-    shell: bash
-
+  actions: read
 jobs:
-  diff:
+  map:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 12
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Plant bad inputs and bad counts
+        run: python3 -B -m unittest discover -s tools/dev -p test_input_map.py
+      - name: Map this checkout twice
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: difference
-          path: difference
+          python3 -B tools/ci/input_map.py list first.json
+          python3 -B tools/ci/input_map.py list second.json
+          cmp first.json second.json
+          sha256sum first.json
+          python3 -B tools/ci/input_map.py host host.json
+          test -s host.json
+          python3 -B tools/ci/input_map.py host again.json
+          cmp host.json again.json
+          python3 -B - <<'PY'
+          import json
+          with open('host.json') as f:
+              host = json.load(f)
+          with open('first.json') as f:
+              index = json.load(f)
+          assert set(host['cpu']) == {'model name', 'model', 'cpu family', 'stepping'}
+          assert len(index['wide']) and set(index['wide']) <= index['targets'].keys()
+          assert host['processors'] and 'NPROC' in host['requirements']['limits']
+          print('Mapped', len(index['targets']), 'targets,', len(index['wide']), 'feature tests')
+          PY
