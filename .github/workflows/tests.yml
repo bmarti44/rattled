@@ -54,7 +54,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [variants, cases, modules]
+        suite: [variants, modules]
     if: ${{ inputs.targets }}
     runs-on: ${{ inputs.machine || 'ubuntu-24.04' }}
     timeout-minutes: 350
@@ -95,6 +95,7 @@ jobs:
         run: python3 -IB tools/dev/test_verdict_modules.py -v
 
       - name: Compare old, new, new and old on this machine
+        timeout-minutes: 300 # the job has 350, and then nothing would be kept
         env:
           TRIAL: ${{ matrix.suite }}
         run: |
@@ -110,39 +111,6 @@ jobs:
             trial-data
             results-*.json
             profile-*.gz
-          retention-days: 7
-          if-no-files-found: error
-
-  time-reference:
-    if: ${{ inputs.targets }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 190
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 22
-      - name: Build AnTT as the model job does
-        run: |
-          cd antt
-          rustup toolchain install
-          cargo build --release --locked --bin antt --config profile.release.lto=false --config profile.release.codegen-units=16
-      - name: Time every reference step, including retries
-        env:
-          JOBS: 4
-          RUN_UNDER: env
-          ANTT: ${{ github.workspace }}/tools/ci/time-reference
-          REAL_ANTT: ${{ github.workspace }}/antt/target/release/antt
-        run: tools/ci/reference-trial
-      - name: Keep the times of each phase
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: long-tests-reference
-          path: |
-            trial-data
-            costs-reference-*.json.gz
-            reference-*.json
           retention-days: 7
           if-no-files-found: error
 

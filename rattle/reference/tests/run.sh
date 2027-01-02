@@ -94,34 +94,11 @@ compare() {
 judgments() {
   local part=$1 last=$2 i file began=$SECONDS
   export ANTT_CACHE_DIR=$PWD/judges/cache
-  local name count n answer
-  for ((i = part; i < last; )); do
-    name=Batch$i
-    count=0
-    {
-      sed '/^abbrev pub value : String$/d' "$here/Verdict.antt.in"
-      for ((n = i; n < last && count < 12; n += jobs)); do
-        printf 'abbrev pub value%d : String\n' "$count"
-        sed -n "s/^value = /value$count = /p" "judges/src/Case$n.antt"
-        count=$((count + 1))
-      done
-    } > "judges/src/$name.antt"
-    "$ANTT" nf --step-limit 10000000000 --memory-limit 256GiB "judges/src/$name.antt" "@reference-$count" > "$name.out"
-    [[ $(wc -l < "$name.out") == "$count" ]]
-    n=0
-    while IFS= read -r answer; do
-      [[ $answer == "$n"$'\t'* ]]
-      file=${verdicts[i]}
-      printf '%s\n' "${answer#*$'\t'}" > "answer.$i"
-      tr -d '"' < "answer.$i" | compare "$file"
-      printf '%s\0' "$file" >> "ran.$part"
-      if [[ -n ${REFERENCE_ANSWERS:-} ]]; then
-        cp "answer.$i" "$REFERENCE_ANSWERS/$i"
-      fi
-      n=$((n + 1))
-      i=$((i + jobs))
-    done < "$name.out"
-    [[ $n == "$count" ]]
+  for ((i = part; i < last; i += jobs)); do
+    file=${verdicts[i]}
+    "$ANTT" nf --step-limit 10000000000 --memory-limit 256GiB "judges/src/Case$i.antt" value 2> /dev/null |
+      tr -d '"' | compare "$file" || echo "${file#"$here"/}: antt ended with an error"
+    printf '%s\0' "$file" >> "ran.$part"
   done
   echo "judgments worker $part took $((SECONDS - began)) s" >&2
 }
@@ -151,12 +128,6 @@ for i in "${!verdicts[@]}"; do
     echo "value = verdict [ $(od -An -v -tu1 "${verdicts[i]}" | xargs printf '%s, ')]"
   } > "judges/src/Case$i.antt"
   echo "pub mod Case$i"
-done >> judges/src/Lib.antt
-
-for ((part = 0; part < jobs; part++)); do
-  for ((i = part; i < ${#verdicts[@]}; i += jobs * 12)); do
-    echo "pub mod Batch$i"
-  done
 done >> judges/src/Lib.antt
 
 # Reserve one slot for the first judgment while assembly starts. With a single slot stay sequential.

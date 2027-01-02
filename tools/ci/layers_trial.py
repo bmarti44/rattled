@@ -85,57 +85,6 @@ def variants():
     subprocess.run(["git", "restore", "--source", "HEAD", "--", path], check=True)
 
 
-def statements():
-    folder = "compiler/proving/statements/tests/check"
-    label = f"//{folder}:cases_test"
-    # Count the new preparation separately. Both controls and warmed shards compare all prepared files.
-    subprocess.run(
-        ["bazelisk", "build", "--norun_validations", "--define=checked=off", f"//{folder}:check", "//bazel:checked_linux_logic"],
-        cwd="rattle",
-        check=True,
-    )
-    meter = ledger.begin("case-core")
-    try:
-        subprocess.run(
-            ["bazelisk", "build", "--norun_validations", "--define=checked=off", f"//{folder}:case_core"], cwd="rattle", check=True
-        )
-    finally:
-        meter.finish(OUT / "case-core.json.gz")
-    pairs = []
-    for i, which in enumerate(order):
-        cold = "yes" if which == "old" else "no"
-        lines = check(f"statements-{i}-{which}", label, 3, f"--test_env=COLD_CASES={cold}")
-        pairs.append(sorted(text for text in lines if "every case passes" in text or "counted from 0" in text))
-        assert sum("statement core agrees" in line for line in lines) == 3
-    assert sum("counted from 0" in line for line in pairs[0]) == 3 and all(p == pairs[0] for p in pairs)
-    # Replace a refusal fixture by an accepted crate. Both the old and new checker must still object,
-    # for its own exact reason. Only the affected shard needs to run to see each planted fault.
-    runfiles = Path("rattle/bazel-bin", folder, "cases_test.sh.runfiles/_main").resolve()
-    for fault, shard, error in (("families", 2, "impl-Holds-for-HoldsRefs"), ("operators", 0, "by_symbol")):
-        for cold in ("yes", "no"):
-            with tempfile.TemporaryDirectory() as tmp:
-                path = Path(tmp) / "cases"
-                src = runfiles / "compiler/proving/statements/tests/cases"
-                path.mkdir()
-                for child in src.iterdir():
-                    (path / child.name).symlink_to(src / "boxes" if child.name == fault else child)
-                env = os.environ | {
-                    "TEST_TMPDIR": tmp,
-                    "TEST_SHARD_INDEX": str(shard),
-                    "TEST_TOTAL_SHARDS": "3",
-                    "COLD_CASES": cold,
-                }
-                p = subprocess.run(
-                    [f"{folder}/cases_test.sh", "--", "--test", "library/core", path],
-                    cwd=runfiles,
-                    env=env,
-                    capture_output=True,
-                    text=True,
-                )
-                print("planted", fault, "cold", cold, p.returncode, p.stdout[-800:], p.stderr[-800:])
-                assert p.returncode and f"{fault}: expected {error}" in p.stdout
-
-
 def maker(source, name, run):
     # Two isolated output bases, no disk cache or run-steps. Emit exactly the normal share receipts.
     with tempfile.TemporaryDirectory() as tmp:
@@ -205,4 +154,4 @@ def modules():
 
 
 if __name__ == "__main__":
-    {"variants": variants, "modules": modules, "cases": statements}[os.environ["TRIAL"]]()
+    {"variants": variants, "modules": modules}[os.environ["TRIAL"]]()

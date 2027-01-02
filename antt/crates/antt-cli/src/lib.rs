@@ -6353,45 +6353,6 @@ fn command(kernel: Option<kernel::Given>) -> ExitCode {
                     },
                 )
             };
-            // Trial only. Each named judgment still opens a separate normal form task
-            // with this command's exact limits. No concatenating the terms under one limit.
-            if cmd == "nf"
-                && let Some(count) = name
-                    .as_deref()
-                    .and_then(|n| n.strip_prefix("@reference-"))
-                    .and_then(|n| n.parse::<usize>().ok())
-            {
-                let checked = match checked_or_refused(&file, &src, opts, &jobs) {
-                    Ok(it) => it,
-                    Err(exit) => return exit,
-                };
-                if let Some(exit) = not_a_module(&file, &src, &checked) {
-                    return exit;
-                }
-                let status = exit_number(checked.verdict_were_its_axioms_accepted());
-                if status != 0 {
-                    return ExitCode::from(status);
-                }
-                for i in 0..count {
-                    let asked = format!("value{i}");
-                    let Ok((answer, left)) = value(&checked, &asked) else {
-                        say(format_args!("{file}: no normal form of {asked}"));
-                        return ExitCode::FAILURE;
-                    };
-                    if checked.has_missed()
-                        || matches!(left, Left::AtALimit { .. })
-                        || answer.len() > most
-                        || answer.contains(['\n', '\t'])
-                    {
-                        say(format_args!(
-                            "{file}: incomplete or multiline answer for {asked}"
-                        ));
-                        return ExitCode::FAILURE;
-                    }
-                    out.line(format_args!("{i}\t{answer}"));
-                }
-                return ExitCode::SUCCESS;
-            }
             let mut by_need = None;
             let serves = &mut |checked: &Checked| {
                 let of = name.as_deref().filter(|_| alone == Some(Wanted::Value));
