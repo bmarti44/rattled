@@ -89,7 +89,7 @@ def checked(it):
     return it
 
 
-def parse(file):
+def parse(file, *, verdict=False):
     if file.is_symlink() or not file.is_file():
         raise ValueError("no file")
     number, _, what = file.name.partition(".")
@@ -100,12 +100,26 @@ def parse(file):
     if any(end) or len(outputs) != len(lines):
         raise ValueError("it has no end, or one file twice")
     modules = {"-": ""}.get(modules, modules or "none")
-    return checked(Step(number, what, configuration, step, key, archive, outputs, modules=modules))
+    it = Step(number, what, configuration, step, key, archive, outputs, modules=modules)
+    if not verdict:
+        return checked(it)
+    if not (
+        NAME.fullmatch(file.name)
+        and what in ("began", "made")
+        and CONFIGURATION.fullmatch(configuration)
+        and step.endswith(".verdict")
+        and step in outputs
+        and not (key or archive or modules)
+        and all(name and not name.startswith("/") and ".." not in name.split("/") for name in outputs)
+        and all((HASH.fullmatch(value) if what == "made" else not value) for value in outputs.values())
+    ):
+        raise ValueError("bad verdict receipt")
+    return it
 
 
-def read(rattle):
+def read(rattle, *, verdicts=None):
     """Each step of this job, and what is wrong with its receipts."""
-    found, steps, errors, folder = {}, [], [], rattle / BEGUN
+    found, steps, errors, folder = {}, [], [], verdicts if verdicts is not None else rattle / BEGUN
     try:
         if folder.is_symlink():
             raise OSError(f"{folder} is a link")
@@ -113,7 +127,7 @@ def read(rattle):
             if file.name.startswith("new."):  # the step was stopped before it had written it
                 continue
             try:
-                it = parse(file)
+                it = parse(file, verdict=verdicts is not None)
                 found.setdefault(it.id, {})[it.what] = it
             except (OSError, ValueError) as why:
                 errors.append(f"unreadable receipt {file.name}. {why!r}")
