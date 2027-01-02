@@ -7,6 +7,7 @@ import fnmatch
 import functools
 import gzip
 import hashlib
+import importlib.util
 import io
 import itertools
 import json
@@ -2645,11 +2646,53 @@ esac
         sizes = {"programs": 12, "others": 3, "variants": 3}
         self.assertEqual(parts, [f"{group} {part}/{size}" for group, size in sizes.items() for part in range(1, size + 1)])
         self.assertIn('"rattle/$TESTS/run.py" "${words[@]}"', job)
-        # These machines allow no small disks, and the job turns no switch for them. So the test there is told, and run.py says so.
-        self.assertNotIn("apparmor", job)
-        told = '    if WITH_DISKS in rest:\n        options.append("--test_env=WITHOUT_DISKS=1")\n        print('
-        self.assertEqual(run.count(told), 1)
-        self.assertEqual(run.count("WITHOUT_DISKS"), 1)
+        self.assertNotIn("apparmor", job)  # so each machine there allows what it allows, and run.py asks it
+
+    def test_arm64_leaves_out_small_disks_only_where_the_machine_allows_none(self):
+        spec = importlib.util.spec_from_file_location("on_arm64", CI.parents[1] / "rattle/targets/aarch64-linux/tests/run.py")
+        runner = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(runner)
+        disks, other = "//tests/release:kept_in_full_test", "//tests/release:run_test"
+        declared = (CI.parents[1] / "rattle/tests/release/BUILD.bazel").read_text(encoding="utf-8")
+        self.assertIn(f'("{disks.partition(":")[2]}", "enormous", ["all"], ', declared)
+        always = ["--norun_validations", "--test_timeout=3600,3600,10800,14400"]
+        for labels, refuses, told in (
+            ([disks, other], False, False),
+            ([disks, other], True, True),
+            ([disks, other], None, True),  # it has no such command
+            ([other], True, False),
+        ):
+            with self.subTest(labels=labels, refuses=refuses), tempfile.TemporaryDirectory() as folder:
+                root, given = Path(folder), []
+                (root / "sh").symlink_to(shutil.which("sh"))
+                if refuses is not None:
+                    (root / "unshare").write_text(
+                        f'#!/bin/sh\necho "$*" >> "{root}/asked"\nexit {int(refuses)}\n', encoding="utf-8"
+                    )
+                    (root / "unshare").chmod(0o755)
+                rules = [{"rule": {"name": label, "ruleClass": "logic_test", "attribute": []}} for label in (*labels, runner.LONG)]
+
+                def test(chosen, *options, given=given):
+                    if chosen:
+                        given.append((chosen, options))
+                    return {label: {"status": "PASSED", "runs": 1} for label in chosen}
+
+                with (
+                    mock.patch.dict(os.environ, PATH=folder, GITHUB_STEP_SUMMARY=f"{root}/summary"),
+                    mock.patch.multiple(runner, ON_MACOS=False, FEWER={}, test=test, Path=root.__truediv__),
+                    mock.patch.object(runner, "missing", return_value=({}, ())),
+                    mock.patch.object(runner, "take"),
+                    mock.patch.object(runner, "query", return_value=[json.dumps(rule) for rule in rules]),
+                    contextlib.redirect_stdout(io.StringIO()),
+                    self.assertRaises(SystemExit) as ended,
+                ):
+                    runner.main("others", "1/1")
+                self.assertFalse(ended.exception.code)
+                self.assertEqual(given, [(labels, (*(["--test_env=WITHOUT_DISKS=1"] if told else []), *always))])
+                said = f"{disks} left out its small disks, since this machine lets nobody make one\n"
+                self.assertEqual(said in (root / "summary").read_text(encoding="utf-8"), told)
+                if refuses is not None and disks in labels:
+                    self.assertEqual((root / "asked").read_text(encoding="utf-8"), "--user --map-root-user --mount true\n")
 
     def test_a_trial_allows_small_disks_only_for_the_test_that_makes_them(self):
         """Bazel takes another sandbox once a user may make file systems, and a machine of our own would stay so."""

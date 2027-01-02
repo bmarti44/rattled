@@ -132,7 +132,7 @@ OTHER_TARGETS = (
 # tests, so anything else that needs such a machine stays in the list here, where Bazel says that it can't build it.
 ONLY_ARM64 = "kind('_test rule$', attr(target_compatible_with, 'cpu:aarch64', //...))"
 # This one takes eleven minutes, and `kept_test` has the most important of its cases. The workflow macOS runs it each week and
-# before each release, and ARM64 Linux before each release, without its small disks.
+# before each release, and ARM64 Linux before each release, without its small disks if the machine allows none.
 WEEKLY = ("//tests/release:kept_in_full_test",)
 
 
