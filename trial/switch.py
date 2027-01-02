@@ -23,7 +23,8 @@ def pair(root):
         assert head==previous and other!=body
         select="""        static OLD: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
             let old = std::env::var_os("ENGINE_SIDE").as_deref() == Some(std::ffi::OsStr::new("L"));
-            eprintln!("engine-path NAME {}", if old { "old" } else { "new" });
+            // In one write, since another thread can have something to say as well.
+            eprint!("{}", if old { "engine-path NAME old\\n" } else { "engine-path NAME new\\n" });
             old
         });
         if *OLD {
@@ -71,4 +72,5 @@ fn trial_pages() -> bool {
 """)
 
 if __name__=='__main__':
-    {'levels':pair,'pages':pages}[sys.argv[1]](Path(sys.argv[2]))
+    pair(Path(sys.argv[1]))
+    pages(Path(sys.argv[1]))

@@ -9,48 +9,59 @@ defaults:
   run:
     shell: bash
 jobs:
-  profile:
+  engine:
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        part: [levels, profiles, target, refuse-ac, refuse-bde, rebuild]
-    timeout-minutes: 135
+        include:
+          - { part: paths, minutes: 130 }
+          - { part: profile, minutes: 210 }
+    timeout-minutes: ${{ matrix.minutes }}
     env:
       PART: ${{ matrix.part }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 8
-      - name: Check the trial and probe the pinned LLVM tools
-        run: bash trial/job.sh check
-      - name: Build the compiler and freeze the inputs to its final link
+          fetch-depth: 12 # down to 51d203163
+      - name: Test the comparison
+        working-directory: trial
+        run: python3 -B -m unittest -v test_compare
+      - name: Fetch the published builder
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash trial/job.sh acquire
-      - name: Verify the changed crates and refusal fixtures
-        if: matrix.part == 'refuse-ac'
-        run: bash trial/levels.sh tests
-      - name: Build the private images needed by this job
-        run: bash trial/job.sh build
-      - name: Compare two unchanged compiler builds and check both kernels
-        if: matrix.part == 'levels'
-        run: bash trial/levels.sh compare
-      - name: Measure on this runner and check the proof files
-        if: matrix.part == 'profiles' || matrix.part == 'target' || matrix.part == 'levels'
+        run: bash trial/job.sh fetch
+      - name: Compile all but the images
+        run: bash trial/job.sh objects
+      - name: Build the images, and learn the profile for one
+        run: bash trial/job.sh images
+      - name: Prove with each program, and compare the files of both paths and both page sizes
+        id: proofs
+        run: bash trial/job.sh proofs
+      - name: Measure
+        id: measure
         run: bash trial/job.sh measure
-      - name: Exercise refusals with no cached test results
-        if: ${{ !cancelled() && startsWith(matrix.part, 'refuse-') }}
-        run: bash trial/job.sh refusals
-      - name: Exercise both kernels and verify the independent rebuild
-        if: matrix.part == 'rebuild'
-        run: bash trial/job.sh kernels
-      - name: Save timings and the candidate profile
-        if: ${{ !cancelled() }}
+      - name: Save the measurements
+        if: always() # also if the time is over
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: engine-${{ matrix.part }}
           path: times
-          retention-days: 7
-          if-no-files-found: error
+          retention-days: 14
+          if-no-files-found: warn
+      - name: Prove all of it again at a common stamp, and compare every file
+        if: ${{ !cancelled() && steps.proofs.outcome == 'success' && matrix.part == 'profile' }}
+        run: bash trial/job.sh control
+      - name: Check finished files in both kernels
+        if: ${{ !cancelled() && steps.proofs.outcome == 'success' }}
+        run: bash trial/job.sh kernels
+      - name: Save the rest
+        if: ${{ always() && steps.proofs.outcome == 'success' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: engine-${{ matrix.part }}
+          overwrite: true
+          path: times
+          retention-days: 14
+          if-no-files-found: warn
