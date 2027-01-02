@@ -601,8 +601,8 @@ def list_of(path):
 
 
 def share_of(words):
-    share = re.fullmatch(r"([1-9][0-9]?)/([1-9][0-9]?)", words)
-    return (int(share[1]), int(share[2])) if share and int(share[1]) <= int(share[2]) else None
+    share = re.fullmatch(r"([1-9])/([1-9])", words)
+    return (int(share[1]), int(share[2])) if share and share[1] <= share[2] else None
 
 
 def needs(argv):
@@ -966,7 +966,7 @@ def cases():
             "only the share with the failing program fails",
             sorted(s for s, _ in shares) == [0, 1],
         )
-        for share in ("0/2", "3/2", "1", "2/2"):
+        for share in ("0/2", "3/2", "1", "2/2", "1/10", "25/25"):
             expect(
                 "a share that there is not, or that is empty: status 2",
                 outcome([ok], "--share", share)[0] == 2,

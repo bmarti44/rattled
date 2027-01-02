@@ -87,8 +87,8 @@ for arg in "$@"; do
     --kernel) KERNEL=1 ;;
     --part=[1-9]) PART=${arg#*=} ;;
     --part=[1-9]/[1-9]) PART=${arg:7:1} PARTS=${arg:9} ;;
-    --job=programs/[1-9] | --job=programs/[1-9][0-9]) JOB=${JOB:+$JOB and }programs TAKERS=${arg#*/} ;;
-    --job=checks-[12] | --job=tests-[1-9]/[1-9] | --job=tests-[1-9]/[1-9][0-9] | --job=tests-[1-9][0-9]/[1-9][0-9]) JOB=${JOB:+$JOB and }${arg#*=} ;;
+    --job=programs/[1-9]) JOB=${JOB:+$JOB and }programs TAKERS=${arg#*/} ;;
+    --job=checks-[12] | --job=tests-[1-9]/[1-9]) JOB=${JOB:+$JOB and }${arg#*=} ;;
     --handed=?*) HANDED=${arg#*=} ;;
     -*)
       echo "devloop.sh: unknown option $arg (there are five: --landing, --kernel, --part=K/N, --job=JOB and --handed=FOLDER)" >&2

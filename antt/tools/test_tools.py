@@ -843,8 +843,6 @@ class Division(unittest.TestCase):
             ([], "--ignored", ""),
             (["--landing"], "--without", ""),
             (["--part=2/3"], "--ignored", "--share 2/2 "),
-            (["--job=tests-9/25", "--handed=folder"], "--ignored", "--share 9/25 "),
-            (["--job=tests-25/25", "--handed=folder"], "--ignored", "--share 25/25 "),
             *([[f"--job=tests-{part}/3", "--handed=folder"], "--ignored", f"--share {part}/3 "] for part in (1, 2, 3)),
         ):
             with self.subTest(arguments):
@@ -957,6 +955,9 @@ class Division(unittest.TestCase):
         for arguments in (
             ["--job=checks-3"],
             ["--job=programs/3"],
+            ["--job=programs/25", "--handed=folder"],
+            ["--job=tests-9/25", "--handed=folder"],
+            ["--job=tests-25/25", "--handed=folder"],
             ["--job=programs", "--handed=folder"],
             ["--job=tests-1/3"],
             ["--job=checks-1", "--handed=file"],
