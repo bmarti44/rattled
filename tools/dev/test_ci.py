@@ -3556,17 +3556,27 @@ esac
         both = {
             f"{run}{end}": text for run in ("one", "other") for end, text in (("", "program"), (".status", "0"), (".rest", "said"))
         }
+        nothing, refused = {"one": None, "other": None}, {"one.status": "7", "other.status": "7"}
         for change, older, same in (
-            ({}, (), True),
-            ({"one": None, "other": None}, (), True),
-            ({"one": None}, (), False),
-            ({"other": None}, (), False),
-            ({"other": "another"}, (), False),
-            ({"other.status": "7"}, (), False),
-            ({"other.status": None}, (), False),
-            ({"other.rest": "other words"}, (), False),
-            ({}, ("other",), False),  # from an earlier run
-            ({}, ("one", "other"), False),
+            ({}, (), "both pass"),
+            (nothing | refused, (), "both are refused"),
+            (nothing, (), None),
+            (refused, (), None),
+            (nothing | {"other.status": "7"}, (), None),
+            (nothing | refused | {"other.status": "1"}, (), None),
+            (nothing | refused | {"other.rest": "other words"}, (), None),
+            (refused | {"one": None}, (), None),
+            (refused | {"other": None}, (), None),
+            ({"one": None}, (), None),
+            ({"other": None}, (), None),
+            ({"other": "another"}, (), None),
+            ({"one.status": "7"}, (), None),
+            ({"other.status": "7"}, (), None),
+            ({"other.status": None}, (), None),
+            (nothing | {"one.status": None, "other.status": None}, (), None),
+            ({"other.rest": "other words"}, (), None),
+            ({}, ("other",), None),  # from an earlier run
+            ({}, ("one", "other"), None),
         ):
             with self.subTest(change=change, older=older), tempfile.TemporaryDirectory() as folder:
                 for name, text in (both | {"one.began": "", "other.began": ""} | change).items():
@@ -3574,9 +3584,57 @@ esac
                         Path(folder, name).write_text(text, encoding="utf-8")
                         when = 2 if name.endswith(".began") else 1 if name in older else 3
                         os.utime(Path(folder, name), (when, when))
-                command = ["bash", "-euo", "pipefail", "-c", f"{alike[0]}alike one other"]
-                ended = subprocess.run(command, cwd=folder, capture_output=True, text=True)
-                self.assertEqual(ended.returncode == 0, same, ended)
+                for words, expected in (("one other", "both pass"), ("one other refused", "both are refused")):
+                    command = ["bash", "-euo", "pipefail", "-c", f"{alike[0]}alike {words}"]
+                    ended = subprocess.run(command, cwd=folder, capture_output=True, text=True)
+                    self.assertEqual(ended.returncode == 0, same == expected, (words, ended))
+
+    def test_the_release_cache_test_takes_no_missing_programs_for_equal(self):
+        """Its real comparisons, with runs that end in each way. Only one way is right: for most, that both make a program."""
+        script = (CI.parents[1] / "rattle/tests/release/kept.sh").read_text(encoding="utf-8")
+
+        def part(pattern):
+            found = re.findall(f"^{pattern}", script, re.MULTILINE | re.DOTALL)
+            self.assertEqual(len(found), 1, pattern)
+            return found[0]
+
+        functions = "".join(part(rf"{name}\(\) \{{\n.*?\n\}}\n") for name in ("wrong", "alike", "same", "edited", "one", "two"))
+        stand_ins = """
+            set -euo pipefail
+            failed=0 all=1
+            again() { mkdir -p programs; }
+            apply() { :; }
+            uname() { echo x86_64; }
+            run() {
+              local ends=$SECOND
+              [[ $1 != clean* ]] || ends=$FIRST
+              touch -t 200001010000 "$1.began"
+              case $ends in passes) echo 0 ;; *) echo "${ends##* }" ;; esac > "$1.status"
+              [ "$ends" != passes ] || echo program > "$1"
+              echo said | tee "$1.rest" "$1.said" "$1.time" > words
+              echo 0 > "$1.made"
+              [[ $1 = clean* ]] && echo no > "$1.took" || echo yes > "$1.took"
+            }
+            run clean
+        """
+        kills = "after runs that were killed at some moment"
+        ways = ("passes", "nothing with 0", "nothing with 7")
+        cases = {
+            "-O3": (part(r'\[ "\$\(uname -m\)" != x86_64 \] \|\| \{\n.*?\n\}\n'), "passes"),
+            "killed": (part(rf"run kept\nalike [^\n]* \|\| wrong '{kills}'\n"), "passes"),
+            "four": (part(r'for it in 1 2 3 4; do run "side\$it" & done\nwait\nfor [^\n]*\n'), "passes"),
+            "two": ("run clean1\nrun clean2\ntwo\n", "passes"),
+            "one": ("one title yes\n", "passes"),
+            "an edit that passes": ("edited title - -\n", "passes"),
+            "an edit that doesn't": ("edited title said -\n", "nothing with 7"),
+        }
+        for (name, (lines, right)), first, second in itertools.product(cases.items(), ways, ways):
+            with self.subTest(name=name, first=first, second=second), tempfile.TemporaryDirectory() as folder:
+                command = ["bash", "-c", f"{functions}{textwrap.dedent(stand_ins)}{lines}exit $failed\n"]
+                environment = {"PATH": os.environ["PATH"], "FIRST": first, "SECOND": second}
+                ended = subprocess.run(command, cwd=folder, env=environment, capture_output=True, text=True)
+                self.assertEqual(ended.returncode, int((first, second) != (right, right)), ended)
+                self.assertEqual("WRONG: " in ended.stdout, ended.returncode == 1, ended)
 
     def test_the_faults_plant_a_program_that_rattle_run_deletes(self):
         # Only a release runs all of faults.sh. Here a compiler that makes one program, or none, takes the real one's place.

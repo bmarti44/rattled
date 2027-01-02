@@ -108,16 +108,22 @@ run() {
   grep -v -e "$takes" -e "$leaves" "$1.said" > "$1.rest" || true
 }
 
-# alike ONE OTHER: both runs end, say and make the same, and no program there is from an earlier run.
+# alike ONE OTHER [refused]: both runs pass, and say and make the same. With `refused` both fail, say the same and make nothing.
 alike() {
   local it
-  for it in "$1" "$2"; do [ ! -e "$it" ] || [ "$it" -nt "$it.began" ] || { echo "$it is from an earlier run"; return 1; }; done
-  cmp "$1.status" "$2.status" && cmp "$1.rest" "$2.rest" && if [ -e "$1" ]; then cmp "$1" "$2"; else [ ! -e "$2" ]; fi
+  for it in "$1" "$2"; do
+    if [ "${3:-}" = refused ]; then
+      [ "$(< "$it.status")" != 0 ] && [ ! -e "$it" ] || { echo "$it should be refused, and make no program"; return 1; }
+    else
+      [ "$(< "$it.status")" = 0 ] && [ "$it" -nt "$it.began" ] || { echo "$it should pass, and make a program"; return 1; }
+    fi
+  done
+  cmp "$1.status" "$2.status" && cmp "$1.rest" "$2.rest" && { [ "${3:-}" = refused ] || cmp "$1" "$2"; }
 }
 
-# same TOOK: the runs `clean` and `kept` are alike, and the second took files or didn't.
+# same TOOK [refused]: the runs `clean` and `kept` are alike, and the second took files or didn't.
 same() {
-  alike clean kept || { wrong 'it is otherwise than from nothing'; head -c 3000 kept.said; }
+  alike clean kept "${2:-}" || { wrong 'it is otherwise than from nothing'; head -c 3000 kept.said; }
   [ "$(< clean.took)" = no ] || wrong '--disk-cache=off took something'
   [ "$(< kept.took)" = "$1" ] || wrong "whether it took files: $(< kept.took)"
   echo "$(< clean.time) from nothing, $(< kept.time) now, took files: $(< kept.took), made: $(< kept.made) of $(< clean.made)," \
@@ -137,7 +143,7 @@ edited() {
   rm -f clean kept
   run clean --disk-cache=off
   run kept
-  same yes
+  same yes "$([ "$2" = - ] || echo refused)"
   if [ "$2" = - ]; then
     [ "$(< clean.status)" = 0 ] || { wrong refused; head -c 3000 clean.said; }
   elif [ "$(< clean.status)" = 0 ] || ! grep -qF -- "$2" clean.said; then
@@ -148,7 +154,7 @@ edited() {
 
 # What is kept, and in which folder, since the same files can be kept anew.
 sum() { (cd "$state/.." && stat -c %i state && find . -type f -exec sha256sum {} + | LC_ALL=C sort); }
-# one TITLE TOOK [OPTION...]: one more run, of which AFTER may change something.
+# one TITLE TOOK [OPTION...]: one more run that passes, of which AFTER may change something.
 one() {
   echo "== $1"
   run kept "${@:3}"
@@ -638,7 +644,7 @@ back_again() {
     [ -n "$wait" ] || [ $kept_some = yes ] || { wrong 'with the other files it should have passed'; head -c 3000 swapped.said; }
     echo "== $1 is another one ${wait:+for the first $wait s }while the step reads"
     run kept
-    same $kept_some
+    same $kept_some refused
   done
 }
 again
@@ -714,7 +720,9 @@ warm
 PUT="$to_other $own/library" changed 'the library is another one from then on' yes
 rm -f clean kept
 run clean --disk-cache=off
-one 'the next run, with that library' no
+echo '== the next run, with that library' # with which the functions are proved, and the program is refused after that
+run kept
+same no refused
 eval "$to_own $own/library"
 warm
 PUT="$to_other $own/library" BACK="$to_own $own/library" changed 'the library is another one while the step reads' yes
@@ -743,7 +751,7 @@ during() {
 keeps_nothing() { ! ls -d "$kept"/*/state 2> /dev/null || wrong 'it kept the files of the other library'; }
 for back in true "$move_back"; do
   during "the link to the release moves meanwhile, then: $back" "$move_there" "$back"
-  alike clean swapped || wrong 'it went by the library to which the link moved'
+  alike clean swapped refused || wrong 'it went by the library to which the link moved'
   keeps_nothing
   eval "$move_back"
 done
@@ -755,7 +763,7 @@ script=release/lax during 'the same without its real path, and the link comes ba
 ls -d "$kept"/*/state || wrong 'it should have kept the files of the other library'
 echo '== and AnTT tells these files from those of the own library'
 script=release/lax run kept
-same yes
+same yes refused
 # Each of these brings in the library with which the program passes, and puts the own one back. Without the rule, the first run
 # keeps the files of the other library under the key of the own one, and the next run takes them.
 mkdir others
@@ -773,7 +781,9 @@ for it in links folders targets; do
   without "${rule[@]}"
   script=release/lax during 'the same without that rule' "$put" "$back"
   ls -d "$kept"/*/state || wrong 'without that rule it should have kept the files of the other library'
-  one 'and after it, AnTT tells these files from those of the own library' $took
+  echo '== and after it, AnTT tells these files from those of the own library'
+  run kept
+  same $took refused
 done
 again
 run clean --disk-cache=off
