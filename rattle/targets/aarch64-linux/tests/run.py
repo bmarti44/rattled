@@ -81,8 +81,8 @@ AS_PROVED = (
 )
 # On one machine this takes three hours.
 LONG = "//tests/programs:variants_test"
-# It makes small disks, which Ubuntu allows only after a switch that would also give Bazel another sandbox. The workflow macOS
-# runs the test with them, on x86-64.
+# It makes small disks. Some machines let nobody do that, such as those with Ubuntu 24.04 as it comes, and there it has to be told.
+# The workflow macOS always runs it with them, on x86-64.
 WITH_DISKS = "//tests/release:kept_in_full_test"
 IN_ORDER = "//targets/aarch64-linux/tests/in_order:in_order"
 TIMES = 200
@@ -160,6 +160,11 @@ def without_verdicts():
     # A program without a verdict says why it ends, in words that differ. One with axioms still gets a proof, and says nothing.
     silent = '"//tests:silent.txt" if kwargs.get("proved", True)'
     change("tests/defs.bzl", silent, silent.replace(" if", ' if kwargs.get("axioms") else None if', 1))
+
+
+def allows_disks():
+    """Whether anybody may make a file system of their own here. kept.sh asks the same."""
+    return run(["sh", "-c", "unshare --user --map-root-user --mount true"], capture_output=True).returncode == 0
 
 
 def get_gnu(install=True):
@@ -458,9 +463,8 @@ def main(group, which_part):
     print(f"== {len(expected)} tests", flush=True)
     proofs = [label for label in expected if rules[label]["ruleClass"] in PROOFS]
     rest = [label for label in expected if label not in proofs]
-    if WITH_DISKS in rest:
+    if no_disks := WITH_DISKS in rest and not allows_disks():
         options.append("--test_env=WITHOUT_DISKS=1")
-        print(f"== {WITH_DISKS} leaves out its small disks here", flush=True)
     # The slowest program takes 19 minutes without the optimizer.
     options += ["--norun_validations", "--test_timeout=3600,3600,10800,14400"]
     found = test(proofs) | test(rest, *options)
@@ -515,6 +519,8 @@ def main(group, which_part):
     if group == "programs" and not ON_MACOS:
         lines.append("They ran as often with ordered loads")
     lines += [f"{label} ran {counts[label]} times, since it is slow" for label in threaded if label in FEWER]
+    if no_disks:
+        lines.append(f"{WITH_DISKS} left out its small disks, since this machine lets nobody make one")
     lines.append(f"{len(verified)} others can't pass, as missing.txt says")
     print("\n".join(lines))
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
