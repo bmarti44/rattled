@@ -9,17 +9,10 @@ defaults:
   run:
     shell: bash
 jobs:
-  engine:
+  profile:
     runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { part: paths, minutes: 130 }
-          - { part: profile, minutes: 210 }
-    timeout-minutes: ${{ matrix.minutes }}
-    env:
-      PART: ${{ matrix.part }}
+    # About 145 expected, with both images built twice. job.sh reads this number, and leaves the second time out if it gets late.
+    timeout-minutes: 210
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,33 +27,44 @@ jobs:
         run: bash trial/job.sh fetch
       - name: Compile all but the images
         run: bash trial/job.sh objects
-      - name: Build the images, and learn the profile for one
+      - name: Learn the profile
+        run: bash trial/job.sh learn
+      - name: Save the profile
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: engine-learned-profile
+          path: ${{ runner.temp }}/engine/learned.profdata
+          retention-days: 30
+          if-no-files-found: error
+      - name: Build the image with the profile, and today's
         run: bash trial/job.sh images
-      - name: Prove with each program, and compare the files of both paths and both page sizes
+      - name: Prove with each program
         id: proofs
         run: bash trial/job.sh proofs
       - name: Measure
-        id: measure
         run: bash trial/job.sh measure
       - name: Save the measurements
         if: always() # also if the time is over
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: engine-${{ matrix.part }}
+          name: engine-profile
           path: times
           retention-days: 14
           if-no-files-found: warn
       - name: Prove all of it again at a common stamp, and compare every file
-        if: ${{ !cancelled() && steps.proofs.outcome == 'success' && matrix.part == 'profile' }}
+        if: ${{ !cancelled() && steps.proofs.outcome == 'success' }}
         run: bash trial/job.sh control
       - name: Check finished files in both kernels
         if: ${{ !cancelled() && steps.proofs.outcome == 'success' }}
         run: bash trial/job.sh kernels
+      - name: Build both images again in the other order, if there is time
+        if: ${{ !cancelled() && steps.proofs.outcome == 'success' }}
+        run: bash trial/job.sh again
       - name: Save the rest
         if: ${{ always() && steps.proofs.outcome == 'success' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: engine-${{ matrix.part }}
+          name: engine-profile
           overwrite: true
           path: times
           retention-days: 14

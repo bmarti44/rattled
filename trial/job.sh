@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # By the Rattled project.
 # SPDX-License-Identifier: Apache-2.0
-# Two jobs, each on a disposable runner of its own. No compiler, cache, proof or profile leaves it.
-#   paths: one program that can take the old or the new bodies of the three commits (L, N), and large pages as well (E).
-#   profile: today's image (A) and the same with a profile of what it does (B). T counts for that profile.
+# One job on a disposable runner: today's image (A), and the same with a profile of what it does (B). T counts for that
+# profile. No compiler, cache or proof leaves the runner. The profile does, since it takes 48 minutes to learn.
 # Every image has the settings of 4c739ce35, whose image.sh lies beside this file. How it builds, links, proves, compares and
 # rechecks is taken from trial/twenty-image-build, which did it on such a runner (53204614019).
 set -Eeuo pipefail
@@ -11,19 +10,15 @@ trap 'echo "error: job.sh stopped at line $LINENO"' ERR
 export LC_ALL=C
 unset ANTT_CACHE_DIR ANTT RATTLED_PROOF_TIMES MAX_TYPE_DEPTH SEARCH_DEPTH MAX_MACRO_DEPTH RUN_UNDER TIME JOBS ENGINE_SIDE LLVM_PROFILE_FILE
 [[ ${GITHUB_REPOSITORY:?} == bmarti44/rattled && ${GITHUB_EVENT_NAME:?} == workflow_dispatch ]]
-[[ ${GITHUB_REF:?} == refs/heads/trial/engine-profile-2 && ${GITHUB_SHA:?} == "$(git rev-parse HEAD)" ]]
+[[ ${GITHUB_REF:?} == refs/heads/trial/engine-profile-3 && ${GITHUB_SHA:?} == "$(git rev-parse HEAD)" ]]
 [[ $(uname -sm) == 'Linux x86_64' && $(nproc) == 4 ]]
 root=$PWD lab=$PWD/trial work=${RUNNER_TEMP:?}/engine out=$PWD/times
 [[ $work =~ ^/[A-Za-z0-9_./-]+$ && $work/ != "$root/"* ]]
 git diff --exit-code --quiet HEAD --
 code=858577939b4e39d69cf86a07486a773333bdd9dd
-pages=5616965400ebaee39841da16c5fd0b20a3a9cf73
 musl=x86_64-unknown-linux-musl
-case ${PART:?} in
-    paths) first=N programs=N ;;
-    profile) first=A programs='A B' ;;
-    *) exit 2 ;;
-esac
+first=A programs='A B'
+learned=$work/learned.profdata
 measured=(//compiler/base:base //compiler/syntax:syntax //library/os:os //library/core:core
     //tests/programs/reports:reports //tests/programs/reports/never:never //tests/programs/reports:reports.baseline)
 compare() { python3 -B "$lab/compare.py" "$1" "$work" "$out" "${@:2}"; }
@@ -32,6 +27,7 @@ profdata() { "$(cd "$root/antt" && rustc --print target-libdir)/../bin/llvm-prof
 
 fetch() {
     mkdir "$out" "$work"
+    date +%s > "$work/started"
     local seed
     seed=$(gh release view toolchain --repo "$GITHUB_REPOSITORY" --json assets \
         --jq '.assets | sort_by(.createdAt)[].name | select(endswith(".sha256")) | rtrimstr(".sha256")' | tail -1)
@@ -78,7 +74,13 @@ image() (
     git archive "$rev" antt rattle/bootstrap/image rattle/bootstrap/for-musl.sh rattle/bazel/rust.bzl \
         rattle/compiler/antt-facade/src rattle/third_party/llvm-libc/bootstrap/image | tar xf - -C "$src"
     cp "$lab/image.sh" "$src/rattle/bootstrap/image.sh"
-    if [[ $arm == N ]]; then python3 -B "$lab/switch.py" "$src"; fi
+    if [[ $arm == B ]]; then
+        # It's a source of this image too. So it goes on the list and into the workspace like the others, as it would in main.
+        cp "$learned" "$src/rattle/bootstrap/image/learned.profdata"
+        echo 'rattle/bootstrap/image/learned.profdata  learned.profdata' >> "$src/rattle/bootstrap/image/sources"
+        echo "-Cprofile-use=$src/rattle/build/cargo/image/learned.profdata" >> "$dir/options"
+        cp "$dir/options" "$out/$arm.options"
+    fi
     cp rattle/build/stage2/{antt.shims,rattle.imports} "$src/rattle/build/stage2/"
     cat > "$dir/wrapper" <<'END'
 #!/usr/bin/env bash
@@ -100,6 +102,12 @@ END
         build_image
     ' - "$dir/wrapper" "$dir/target") > "$dir/log" 2>&1 || { tail -50 "$dir/log"; echo "error: no image for $arm"; exit 1; }
     grep -Ei 'profile|mismatch|out of date' "$dir/log" | head -50 > "$out/$arm.warnings" || true
+    cp "$dir/target/$musl/release/image.d" "$out/$arm.d"
+    # build_image has just held this record to the list. So the profile has to be in it, or nothing was held to it.
+    if [[ $arm == B ]] && ! grep -qF "$src/rattle/build/cargo/image/learned.profdata" "$out/$arm.d"; then
+        echo "error: Cargo's record lacks the profile"
+        exit 1
+    fi
     mv "$dir/target/$musl/release/image" "$dir/image"
     sort -u "$dir/stamps" > "$dir/source"
     [[ $(< "$dir/source") =~ ^[0-9a-f]{64}$ ]] || { echo "error: not one stamp for $arm:"; cat "$dir/source"; exit 1; }
@@ -188,34 +196,34 @@ recheck() (
 case ${1:?} in
     fetch) fetch ;;
     objects) objects ;;
-    images)
-        if [[ $PART == paths ]]; then
-            image N "$pages"
-            exit
-        fi
-        # The one that can fail in the most ways comes first.
+    learn)
         image T "$code" "-Cprofile-generate=$work/unmeasured"
         [[ -s $work/T/first.profraw ]] || { echo "error: T writes no counters when it ends"; exit 1; }
         prove T //library/std:std //tests/programs/reports:reports
         compare learn
         remove_base T
-        profdata merge -sparse -o "$work/profdata" "$work"/counters/*.profraw
-        profdata show "$work/profdata" | tee "$out/profile"
+        profdata merge -sparse -o "$learned" "$work"/counters/*.profraw
+        profdata show "$learned" | tee "$out/profile"
         rm -rf -- "$work/counters" "$work/unmeasured"
+        ;;
+    images)
+        # The one that can fail in more ways comes first.
+        image B "$code" -Cllvm-args=-pgso=false
         image A "$code"
-        image B "$code" "-Cprofile-use=$work/profdata" -Cllvm-args=-pgso=false
         if cmp -s "$work/A/image" "$work/B/image"; then echo "error: the profile changed nothing"; exit 1; fi
         ;;
     proofs)
         for arm in $programs; do prove "$arm" "${measured[@]}"; done
-        if [[ $PART == paths ]]; then
-            compare trees LNE
-        else
-            for arm in $programs; do witness inspect "$arm"; done
-        fi
+        for arm in $programs; do witness inspect "$arm"; done
         ;;
     measure)
-        compare measure "$PART"
+        compare measure profile
+        {
+            echo
+            echo '|Arm|Image, bytes|Compiler, bytes|Building the image|'
+            echo '|---|---|---|---|'
+            for arm in $programs; do echo "|$arm|$(cut -d ' ' -f 1 "$out/$arm.sizes" | paste -sd '|')|$(< "$out/$arm.time")|"; done
+        } >> "$out/summary.md"
         cat "$out/summary.md" >> "$GITHUB_STEP_SUMMARY"
         ;;
     control)
@@ -232,6 +240,30 @@ case ${1:?} in
             install -m 755 "$work/$first/base/execroot/_main/$file" "$work/core"
         )
         for arm in $programs; do recheck "$arm"; done
+        ;;
+    again)
+        # Both images once more in the other order, in folders of the same name: how long each takes, and whether the bytes are the
+        # same. Only if that leaves ten minutes, should it take a quarter longer than before.
+        limit=$(sed -n 's/^    timeout-minutes: \([0-9]*\)$/\1/p' .github/workflows/diff.yml)
+        [[ $limit =~ ^[0-9]+$ ]]
+        before=$(awk '{ sum += $1 } END { print int(sum) }' "$out/A.time" "$out/B.time")
+        left=$((limit * 60 - $(date +%s) + $(< "$work/started")))
+        if ((left < before * 5 / 4 + 600)); then
+            printf '\n%s\n' "The images weren't built again: $left s are left, and they took $before s." | tee -a "$GITHUB_STEP_SUMMARY" "$out/summary.md"
+            exit
+        fi
+        for arm in A B; do mv "$work/$arm" "$work/$arm.first"; done
+        out=$out/again
+        mkdir "$out"
+        image A "$code"
+        image B "$code" -Cllvm-args=-pgso=false
+        out=${out%/again}
+        for arm in A B; do
+            echo
+            echo "$arm again, in the other order: $(< "$out/again/$arm.time")"
+        done | tee -a "$GITHUB_STEP_SUMMARY" "$out/summary.md"
+        for arm in A B; do cmp "$work/$arm.first/image" "$work/$arm/image"; done
+        printf '\n%s\n' "Each image has the same bytes as the first time." | tee -a "$GITHUB_STEP_SUMMARY" "$out/summary.md"
         ;;
     *) exit 2 ;;
 esac

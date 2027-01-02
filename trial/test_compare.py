@@ -47,6 +47,21 @@ class Compare(unittest.TestCase):
         est = c.estimate(data, "ABBA", "AB")
         self.assertAlmostEqual(est["total"], (782 + 355.898 * 100 / 201) / sum(c.MINUTES.values()))
 
+    def test_the_table_has_processor_and_clock_time(self):
+        # B takes a tenth less of the processor and a fifth less by the clock.
+        runs = [dict(cpu=c, system=0.1, wall=w, faults=1, peak_mib=1) for c, w in [(10, 5), (9, 4), (9, 4), (10, 5)]]
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d)
+            rows = [dict(number=n, step=step, order="ABBA", runs=runs) for n in range(3) for step in c.STEPS]
+            rows += [dict(number="large", step=step, order="ABBA", runs=runs) for step in c.EXTRA]
+            (out / "runs.jsonl").write_text("".join(c.json.dumps(row) + "\n" for row in rows))
+            blocks = [{step: [run["cpu"] for run in runs] for step in c.STEPS}] * 3
+            c.write(out / "intervals.json", {"profile": c.summary(blocks, "ABBA", "AB")})
+            c.write(out / "large.json", {})
+            text = c.table(out, {"profile": "AB"})
+        self.assertIn("|profile (A to B)|-10.00%|-10.00 to -10.00%|", text)
+        self.assertIn("|profile (A to B), by the clock|-20.00%|-20.00 to -20.00%||", text)
+
     def test_interval(self):
         self.assertGreater(c.interval([0] * 18 + [4])["high"], 0.5)
         self.assertAlmostEqual(c.interval([0, 2])["high"], 13.707)

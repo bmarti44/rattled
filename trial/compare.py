@@ -307,6 +307,13 @@ def table(out, pairs):
             f"|{what} ({pairs[what][0]} to {pairs[what][1]})|{total['mean']:+.2f}%|{total['low']:+.2f} to {total['high']:+.2f}%"
             f"|{total['mean'] / 100 * sum(MINUTES.values()):+.0f} of {sum(MINUTES.values()):.0f}|"
         )
+    order, clock = rows[0]["order"], {}
+    for row in rows:
+        if row["number"] != "large":
+            clock.setdefault(row["number"], {})[row["step"]] = [run["wall"] for run in row["runs"]]
+    for what, pair in pairs.items():
+        took = summary(list(clock.values()), order, pair)["total"]
+        lines.append(f"|{what} ({pair[0]} to {pair[1]}), by the clock|{took['mean']:+.2f}%|{took['low']:+.2f} to {took['high']:+.2f}%||")
     large = json.loads((out / "large.json").read_text())
     return "\n".join([*lines, "", "Large steps, one quartet each, percent: " + json.dumps(large)])
 
