@@ -472,12 +472,32 @@ def variant_logs(events):
             yield tuple(which.get(name, 1) for name in ("run", "shard", "attempt")), lines
 
 
+def can_need(label):
+    """The words that this target can need. VARIANTS is a test for every machine, whoever says something else."""
+    return ("PASSED",) if label == VARIANTS else ("PASSED", "BUILT", NOT_RUN)
+
+
 def is_good(label, result):
-    """Whether a target has exactly the word that it needs. Older results don't say which that is, but VARIANTS is always a test."""
-    needed = "PASSED" if label == VARIANTS else result.get("hoped")
-    if needed is None:
-        return result["status"] in ("PASSED", "BUILT", NOT_RUN)
-    return result["status"] == needed or (needed == NOT_RUN and result["status"] == "PASSED")
+    """Whether a target has exactly the word that it needs. Older results don't say which that is."""
+    needed = result.get("hoped", result["status"])
+    return needed in can_need(label) and (result["status"] == needed or (needed == NOT_RUN and result["status"] == "PASSED"))
+
+
+def check_needs(needed, file):
+    """Ends with an error if this file says that a target needs a word that it can't need, before anyone uses what it says.
+
+    A reader that goes by another word for the same target, or makes one result of four shares, would lose the wrong one.
+    """
+    for label, word in needed.items():
+        if word not in can_need(label):
+            raise SystemExit(f"error: {file} says that {label} needs {word!r}, and not one of {', '.join(can_need(label))}")
+
+
+def results_in(file):
+    """What a part left. Whoever holds results against what they need takes them from here."""
+    found = json.loads(Path(file).read_text(encoding="utf-8"), object_pairs_hook=unique)
+    check_needs({label: result["hoped"] for label, result in found.items() if "hoped" in result}, file)
+    return found
 
 
 def summary(found):
@@ -519,18 +539,18 @@ def all_variants(shares):
 
 
 def lost_shards(shares):
-    """What is wrong with the shards in these results, if all are good. Those from before shards were counted name none.
+    """What is wrong with the shards of each share that passed. Any other is red by its own word, and may lack some.
 
-    `counted`, in the run itself, takes no such results.
+    Results from before shards were counted name none. `counted`, in the run itself, takes no such results.
     """
     has_any = any("shards" in share for share in shares)
-    return variant_shards.wrong_together(shares) if has_any and all(is_good(VARIANTS, share) for share in shares) else []
+    return variant_shards.wrong_together([share for share in shares if is_good(VARIANTS, share)]) if has_any else []
 
 
 def gathered(folder):
     """The results of all targets, and whether every part has some. A file's name says which part it is, and of how many."""
     paths = sorted(Path(folder).rglob("results-*-of-*.json"))
-    files = {file.stem: json.loads(file.read_text(encoding="utf-8")) for file in paths}
+    files = {file.stem: results_in(file) for file in paths}
     parts = max((int(name.rpartition("-")[2]) for name in files), default=0)
     whole = parts and all(files.get(f"results-{part}-of-{parts}") for part in range(1, parts + 1))
     # The last word counts. Prefer a concrete failure to a missing result, and either to a pass.
@@ -577,6 +597,7 @@ def counted(folder, listed):
     plan = json.loads(Path(listed).read_text(encoding="utf-8"), object_pairs_hook=unique)
     parts = dict(enumerate(plan["parts"], 1))
     targets = plan["targets"]
+    check_needs(targets, listed)
     planned_for = {label: [] for label in targets}
     for part, label in ((part, label) for part, its in parts.items() for label in its):
         planned_for.setdefault(label, []).append(part)
@@ -590,7 +611,7 @@ def counted(folder, listed):
     names = [f"results-{part}-of-{len(parts)}.json" for part in parts]
     if sorted(path.name for path in paths) != sorted(names):
         wrong.append(f"{len(names)} parts were to leave results, and these did: {', '.join(path.name for path in paths)}")
-    found = {path.name: json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique) for path in paths}
+    found = {path.name: results_in(path) for path in paths}
     for (part, its), name in zip(parts.items(), names):
         # Beside its targets a part has words for what went wrong in a build, and those are never good.
         ran = {
@@ -606,11 +627,10 @@ def counted(folder, listed):
             wrong.append(f"{label} has a result from part {part}, and is planned for {planned_for.get(label, [])}")
         if VARIANTS in ran and len(parts) > 1 and ran[VARIANTS].get("variants") != variants_of(part):
             wrong.append(f"{VARIANTS} ran in part {part} as share {ran[VARIANTS].get('variants')}")
-    shares = [its[VARIANTS] for its in found.values() if VARIANTS in its]
-    if all(is_good(VARIANTS, share) for share in shares):  # a red one lacks programs
-        has_all = len(shares) == (len(VARIANTS_PARTS) if len(parts) > 1 else 1)
-        names = variant_shards.programs() if has_all else ()
-        wrong += [f"{VARIANTS}, {it}" for it in variant_shards.wrong_together(shares, names)]
+    # A share that is red or not there is named above. It lacks programs, but says nothing of the shards of the others.
+    passed = [its[VARIANTS] for its in found.values() if VARIANTS in its and is_good(VARIANTS, its[VARIANTS])]
+    names = variant_shards.programs() if len(passed) == (len(VARIANTS_PARTS) if len(parts) > 1 else 1) else ()
+    wrong += [f"{VARIANTS}, {it}" for it in variant_shards.wrong_together(passed, names)]
     if not wrong:
         print(f"PASS {len(planned_for)} targets, and {sum(map(len, parts.values()))} results from {len(parts)} parts as listed")
         return 0

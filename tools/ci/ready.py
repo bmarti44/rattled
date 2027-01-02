@@ -38,7 +38,7 @@ from pathlib import Path, PurePosixPath
 
 import projects
 import random_tests
-from tests import NOT_RUN, REST, VARIANTS, all_variants, gathered, is_good, lost_shards, own_rest
+from tests import NOT_RUN, REST, VARIANTS, all_variants, gathered, is_good, lost_shards, own_rest, results_in
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.append(str(ROOT / "tools/dev"))
@@ -438,7 +438,7 @@ class Report:
                 return None
             number, its = re.fullmatch(r"variants-(\d+)-(\d+)", name), []
             for file in files:
-                part = json.loads(file.read_text(encoding="utf-8"))
+                part = results_in(file)
                 row.needs(part, f"{run.name} has an empty result in `{name}`")
                 found |= part
                 its += [part[VARIANTS]] if VARIANTS in part else []

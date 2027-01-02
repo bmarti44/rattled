@@ -10,6 +10,7 @@ import re
 import sys
 import tempfile
 import unittest
+from itertools import product
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -24,6 +25,7 @@ import tests as upstream  # noqa: E402
 PARTS = 17
 # What each of these needs. Two have a name that says the opposite.
 ODD = {"//odd:checks": "PASSED", "//odd:program_test": "BUILT", "//wide:x_test": upstream.NOT_RUN}
+NOBODY_NEEDS = (None, "", "FAILED", "PASSED part", "BUILT part", "FLAKY", "NO RESULT", True, 1, [], ["PASSED"], {})
 WORDS = ("PASSED", "PASSED part", "BUILT", "BUILT part", upstream.NOT_RUN, "FAILED", "FLAKY", "INCOMPLETE", "NO RESULT", "")
 
 
@@ -158,6 +160,25 @@ class Counted(unittest.TestCase):
         good[2]["says"]["programs"].remove(program)
         self.assertEqual(self.judged(), [f"{upstream.VARIANTS}, {program} ran in no share"])
 
+    def test_a_share_that_is_not_good_hides_nothing_of_the_others(self):
+        """It lacks programs, and so does the run then. But each of the others still has to have all its shards."""
+        label, its = upstream.VARIANTS, f"{upstream.VARIANTS}, share 2/4: shard 4 of 4 didn't run in run 1"
+        first, second = upstream.VARIANTS_PARTS[:2]
+        self.found[second][label]["shards"].pop()
+        self.assertEqual(self.judged()[0], its)
+        self.found[first][label]["status"] = "FAILED"
+        self.assertEqual(self.judged(), [f"{label} is FAILED in part {first} instead of PASSED", its])
+        shares = [self.found[part][label] for part in upstream.VARIANTS_PARTS]
+        self.assertEqual(upstream.lost_shards(shares), [its.removeprefix(f"{label}, ")])  # for whoever has no list
+        del self.found[first][label]
+        self.assertEqual(self.judged(), [f"{label} has no result from part {first}", its])
+        # One in a part that was to have none isn't there for whoever counts what ran.
+        self.setUp()
+        self.found[5][label] = {"status": "NO RESULT"}
+        self.assertEqual(self.judged(), [])
+        self.found[second][label]["shards"].pop()
+        self.assertEqual(self.judged()[0], its)
+
     def test_a_build_cannot_answer_for_one_of_the_four_shares(self):
         label = upstream.VARIANTS
         shares = [self.found[p][label] for p in upstream.VARIANTS_PARTS]
@@ -205,6 +226,13 @@ class Counted(unittest.TestCase):
         self.found[part]["//p007:x_test"]["status"] = upstream.NOT_RUN
         self.assertEqual(self.judged(), [f"//p007:x_test is {upstream.NOT_RUN} in part {part} instead of PASSED"])
 
+    def test_a_list_that_asks_for_a_word_no_target_can_need_is_refused(self):
+        """It isn't the fault of a part, so no part is named for it."""
+        for label, bad in product(("//p007:x_test", "//p007:program", upstream.VARIANTS), NOBODY_NEEDS):
+            said = f"list.json says that {label} needs {bad!r}, and not one of"
+            with self.subTest(label, bad=bad), mock.patch.dict(self.plan["targets"], {label: bad}):
+                self.assertRaisesRegex(SystemExit, re.escape(said), self.judged)
+
     def test_many_faults_are_cut_short_but_counted(self):
         self.found = {part: {"//gone:z_test": {"status": "PASSED"}} for part in self.found}
         self.assertEqual(len(self.judged()), 60)
@@ -243,8 +271,9 @@ class Words(unittest.TestCase):
         os.chdir(folder.name)
 
     def good(self, said):
-        """Whether a report is green. If not, it has to name what isn't good."""
-        self.assertEqual(said[0].startswith("PASS"), not any("//" in line for line in said[1:]), said)
+        """Whether a report is green. If not, it has to name what isn't good, or say that something is gone."""
+        red = any("//" in line for line in said[1:]) or said[0].startswith("FAIL without the results of all targets")
+        self.assertEqual(said[0].startswith("PASS"), not red, said)
         return said[0].startswith("PASS")
 
     def green(self, *parts, needed):
@@ -254,26 +283,47 @@ class Words(unittest.TestCase):
             file = place / f"part/{number}/results-{number}-of-{len(parts)}.json"
             file.parent.mkdir(parents=True)
             file.write_text(json.dumps(its))
+        counted = place / "part"
+        if len(parts) == len(upstream.VARIANTS_PARTS):  # the four shares have their own places among the 17
+            counted, its = place / "all", dict(zip(upstream.VARIANTS_PARTS, parts))
+            counted.mkdir()
+            parts = [its.get(part, {}) for part in range(1, PARTS + 1)]
+            for part, results in enumerate(parts, 1):
+                (counted / f"results-{part}-of-{PARTS}.json").write_text(json.dumps(results))
         (place / "list.json").write_text(json.dumps({"targets": needed, "parts": [list(its) for its in parts]}))
 
         def main(_, __, *left):
             Path("results-rest-of-1.json").write_text(json.dumps({label: {"status": "PASSED"} for label in left}))
 
-        found, whole = upstream.gathered(place / "part")
-        run = SimpleNamespace(name="the run", folder=place, artifact=lambda name: place / "part" / name.split("-")[1])
-        linux, arm64, kind = ready.Row(1), ready.Row(1), "variants" if parts[1:] else "programs"
+        def development():
+            found, whole = upstream.gathered(place / "part")
+            return self.good(on_github.verdict(True, whole, found, "", str))
+
+        def release(*names, **how):
+            row, run = ready.Row(1), SimpleNamespace(name="the run", folder=place)
+            run.artifact = lambda name: place / "part" / name.split("-")[1]
+            ready.Report.results(None, row, run, names, **how)
+            return not row.missing
+
+        kind = "variants" if len(numbers) > 1 else "programs"
+        readers = {
+            "counted": lambda: upstream.counted(counted, place / "list.json") == 0,
+            "the parts": lambda: all([self.good(upstream.report(its)) for its in parts if its]),
+            "rest": lambda: upstream.rest(place / "part") == 0,
+            "./dev test": development,
+            "a release on x86-64": lambda: release(*(f"part-{number}" for number in numbers), whole=True),
+            "a release on ARM64": lambda: release(*(f"{kind}-{number}-{len(numbers)}" for number in numbers)),
+        }
+
+        def reads(reader):
+            try:
+                return readers[reader]()
+            except SystemExit as ended:  # the file says something that can't be
+                self.assertRegex(str(ended), r"^error: .*\.json says that //\S+ needs .*, and not one of PASSED")
+                return False
+
         with contextlib.redirect_stdout(None), mock.patch.object(upstream, "main", main):
-            ready.Report.results(None, linux, run, [f"part-{number}" for number in numbers], whole=True)
-            ready.Report.results(None, arm64, run, [f"{kind}-{number}-{len(parts)}" for number in numbers])
-            ended = {
-                "counted": upstream.counted(place / "part", place / "list.json") == 0,
-                "the parts": all([self.good(upstream.report(its)) for its in parts]),
-                "rest": upstream.rest(place / "part") == 0,
-                "./dev test": self.good(on_github.verdict(True, whole, found, "", str)),
-                "a release on x86-64": not linux.missing,
-                "a release on ARM64": not arm64.missing,
-            }
-        return {reader for reader, good in ended.items() if good}
+            return {reader for reader in readers if reads(reader)}
 
     def test_each_word_in_the_place_of_each_other(self):
         every = self.green({"//a:a": {"status": "BUILT", "hoped": "BUILT"}}, needed={"//a:a": "BUILT"})
@@ -286,6 +336,39 @@ class Words(unittest.TestCase):
                 found = {"//a:a": {"status": "BUILT", "hoped": "BUILT"}, label: {"status": word, "hoped": needed}}
                 with self.subTest(label, needed=needed, word=word):
                     self.assertEqual(self.green(found, needed={"//a:a": "BUILT", label: needed}), right)
+
+    def test_no_other_word_can_be_needed(self):
+        """Else a result or the list could call FAILED right. Null isn't the same as an old result, which says nothing."""
+        for label, good in {upstream.NAMES: "PASSED", "//p:program": "BUILT", upstream.VARIANTS: "PASSED"}.items():
+            shards = {"shards": shards_for_tests.kept()} if label == upstream.VARIANTS else {}
+            every = self.green({label: {"status": good, "hoped": good} | shards}, needed={label: good})
+            self.assertEqual(len(every), 6)
+            others = ("BUILT", upstream.NOT_RUN) if label == upstream.VARIANTS else ()
+            for bad in (*NOBODY_NEEDS, *others):
+                for word in {good, bad} if isinstance(bad, str) else {good}:
+                    with self.subTest(label, bad=bad, word=word):
+                        found = {label: {"status": word, "hoped": bad} | shards}
+                        for needed in (good, bad):
+                            self.assertEqual(self.green(found, needed={label: needed}), set())
+                        # Only the run itself has the list. The others can't know that it is wrong.
+                        found = {label: {"status": word, "hoped": good} | shards}
+                        self.assertEqual(self.green(found, needed={label: bad}), every - {"counted"} if word == good else set())
+                        found = {label: {"status": word} | shards}
+                        self.assertNotIn("counted", self.green(found, needed={label: bad}))
+
+    def test_no_word_of_a_share_hides_that_it_lacks_a_shard(self):
+        """The four become one result, which doesn't keep what each of them said that it needs."""
+        label, numbers = upstream.VARIANTS, range(1, 5)
+        readers = {lost: {"the parts"} for lost in (1, 2)}  # a part counts its shards before it writes that it PASSED
+        readers[0] = {"counted", "the parts", "rest", "./dev test", "a release on x86-64", "a release on ARM64"}
+        words = [{}, *({"hoped": word} for word in ("PASSED", "BUILT", upstream.NOT_RUN, None, "FAILED"))]
+        for number, lost, said in product(numbers, readers, words):
+            shares = [{"status": "PASSED", "variants": f"{n}/4", "shards": shards_for_tests.kept(f"{n}/4")} for n in numbers]
+            shares[number - 1] |= said
+            del shares[number - 1]["shards"][:lost]
+            with self.subTest(share=number, lost=lost, said=said):
+                right = readers[lost] if said.get("hoped", "PASSED") == "PASSED" else set()
+                self.assertEqual(self.green(*({label: share} for share in shares), needed={label: "PASSED"}), right)
 
     def test_results_from_before_they_said_what_they_need(self):
         """The list still knows it. Others can only refuse a word that nobody gives to what is good."""
@@ -311,9 +394,8 @@ class Words(unittest.TestCase):
                 for word in WORDS:
                     its = [{label: {"status": word if n == bad else "PASSED"} | it} for n, it in enumerate(parts)]
                     with self.subTest(form, bad=bad, word=word):
-                        # `counted` takes none from before shards, and the four only in their own places among 17 parts.
                         right = {"the parts", "rest", "./dev test", "a release on x86-64", "a release on ARM64"}
-                        right = (right | ({"counted"} if form == "whole" else set())) if word == "PASSED" else set()
+                        right = right | (set() if "before" in form else {"counted"}) if word == "PASSED" else set()
                         self.assertEqual(self.green(*its, needed={label: "PASSED"}), right)
 
     def test_a_release_counts_what_passed_and_nothing_that_was_only_built(self):
