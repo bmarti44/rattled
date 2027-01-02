@@ -3795,6 +3795,7 @@ esac
               local ends=$SECOND
               [[ $1 != clean* ]] || ends=$FIRST
               touch -t 200001010000 "$1.began"
+              [ "$ends" != interrupted ] || return 0
               case $ends in passes) echo 0 ;; *) echo "${ends##* }" ;; esac > "$1.status"
               [ "$ends" != passes ] || echo program > "$1"
               echo said | tee "$1.rest" "$1.said" "$1.time" > words
@@ -3821,6 +3822,14 @@ esac
                 ended = subprocess.run(command, cwd=folder, env=environment, capture_output=True, text=True)
                 self.assertEqual(ended.returncode, int((first, second) != (right, right)), ended)
                 self.assertEqual("WRONG: " in ended.stdout, ended.returncode == 1, ended)
+        for name, runs in (("four", "1234"), ("two", "12")):  # which go on at once. Each that was interrupted is named
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as folder:
+                command = ["bash", "-c", f"{functions}{textwrap.dedent(stand_ins)}{cases[name][0]}exit $failed\n"]
+                environment = {"PATH": os.environ["PATH"], "FIRST": "passes", "SECOND": "interrupted"}
+                ended = subprocess.run(command, cwd=folder, env=environment, capture_output=True, text=True)
+                self.assertEqual(ended.returncode, 1, ended)
+                self.assertEqual(re.findall(rf"^WRONG: run (.) of {name} differs$", ended.stdout, re.M), [*runs], ended)
+                self.assertEqual(re.findall(r"^\w+(.) has not ended$", ended.stdout, re.M), [*runs], ended)
 
     def test_the_release_cache_test_knows_why_the_next_run_is_refused(self):
         """With the other library both runs prove the functions, and are refused after that. To stop before says nothing of it."""

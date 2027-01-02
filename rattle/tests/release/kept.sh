@@ -112,6 +112,7 @@ run() {
 alike() {
   local it
   for it in "$1" "$2"; do
+    [ -e "$it.status" ] || { echo "$it has not ended"; return 1; } # and Bash 5.2 would end this script at $(< FILE)
     if [ "${3:-}" = refused ]; then
       [ "$(< "$it.status")" != 0 ] && [ ! -e "$it" ] || { echo "$it should be refused, and make no program"; return 1; }
     else
@@ -854,7 +855,7 @@ two() {
   wait
   for it in 1 2; do
     alike "clean$it" "pair$it" || wrong "run $it of two differs"
-    echo "took files: $(< "pair$it.took"), made: $(< "pair$it.made")"
+    echo "took files: $(cat "pair$it.took"), made: $(cat "pair$it.made")" # one that was interrupted has no such file
   done > two
   cat two
 }
