@@ -35,7 +35,7 @@ mark=$work/new/begun
 refused() {
   cp "$work/other/begun" "$work/before"
   fails "${begins[@]}" "$work/other" || { echo "$1: it goes on"; exit 1; }
-  grep -qF "$work/other was made from other files; empty it" "$work/errors" || { cat "$work/errors"; exit 1; }
+  grep -qF "$work/other was made from other files, or isn't a checked logic; give another folder" "$work/errors" || { cat "$work/errors"; exit 1; }
   cmp "$work/other/begun" "$work/before"
   [ "$(ls "$work/other")" = begun ]
 }

@@ -3952,6 +3952,50 @@ esac
                 self.assertEqual(ended.returncode, int((first, second) != (right, right)), ended)
                 self.assertEqual("WRONG: " in ended.stdout, ended.returncode == 1, ended)
 
+    def test_only_a_whole_copy_of_kept_proofs_takes_their_place(self):
+        """rattle-run's own functions, over kept proofs that something happened to. The compiler refuses a folder with more than a
+        check leaves, so such a copy would stop a build that has nothing wrong with it."""
+        runner = (CI.parents[1] / "rattle/rattle-run").read_text(encoding="utf-8")
+        functions = runner.partition("\nhash=(sha256sum)\n")[2].partition("\n# answers: ")[0]
+        self.assertIn("\nkeep_proofs() (\n", functions)
+        script = f"""
+            set -euo pipefail
+            system=$(uname) hash=(sha256sum)
+            {functions}
+            mkdir -p made/carried
+            echo proof | tee made/Own.oantt made/carried/Own.oantt > other.oantt
+            files=$PWD/rattled/kept/state/files
+            {{ eval "$BEFORE"; keep_proofs "$PWD/rattled/kept" "$PWD/made"; }} || {{ echo keeps nothing; exit; }}
+            eval "$AFTER"
+            mkdir work
+            if take_kept "$PWD/rattled/kept" "$PWD/work/cache"; then
+              diff -r made work/cache && echo takes them
+            else
+              [ -z "$(ls -A work)" ] && echo takes nothing
+            fi
+            """
+        others = {
+            "a folder": "mkdir {0}/more",
+            "a folder in a folder": "mkdir {0}/carried/more",
+            "a pipe": "mkfifo {0}/Pipe.oantt",
+            "a link to another file": "ln -s ../other.oantt {0}/Link.oantt",
+            "a link in a file's place": 'rm {0}/Own.oantt && ln -s "$PWD/other.oantt" {0}/Own.oantt',
+            "a link to nothing": "ln -s nothing {0}/Link.oantt",
+        }
+        cases = [("as they were", "", "", "takes them"), ("empty folders of a check", "mkdir made/records", "", "takes them")]
+        cases += [(name, "", it.format('"$files"'), "takes nothing") for name, it in others.items()]
+        cases.append(("without a folder", "mkdir made/records", 'rmdir "$files/records"', "takes nothing"))
+        cases += [
+            (f"{name}, before", it.format("made"), "", "keeps nothing") for name, it in others.items() if "a folder" not in name
+        ]
+        for name, before, after, expected in cases:
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as folder:
+                environment = {"PATH": os.environ["PATH"], "BEFORE": before, "AFTER": after}
+                command = ["bash", "-c", textwrap.dedent(script)]
+                folder = Path(folder).resolve()
+                ended = subprocess.run(command, cwd=folder, env=environment, capture_output=True, text=True, timeout=60)
+                self.assertEqual((ended.returncode, ended.stdout, ended.stderr), (0, f"{expected}\n", ""))
+
     def test_the_faults_plant_a_program_that_rattle_run_deletes(self):
         # Only a release runs all of faults.sh. Here a compiler that makes one program, or none, takes the real one's place.
         script = (CI / "faults.sh").read_text(encoding="utf-8")

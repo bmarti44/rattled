@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project: its file gets its name in one step.
 
 //! What antt infers in or beneath an axiom's statement may differ from one check to the next. So a check that
 //! accepts a folder's axiom takes each module that the check of the whole folders had from that check's files.
@@ -61,7 +62,7 @@ pub(super) fn add(folder: &Path, names: Vec<String>) -> std::io::Result<()> {
     let own = names.into_iter().filter(|it| !is_built_in(it));
     let all = BTreeSet::from_iter(listed_in(folder).into_iter().chain(own));
     let lines = all.iter().map(String::as_str).chain([END]);
-    std::fs::write(folder.join(LIST), String::from_iter(lines.flat_map(|it| [it, "\n"])))
+    super::left::put(&folder.join(LIST), String::from_iter(lines.flat_map(|it| [it, "\n"])).as_bytes())
 }
 
 fn listed_in(folder: &Path) -> Vec<String> {

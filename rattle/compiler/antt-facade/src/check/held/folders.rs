@@ -136,12 +136,18 @@ impl Folders {
         remove_cache(&self.cache())
     }
 
-    /// After a step that has passed. If this fails, nothing of the result is left there.
-    pub(super) fn put_in_place(&self, step: &Path) -> Result<()> {
+    /// After a step that has passed. If this fails, nothing of the result is left there. It gives what [`super::Stepped::file`]
+    /// says, as read while nobody else could reach the file.
+    pub(super) fn put_in_place(&self, step: &Path) -> Result<String> {
         let (output, cache) = (step.join(OUTPUT), step.join(CACHE));
         let has_output = self.writes_output || output.try_exists()?;
-        if has_output && !output.symlink_metadata()?.is_file() {
-            return Err(Error::other("the output of a passing step is not a file"));
+        let mut file = String::new();
+        if has_output {
+            let it = output.symlink_metadata()?;
+            if !it.is_file() {
+                return Err(Error::other("the output of a passing step is not a file"));
+            }
+            file = format!("{} {} {} {} {}", it.dev(), it.ino(), it.size(), it.mtime(), it.mtime_nsec());
         }
         let has_cache = cache.try_exists()?;
         if has_cache {
@@ -175,7 +181,7 @@ impl Folders {
                 }
             })?;
         }
-        Ok(())
+        Ok(file)
     }
 }
 
@@ -364,6 +370,36 @@ mod tests {
         assert!(error.to_string().contains(&folders.cache().join("x".repeat(64)).display().to_string()));
         assert!(!output.try_exists().unwrap());
         assert!(!folders.cache().try_exists().unwrap());
+        drop(folders);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn it_says_which_file_it_named_even_if_another_has_that_name_by_now() {
+        let root = std::env::temp_dir().join(format!("held-{:016x}", RandomState::new().hash_one(std::process::id())));
+        fs::create_dir(&root).unwrap();
+        let (output, newer) = (root.join("app.theorem"), root.join("newer"));
+        let folders = Folders::beside(output.to_str().unwrap(), true).unwrap();
+        let step = folders.for_step(1).unwrap();
+        fs::write(step.join(OUTPUT), "passed").unwrap();
+        let said = folders.put_in_place(&step).unwrap();
+        let words = |path: &Path| {
+            let it = path.symlink_metadata().unwrap();
+            format!("{} {} {} {} {}", it.dev(), it.ino(), it.size(), it.mtime(), it.mtime_nsec())
+        };
+        // The host asks once the step's folder is gone, and with it the other link.
+        fs::remove_dir_all(&step).unwrap();
+        assert_eq!(said, words(&output));
+        fs::write(&newer, "passed").unwrap();
+        fs::rename(&newer, &output).unwrap();
+        assert_ne!(said, words(&output));
+
+        // A trial that writes nothing names nothing.
+        fs::remove_file(&output).unwrap();
+        drop(folders);
+        let folders = Folders::beside(output.to_str().unwrap(), false).unwrap();
+        let step = folders.for_step(1).unwrap();
+        assert_eq!(folders.put_in_place(&step).unwrap(), "");
         drop(folders);
         fs::remove_dir_all(root).unwrap();
     }

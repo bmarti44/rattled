@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: files that don't parse are reported without a check.
+// Changed by the Rattled project: files that don't parse are reported without a check. One begins over the last one's.
 
 //! Steps that share one check of a folder.
 
@@ -161,6 +161,35 @@ fn the_cache_has_the_hashes_and_the_built_in_modules() {
     for file in ["carried/Logic.rests", "records/built-in"] {
         assert!(build.0.join("checked").join(file).is_file(), "{file}");
     }
+}
+
+/// A check refuses a folder with a file that it doesn't know. So whoever has one leave another file there has to add its
+/// name to `src/check/left.rs`, or this fails. For the compiler's own files, `tests/prover/refusals.sh` does.
+#[test]
+fn a_check_begins_over_all_that_the_last_one_left() {
+    let build = Build::new("left");
+    build.set_limit(1);
+    for _ in 0..2 {
+        build.check_logic();
+        build.step("First", &[], PROOF).unwrap();
+    }
+}
+
+/// No check begins over a symbolic link, but a file there can have another name elsewhere.
+#[test]
+fn a_file_with_another_name_stays_as_it_is() {
+    let build = Build::new("named");
+    build.set_limit(1);
+    build.check_logic();
+    let notes = build.0.join("notes");
+    std::fs::write(&notes, "mine").unwrap();
+    for name in ["link-records", "filed-modules"] {
+        let place = build.0.join("checked").join(name);
+        std::fs::remove_file(&place).unwrap();
+        std::fs::hard_link(&notes, place).unwrap();
+    }
+    build.check_logic();
+    assert_eq!(std::fs::read(notes).unwrap(), b"mine");
 }
 
 #[test]

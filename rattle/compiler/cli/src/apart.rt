@@ -84,6 +84,19 @@ impl FileStamp {
         }
     }
 
+    /// Reads the five numbers, each after one blank, in which another process or antt's facade names a file.
+    pub fn read(words: &str) -> Option<Self> {
+        let mut fields = words.split(" ");
+        let file = FileStamp {
+            device: fields.next()?.parse::<u64>().ok()?,
+            inode: fields.next()?.parse::<u64>().ok()?,
+            size: fields.next()?.parse::<u64>().ok()?,
+            seconds: fields.next()?.parse::<i64>().ok()?,
+            nanoseconds: fields.next()?.parse::<i64>().ok()?,
+        };
+        fields.next().is_none().then_some(file)
+    }
+
     pub fn matches(&self, file: &Metadata) -> bool {
         file.is_file() && *self == FileStamp::of(file)
     }
@@ -138,16 +151,8 @@ pub fn understood(message: &str) -> Option<Said<'_>> {
         "full" => Some(Said::Full),
         "saved" => Some(Said::Saved),
         "ready" => {
-            let mut fields = rest.split(" ");
-            let number = fields.next()?.parse::<u32>().ok()?;
-            let file = FileStamp {
-                device: fields.next()?.parse::<u64>().ok()?,
-                inode: fields.next()?.parse::<u64>().ok()?,
-                size: fields.next()?.parse::<u64>().ok()?,
-                seconds: fields.next()?.parse::<i64>().ok()?,
-                nanoseconds: fields.next()?.parse::<i64>().ok()?,
-            };
-            fields.next().is_none().then_some(Said::Ready(number, file))
+            let (number, file) = rest.split_once(' ')?;
+            Some(Said::Ready(number.parse::<u32>().ok()?, FileStamp::read(file)?))
         }
         "few" => Some(Said::Few),
         "retried" => Some(Said::Retried(rest)),

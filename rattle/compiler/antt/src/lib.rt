@@ -78,8 +78,9 @@ pub fn empty_cache(cache: &str) -> bool
 /// How a step ended that ran in a copy of this process ([`serve`]).
 #[derive(Drop)]
 pub enum Stepped {
-    /// Its error is what the step told.
-    Ran(Result<(), String>),
+    /// Its error is what the step told. Else it says which file got the output's name, if one did: its device, inode and size,
+    /// and the seconds and nanoseconds of its last change.
+    Ran(Result<String, String>),
     /// Why there was no copy, or how that broke off.
     Lost(String),
 }
@@ -171,7 +172,7 @@ fn stepped(raw: &facade::Stepped) -> Stepped
     if !facade::has_run(raw) {
         Stepped::Lost(said)
     } else if facade::is_ok(raw) {
-        Stepped::Ran(Ok(()))
+        Stepped::Ran(Ok(String::from(facade::file(raw))))
     } else {
         Stepped::Ran(Err(said))
     }

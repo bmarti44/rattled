@@ -434,11 +434,19 @@ enter() {
   touch . || true
 }
 
+# sum_of_kept: sum_of for the folder that one is in, with the names of all folders in it. It fails if anything there is neither a
+# file nor a folder. The compiler begins over no folder with more than a check leaves, so one that got more has to go.
+sum_of_kept() {
+  local others
+  others=$(find . ! -type f ! -type d) && [ -z "$others" ] &&
+    { sum_of . && find . -type d -print0 | LC_ALL=C sort -z; } | "${hash[@]}" | cut -d ' ' -f 1
+}
+
 # take_kept FOLDER TO: copies the files that keep_proofs left in the folder. They become TO only once each is as it was. What
 # isn't goes at the latest with the folder around TO, and no step knows its name.
 take_kept() (
   new=${2%/*}/.kept
-  enter "$1" && [ -d state/files ] && cp -R state/files "$new" && sum=$(cd "$new" && sum_of .) && [ "$sum" = "$(< state/sum)" ] &&
+  enter "$1" && [ -d state/files ] && cp -R state/files "$new" && sum=$(cd "$new" && sum_of_kept) && [ "$sum" = "$(< state/sum)" ] &&
     mv -- "$new" "$2" || { rm -rf -- "${new:?}"; false; }
 ) 2> /dev/null
 
@@ -453,7 +461,7 @@ keep_proofs() (
     -exec test -f {}/made-by-rattle-run \; -exec rm -rf {} +
   new=$(mktemp -d new.XXXXXX) || exit
   trap 'rm -rf -- "$PWD/${new:?}" "$PWD/${new:?}.old"' EXIT
-  cp -R "$2" "$new/files" && (CDPATH='' cd "$new/files" && sum_of .) > "$new/sum" && mkdir lock || exit
+  cp -R "$2" "$new/files" && (CDPATH='' cd "$new/files" && sum_of_kept) > "$new/sum" && mkdir lock || exit
   { [ ! -d state ] || mv state "$new.old"; } && mv "$new" state
   rmdir lock
 ) 2> /dev/null

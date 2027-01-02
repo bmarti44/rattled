@@ -1,7 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a check can describe some of its definitions, and a name that
-// `specs/` binds is a plain word. A cache can be emptied unless it is a link, and a library held back.
+// `specs/` binds is a plain word. A cache can be emptied unless it is a link, and a library held back. No check uses a cache
+// that has somebody's own files too, since those would go with its own.
 // A process can hold what its checks load. Timings are optional diagnostics. Index the reports used to collect answers.
 // A check can leave no module's file.
 
@@ -11,6 +12,7 @@ mod filed;
 pub(crate) mod hashed;
 pub(crate) mod held;
 mod in_place;
+mod left;
 mod lookup;
 mod no_files;
 mod renames;
@@ -228,7 +230,8 @@ impl Run {
         }
         if cache.join(FAULT).exists() {
             let cache = cache.display();
-            return Err(fail(format!("antt had a fault of its own in an earlier check; remove {cache}")));
+            let how = "use another folder, or remove this one if nothing in it is yours";
+            return Err(fail(format!("antt had a fault of its own in an earlier check that used {cache}; {how}")));
         }
         no_files::begin(&project, &cache).map_err(fail)?;
         if let Some(name) = project.find_shadowing_folder() {
@@ -290,6 +293,11 @@ impl Run {
 
     /// Takes the project's libraries, until [`Run::prepare`] puts them back.
     fn begin(&mut self) -> Result<Begun, Vec<Error>> {
+        // antt removes some of what lies there before it checks anything.
+        if let Err(error) = left::in_cache(&self.cache) {
+            let how = "Move it, or give another output";
+            return Err(fail(format!("can't use {} for what a check leaves: {error}. {how}", self.cache.display())));
+        }
         if definition_count(&self.project.libraries) != self.undivided {
             return Err(fail("a definition was lost in dividing its module".to_string()));
         }
@@ -312,11 +320,14 @@ impl Run {
         self.noted(attempt)
     }
 
-    /// A fault of antt's own stays with the cache.
+    /// A fault of antt's own stays with the cache. If that can't be noted, this check has to say so, since no later one could tell.
     fn noted(&self, attempt: Attempt) -> Result<Attempt, Vec<Error>> {
         if attempt.has_fault() {
-            let cannot = |error| fail(format!("can't use {}: {error}", self.cache.display()));
-            std::fs::write(self.cache.join(FAULT), []).map_err(cannot)?;
+            let cannot = |error| {
+                let (cache, how) = (self.cache.display(), "Give another output, and use that folder no more");
+                fail(format!("antt had a fault of its own, and {cache} can't be marked for it: {error}. {how}"))
+            };
+            left::mark_fault(&self.cache).map_err(cannot)?;
         }
         Ok(attempt)
     }
@@ -508,7 +519,7 @@ fn finish(run: Run, attempt: Attempt) -> Result<Accepted, Vec<Error>> {
             let cannot = |error| fail(format!("can't use {}: {error}", cache.display()));
             let sum = std::fs::read(cache.join("carried/sum")).map_err(cannot)?;
             let all = with_own(&format!("the folders {}", sha256(&sum)), &sum, read()?);
-            std::fs::write(cache.join(IN_CACHE), all).map_err(cannot)?;
+            left::put(&cache.join(IN_CACHE), &all).map_err(cannot)?;
             filed::add(&cache, names).map_err(cannot)?;
             sum
         }
@@ -701,29 +712,9 @@ fn new_folder_in(cache: &std::path::Path) -> std::io::Result<PathBuf> {
 
 /// Empties a cache, so that a check which begins again takes nothing of the attempt before and leaves nothing of
 /// it there. One with a fault stays as it is, and the next check refuses it. Returns `false` if it can't be emptied,
-/// also if it is a link.
+/// also if it is a link, or has anything that no check leaves there. Then all of that stays.
 pub fn empty_cache(cache: &str) -> bool {
-    remove_all_in(std::path::Path::new(cache)).is_ok()
-}
-
-fn remove_all_in(folder: &std::path::Path) -> std::io::Result<()> {
-    match std::fs::symlink_metadata(folder) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(error),
-        Ok(found) if !found.is_dir() => return Err(std::io::ErrorKind::NotADirectory.into()),
-        Ok(_) => {}
-    }
-    if folder.join(FAULT).try_exists()? {
-        return Ok(());
-    }
-    for entry in std::fs::read_dir(folder)? {
-        let entry = entry?;
-        match entry.file_type()?.is_dir() {
-            true => std::fs::remove_dir_all(entry.path())?,
-            false => std::fs::remove_file(entry.path())?,
-        }
-    }
-    Ok(())
+    left::remove_from(std::path::Path::new(cache)).is_ok()
 }
 
 /// Marks a cache in which antt may have kept what it accepted after a fault, which a later check wouldn't hear of.

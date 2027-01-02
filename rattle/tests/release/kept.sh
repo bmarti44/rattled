@@ -582,7 +582,8 @@ file=$(find "$state/files" -name '*.oantt' | LC_ALL=C sort | sed -n '1p')
 unchanged 'it is told to take nothing' no --disk-cache=off
 
 for damage in 'printf x >> "$file"' ': > "$file"' 'rm "$file"' 'cp "$file" "$file.more"' 'rm "$state/sum"' \
-  'chmod 000 "$file"' 'rm -rf "$state/files"'; do
+  'chmod 000 "$file"' 'rm -rf "$state/files"' 'mkdir "$state/files/run-9"' 'mkfifo "$file.more"' \
+  'mv "$file" moved.oantt && ln -s "$PWD/moved.oantt" "$file"'; do
   eval "$damage"
   one "damage: $damage" no
   one 'and after it' yes
