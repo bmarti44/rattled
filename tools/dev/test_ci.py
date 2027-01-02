@@ -3061,7 +3061,7 @@ esac
                 for f, own, other in ((files[0], a, b), (files[1], b, a)):
                     f.write_text(json.dumps(own | {key: other[key] for key in fields}))
                 run(check, False)
-            for f, data in zip(files, [a, b], strict=False):
+            for f, data in zip(files, [a, b]):
                 f.write_text(json.dumps(data))
             # Same kind and confinement, different replacement in the second draw.
             for f in files:
