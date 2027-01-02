@@ -1,0 +1,17 @@
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
+name: Prepare AnTT answers
+description: Check the ref independently of the plan before opening the answer folder.
+runs:
+  using: composite
+  steps:
+    - name: Prepare the answer folder
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        CAN_TAKE: >-
+          ${{ github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && github.ref_name != 'main'
+            && !startsWith(github.ref_name, 'release') && !startsWith(github.ref_name, 'trial') }}
+      run: |
+        if [[ "$CAN_TAKE" != true ]]; then jq -e '.mode != "take"' <<< "$ANSWER_PLAN" >/dev/null; fi
+        python3 tools/ci/answer_runs.py start

@@ -545,14 +545,7 @@ jobs:
       - name: Prepare the answer folder
         id: prepared_answers
         if: ${{ env.USE_ANSWERS == 'on' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CAN_TAKE: >-
-            ${{ github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && github.ref_name != 'main'
-              && !startsWith(github.ref_name, 'release') && !startsWith(github.ref_name, 'trial') }}
-        run: |
-          if [[ "$CAN_TAKE" != true ]]; then jq -e '.mode != "take"' <<< "$ANSWER_PLAN" >/dev/null; fi
-          python3 tools/ci/answer_runs.py start
+        uses: ./.github/actions/prepare-answers
 
       - name: Offer the first contracts before proving this part's share
         if: ${{ env.HANDING && needs.compiler.outputs.layers }}
@@ -972,14 +965,7 @@ jobs:
       - name: Prepare the answer folder
         id: prepared_answers
         if: ${{ env.USE_ANSWERS == 'on' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CAN_TAKE: >-
-            ${{ github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && github.ref_name != 'main'
-              && !startsWith(github.ref_name, 'release') && !startsWith(github.ref_name, 'trial') }}
-        run: |
-          if [[ "$CAN_TAKE" != true ]]; then jq -e '.mode != "take"' <<< "$ANSWER_PLAN" >/dev/null; fi
-          python3 tools/ci/answer_runs.py start
+        uses: ./.github/actions/prepare-answers
 
       - name: Prove
         run: |
@@ -1103,14 +1089,7 @@ jobs:
       - name: Prepare the answer folder
         id: prepared_answers
         if: ${{ env.USE_ANSWERS == 'on' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CAN_TAKE: >-
-            ${{ github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && github.ref_name != 'main'
-              && !startsWith(github.ref_name, 'release') && !startsWith(github.ref_name, 'trial') }}
-        run: |
-          if [[ "$CAN_TAKE" != true ]]; then jq -e '.mode != "take"' <<< "$ANSWER_PLAN" >/dev/null; fi
-          python3 tools/ci/answer_runs.py start
+        uses: ./.github/actions/prepare-answers
 
       - name: Look for this compiler's target proofs in a full run that reached main
         id: earlier
