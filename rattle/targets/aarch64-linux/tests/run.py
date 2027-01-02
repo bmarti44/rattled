@@ -164,7 +164,9 @@ def without_verdicts():
 
 def allows_disks():
     """Whether anybody may make a file system of their own here. kept.sh asks the same."""
-    return run(["sh", "-c", "unshare --user --map-root-user --mount true"], capture_output=True).returncode == 0
+    if not which("unshare"):  # and no answer isn't a no
+        sys.exit("error: can't ask whether this machine allows small disks, since it has no unshare\n  Install util-linux")
+    return run(["unshare", "--user", "--map-root-user", "--mount", "true"], capture_output=True).returncode == 0
 
 
 def get_gnu(install=True):
