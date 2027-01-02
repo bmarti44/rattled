@@ -141,23 +141,61 @@ class Inputs(unittest.TestCase):
                 else:
                     self.assertNotEqual(step.returncode, 0)
 
-    def test_machine_image_kind_features_limits_and_memory_are_inputs(self):
-        def host(image="123", cpu="7763", flags="a b", cores=4, pages=25, limit=300):
-            cpuinfo = f"model name : {cpu}\nflags: {flags}\n"
-            with (
-                mock.patch.dict(im.os.environ, {"ImageOS": "ubuntu24", "ImageVersion": image}),
-                mock.patch.object(Path, "read_text", return_value=cpuinfo),
-                mock.patch.object(Path, "read_bytes", return_value=b"tool"),
-                mock.patch.object(im.os, "sched_getaffinity", create=True, return_value=set(range(cores))),
-                mock.patch.object(im.os, "sysconf", return_value=pages),
-                mock.patch.object(im.resource, "getrlimit", return_value=(limit, limit)),
-            ):
-                return im.machine()
+    def host(self, cpu="7763", cores=4, last=None, image="123", arch="x86_64", limit=300, pages=25, quotas=()):
+        flags = sorted(im.tests.AVX512)
+        records = []
+        for i in range(cores):
+            have = last if last is not None and i + 1 == cores else flags
+            records.append(f"processor: {i}\nmodel name: {cpu}\ncpu family: 25\nmodel: 1\nstepping: 2\nflags: {' '.join(have)}")
+        with (
+            mock.patch.dict(im.os.environ, {"ImageOS": "ubuntu24", "ImageVersion": image}),
+            mock.patch.object(im, "quotas", return_value=quotas),
+            mock.patch.object(Path, "read_text", return_value="\n\n".join(records)),
+            mock.patch.object(Path, "read_bytes", return_value=b"tool"),
+            mock.patch.object(im.platform, "machine", return_value=arch),
+            mock.patch.object(im.os, "sched_getaffinity", create=True, return_value=set(range(cores))),
+            mock.patch.object(im.os, "sysconf", return_value=pages),
+            mock.patch.object(im.resource, "getrlimit", return_value=(limit, limit)),
+        ):
+            return im.machine()
 
-        self.assertEqual(host(), host(flags="b a"))
-        self.assertEqual(
-            len({host(), host(image="321"), host(cpu="9V74"), host(flags="a"), host(cores=2), host(pages=5), host(limit=2)}), 7
-        )
+    def test_runner_diagnostics_and_requirements_are_separate(self):
+        def key(host, label=OTHER):
+            return im.runner_key(host, label, {TEST})
+
+        first = self.host()
+        self.assertEqual(first["cpu"], {"model name": "7763", "cpu family": "25", "model": "1", "stepping": "2"})
+        self.assertIn("NPROC", first["requirements"]["limits"])
+        for other in (self.host(cpu="9V74"), self.host(last=[]), self.host(cores=1), self.host(pages=5), first | {"cpu": {}}):
+            self.assertNotEqual(other, first)
+            self.assertEqual(key(first), key(other))
+        for other in (self.host(image="321"), self.host(arch="arm64"), self.host(limit=2), self.host(quotas=[("memory.max", "8")])):
+            self.assertNotEqual(key(first), key(other))
+        label = "//tests/release:kept_test"
+        self.assertNotEqual(key(first, label), key(self.host(cores=1), label))
+        self.assertEqual(key(first, TEST), key(self.host(cpu="9V74"), TEST))
+        for missing in im.tests.AVX512:
+            with self.assertRaisesRegex(ValueError, "missing processor features"):
+                key(self.host(last=im.tests.AVX512 - {missing}), TEST)
+
+    def test_processor_feature_is_checked_where_the_test_passed(self):
+        capable, other = self.host(), self.host(last=[])
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            im.save(folder / "host-1.json", other)
+            im.save(folder / "results-1-of-1.json", {TEST: {"status": "PASSED"}})
+            with self.assertRaises(ValueError):
+                im.produced(self.first, folder, {}, 1, {TEST})
+            retried = {TEST: {"status": "PASSED"}}
+            im.save(folder / "results-1-of-1.json", {TEST: {"status": im.tests.NOT_RUN}})
+            with mock.patch.object(im, "machine", return_value=other), mock.patch.object(im, "save"), self.assertRaises(ValueError):
+                im.produced(self.first, folder, retried, 1, {TEST})
+            with mock.patch.object(im, "machine", return_value=capable), mock.patch.object(im, "save") as save:
+                after = im.produced(self.first, folder, retried, 1, {TEST})
+                save.assert_called_once_with("host-rest.json", capable)
+            im.save(folder / "host-1.json", capable)
+            im.save(folder / "results-1-of-1.json", {TEST: {"status": "PASSED"}})
+            self.assertEqual(after, im.produced(self.first, folder, {}, 1, {TEST}))
 
     def test_job_commands_and_checks_exist_and_change_the_key(self):
         key = im.settings()

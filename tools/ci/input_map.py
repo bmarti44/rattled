@@ -23,33 +23,75 @@ import tests
 CI = Path(__file__).resolve().parent
 ROOT = CI.parents[1]
 VERDICT = "rattle/tests/verdict/inputs"
-FORMAT = "target-inputs-1"
+FORMAT = "target-inputs-2"
 
 
 def digest(*values):
     return hashlib.sha256(json.dumps(values, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
+def quotas():
+    """Include cgroup v2 limits inherited from parents, without a runner-specific path."""
+    root = Path("/sys/fs/cgroup")
+    if not (root / "cgroup.controllers").is_file():
+        return []
+    group = next(line[3:] for line in Path("/proc/self/cgroup").read_text().splitlines() if line.startswith("0::"))
+    path = (root / group.lstrip("/")).resolve(strict=True)
+    limits = set()
+    while path != root:
+        if root not in path.parents:
+            raise ValueError("unknown cgroup")
+        for name in ("memory.max", "memory.swap.max", "pids.max"):
+            file = path / name
+            if file.is_file():
+                limits.add((name, file.read_text().strip()))
+        path = path.parent
+    return sorted(limits)
+
+
 def machine():
-    """The hosted image identifies installed tools. Record resource ceilings and the processor class too."""
-    cpu = Path("/proc/cpuinfo").read_text().split("\n\n")[0]
-    fields = {k.strip(): v.strip() for k, v in (line.split(":", 1) for line in cpu.splitlines() if ":" in line)}
-    limits = [resource.getrlimit(getattr(resource, "RLIMIT_" + name)) for name in ("AS", "STACK", "NOFILE", "FSIZE", "CPU")]
-    image = [os.environ["ImageOS"], os.environ["ImageVersion"], platform.machine(), platform.release()]  # noqa: SIM112
+    """Record what ran the job. Only the execution requirements below are shared across machines."""
+    allowed = os.sched_getaffinity(0)
+    cores = {}
+    for entry in Path("/proc/cpuinfo").read_text().strip().split("\n\n"):
+        cpu = {k.strip(): v.strip() for k, v in (line.split(":", 1) for line in entry.splitlines() if ":" in line)}
+        if "processor" in cpu:
+            cores[int(cpu["processor"])] = cpu
+    if not allowed or not allowed <= cores.keys():
+        raise ValueError("unknown processor set")
+    common = set.intersection(*(set(cores[n]["flags"].split()) for n in allowed))
+    first = cores[min(allowed)]
+    image = [os.environ["ImageOS"], os.environ["ImageVersion"], platform.machine()]  # noqa: SIM112
     if not all(image):
         raise ValueError("unknown runner image")
-    return digest(
-        image,
-        [
-            hashlib.sha256(Path(name).read_bytes()).hexdigest()
-            for name in ("/bin/bash", "/usr/bin/env", "/usr/bin/tar", "/usr/bin/zstd")
-        ],
-        fields["model name"],
-        sorted(fields["flags"].split()),
-        len(os.sched_getaffinity(0)),
-        os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE"),
-        limits,
-    )
+    return {
+        "requirements": {
+            "image": image,
+            "limits": {
+                k: resource.getrlimit(getattr(resource, "RLIMIT_" + k)) for k in ("AS", "STACK", "NPROC", "NOFILE", "FSIZE", "CPU")
+            },
+            "quotas": quotas(),
+            "tools": {
+                name: hashlib.sha256(Path(name).read_bytes()).hexdigest()
+                for name in ("/bin/bash", "/usr/bin/env", "/usr/bin/tar", "/usr/bin/zstd")
+            },
+        },
+        "cpu": {k: first[k] for k in ("model name", "cpu family", "model", "stepping")},
+        "processors": len(allowed),
+        "features": sorted(common & tests.AVX512),
+        "kernel": platform.release(),
+        "bytes": os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE"),
+    }
+
+
+def runner_key(host, label, wide):
+    """A feature test must have executed on a capable producer. A build alone cannot answer it."""
+    required = sorted(tests.AVX512) if label in wide else []
+    if not set(required) <= set(host["features"]):
+        raise ValueError(f"missing processor features for {label}")
+    # The release test checks the key of rattle-run, which puts nproc in its command.
+    count = host["processors"] if label in ("//tests/release:kept_test", "//tests/release:kept_in_full_test") else None
+    return digest(host["requirements"], required, count)
 
 
 def tracked():
@@ -84,7 +126,7 @@ def settings():
         FORMAT,
         invocation("test"),
         invocation("all-tests"),
-        semantics("input_map.py", ["select", "source", "graph", "machine", "tally"]),
+        semantics("input_map.py", ["select", "source", "graph", "machine", "quotas", "runner_key", "produced", "tally"]),
         tests.EVERYTHING,
         tests.shared(),
         sorted(tests.AVX512),
@@ -267,7 +309,8 @@ def compute():
     }
     if not targets:
         raise ValueError("empty inventory")
-    return {"targets": targets, "jobs": {k: digest(k, v, options, invocation(k)) for k, v in jobs.items()}}
+    wide = sorted(label for label, rule in labels.items() if "needs_processor" in tests.value(rule, "tags"))
+    return {"wide": wide, "targets": targets, "jobs": {k: digest(k, v, options, invocation(k)) for k, v in jobs.items()}}
 
 
 def tally(index, results, rest, taken):
@@ -296,18 +339,21 @@ def save(path, content):
     Path(path).write_text(json.dumps(content, sort_keys=True, separators=(",", ":")), encoding="utf-8")
 
 
-def produced(index, folder, rest, parts):
-    """Use the class that actually made each result, including all four shares and any AVX-512 retry."""
+def produced(index, folder, rest, parts, wide):
+    """Charge a deferred result to its final runner. Each variant share contributes its own requirements."""
+    if not rest.keys() <= wide:
+        raise ValueError("unexpected deferred test")
     classes = {}
+    if rest:
+        retry = machine()
+        save("host-rest.json", retry)
     for part in range(1, parts + 1):
         host = read(folder / f"host-{part}.json")
         for label in read(folder / f"results-{part}-of-{parts}.json"):
             if label in index:
-                classes.setdefault(label, []).append(host)
-    return {
-        label: [index[label][0], digest(index[label][1], [machine()] if label in rest else group)]
-        for label, group in classes.items()
-    }
+                key = runner_key(retry if label in rest else host, label, wide)
+                classes.setdefault(label, []).append(key)
+    return {label: [index[label][0], digest(index[label][1], group)] for label, group in classes.items()}
 
 
 def verify(folder, listed):
@@ -320,14 +366,17 @@ def verify(folder, listed):
     rest = Path("results-rest-of-1.json")
     rest = read(rest) if rest.exists() else {}
     n = tally(index["targets"], results, rest, {})
-    made = produced(index["targets"], Path(folder), rest, 17)
+    made = produced(index["targets"], Path(folder), rest, 17, set(index["wide"]))
     if made.keys() != index["targets"].keys():
         raise ValueError("missing classified result")
     hosts = {p.name: read(p) for p in Path(folder).glob("host-*.json")}
     if set(hosts) != {f"host-{i}.json" for i in range(1, 18)}:
         raise ValueError("missing runner classification")
+    classes = {digest(host["requirements"]) for host in hosts.values()}
+    models = {host["cpu"]["model name"] for host in hosts.values()}
     earlier.tell(
-        f"Counted {n} fresh, 0 retained. Map {digest(index)}, made {digest(made)}, {len(set(hosts.values()))} runner classes"
+        f"Counted {n} fresh, 0 retained. Map {digest(index)}, made {digest(made)}, {len(classes)} runner classes, "
+        f"{len(models)} models, {len(rest)} of {len(index['wide'])} processor-specific tests in the last job"
     )
 
 
