@@ -763,10 +763,7 @@ class Division(unittest.TestCase):
         return Counter(steps), asked
 
     def test_the_optimization_levels_of_the_test_build(self):
-        """At level 3 even a library can change which stack limits the elaborator meets on ARM64."""
-        libraries = ["appendvec", "bytes", "formats", "matches", "terms", "text", "tree", "values"]
-        crates = ['"*"', *(f"antt-{name}" for name in libraries)]
-        options = "".join(f" --config profile.dev.package.{name}.opt-level=3" for name in crates)
+        """Keep the stock test build on both systems. Even a library can change which stack limits a test meets."""
         uname = self.at / "bin/uname"
         for machine in ("Linux", "Darwin"):
             with self.subTest(machine):
@@ -774,11 +771,10 @@ class Division(unittest.TestCase):
                 uname.chmod(0o755)
                 steps, commands = self.run_it()
                 self.assertIsInstance(steps, Counter, commands)
-                want = "--workspace" + (options if machine == "Linux" else "")
                 [build] = [line for line in commands if "par_tests.py build" in line]
                 [docs] = [line for line in commands if line.startswith("cargo incremental= test --workspace")]
-                self.assertEqual(build.split(" -- ")[1:], [want])
-                self.assertEqual(docs, f"cargo incremental= test {want} --doc")
+                self.assertEqual(build.split(" -- ")[1:], ["--workspace"])
+                self.assertEqual(docs, "cargo incremental= test --workspace --doc")
                 self.assertFalse([line for line in commands if line not in (build, docs) and "profile." in line])
 
     def test_the_jobs_together_are_the_whole_run(self):
