@@ -1,13 +1,8 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
 name: Diff
-
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
 
 permissions:
   contents: read
@@ -17,36 +12,38 @@ defaults:
     shell: bash
 
 jobs:
-  diff:
+  questions:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 265
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
+          fetch-depth: 150
+      - name: Check the comparison and prepare both source revisions
+        run: |
+          python3 -IB -m unittest discover -v -s trial -p test_compare.py 2>&1 | tee "$RUNNER_TEMP/unit"
+          grep -E '^Ran [1-9][0-9]* tests?' "$RUNNER_TEMP/unit"
+          bash trial/job.sh prepare
+      - name: Fetch and verify the two published compilers
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        run: bash trial/job.sh download
+      - name: Rebuild both with one instrumented prover and test the reader
+        run: bash trial/job.sh build
+      - name: Ask with move 27 and save only local packets
+        run: bash trial/job.sh fill
+      - name: Ask with move 28 and use matching answers
+        run: bash trial/job.sh take
+      - name: Ask with move 28 in a new root without reuse
+        run: bash trial/job.sh fresh
+      - name: Compare all calls, reports, outputs and module files
+        run: bash trial/job.sh compare
+      - name: Keep the observations only
+        if: ${{ always() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
-          name: difference
-          path: difference
+          name: trial-answers
+          path: measurements
+          if-no-files-found: ignore
+          retention-days: 7
