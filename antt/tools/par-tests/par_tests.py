@@ -392,7 +392,9 @@ def run_one(p, times=None):
             wrong = "par_tests.py: it ended with status 0, and its own log says that these failed: %s\n" % " ".join(failed)
         elif p.get("tests") and status in (0, 101):
             wrong = other_tests(p["tests"], [name for _, name, _ in ran])
-        elif p.get("harness") and status == 0:
+        # A piece (also a calm retry) owes both its exact names and the end of its own
+        # harness. Even a full log can precede an early exit or a child's last line.
+        if not wrong and p.get("harness") and status == 0:
             wrong = cut_short(said, ran)
         said, status = said + wrong, 1 if wrong else status
     if "id" in p and status in (0, 101):
@@ -976,7 +978,9 @@ def cases():
             '[ "$t" != "$TWICE" ] || echo "ok $t" >> "$2"; done; [ ! "$MORE" ] || echo "ok $MORE" >> "$2"; '
             '[ ! "$fails" ] || { echo "---- $fails stdout ----"; echo "'
             + CALM
-            + '"; echo "test result: FAILED. $((n - 1)) passed; 1 failed; 0 ignored; 0 measured; 0 filtered out"; exit 101; }',
+            + '"; echo "test result: FAILED. $((n - 1)) passed; 1 failed; 0 ignored; 0 measured; 0 filtered out"; exit 101; }; '
+            'case "$SHORT" in early) exit 0;; child) echo "running $((n)) tests";; count) n=$((n+1));; esac; '
+            'echo "test result: ok. $((n)) passed; 0 failed; 0 ignored; 0 measured; 0 filtered out"',
         )
         large = dict(large, name="antt-elab:antt_elab (unit tests)", harness=True)
         names_tests = pathlib.Path(d) / "ignored.txt"
@@ -1015,6 +1019,12 @@ def cases():
         )
         expect("the account of one share is missing", accounts(2, files[0])[0] == 1)
         expect("a share is there twice", accounts(2, files[0], files[0], files[1])[0] == 1)
+        for why in ("early", "child", "count"):
+            s, o = in_shares(1, SHORT=why)
+            expect(
+                "a piece with the right names but no matching harness end (%s) leaves no account" % why,
+                s == [1] and "par_tests.py: it " in o and not pathlib.Path(files[0]).exists(),
+            )
         for what, variables in (
             ("does not run", {"LOSE": "t::ab"}),
             ("runs twice", {"TWICE": "t::ab"}),
@@ -1095,7 +1105,9 @@ def cases():
         )
         calm, other = "m::a", "m::b"
 
-        def fails(*tests, count=None, second='echo "ok $4" > "$6"; exit 0', logged=None, has=None, passed=1, before=""):
+        success = 'echo "ok $4" > "$6"; ' + begin % 1 + end % (1, 0) + "exit 0"
+
+        def fails(*tests, count=None, second=success, logged=None, has=None, passed=1, before=""):
             """One that has a test that passes beside these, which fail. Its log names those in `logged`. It says that it has `has`, and that
             `passed` passed."""
             told = "".join(
@@ -1122,6 +1134,7 @@ def cases():
         # (each is made just before it runs, since all of them are the same file)
         for what, tests, how in (
             ("fails alone too", [calm], {"second": "exit 101"}),
+            ("ends early on retry after logging success", [calm], {"second": 'echo "ok $4" > "$6"; exit 0'}),
             ("fails alone too, by the log alone", [calm], {"second": 'echo "failed $4 <1.5s>" > "$6"; exit 0'}),
             ("is not found again", [calm], {"second": 'echo "ok. 1 passed;"; exit 0'}),
             ("fails beside another", [calm, other], {}),
@@ -1331,5 +1344,5 @@ if __name__ == "__main__":
         add_up(*sys.argv[2:])
     else:
         stop(
-            "usage: par_tests.py build LIST [--skip PACKAGE:TARGET]... [--times FILE] -- SCOPE... | run LIST [--pool N] [--ignored FILE | --without FILE] [--share K/N] [--account FILE [--attest SHA256]] [--times FILE] | account FILE... | --cases"
+            "usage: par_tests.py build LIST [--skip PACKAGE:TARGET]... [--times FILE] -- SCOPE... | run LIST [--pool N] [--ignored FILE | --without FILE] [--share K/N] [--account FILE [--attest SHA256]] [--times FILE] | account N FILE... | --cases"
         )
