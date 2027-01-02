@@ -2849,6 +2849,24 @@ esac
         self.assertEqual([file.name for file in scripts if not os.access(file, os.X_OK)], [])
         self.assertIn(CI / "kept_antt.py", scripts)
 
+    def test_the_gate_uploads_only_portable_names(self):
+        # A test name like tests::edits::every_edit is valid inside the account.
+        # As a file name it makes upload-artifact refuse the entire archive.
+        gate = (CI.parents[1] / ".github/workflows/antt.yml").read_text()
+        uploads = [step for step in gate.split("\n      - ") if "uses: actions/upload-artifact@" in step]
+        self.assertEqual(len(uploads), gate.count("uses: actions/upload-artifact@"))
+        self.assertTrue(uploads)
+        for step in uploads:
+            for part in ("1", "2", "3", "all"):
+                expanded = step.replace("${{ runner.temp }}/", "").replace("${{ matrix.part }}", part)
+                name = re.search(r"(?m)^          name: (.+)$", expanded)[1]
+                self.assertRegex(name, r"^[a-zA-Z0-9_.-]+$")
+                paths = re.search(r"(?m)^          path: (.+(?:\n            .+)*)", expanded)[1]
+                for path in paths.removeprefix("|").split():
+                    # Only fixed files go into the archive. The wildcard matches
+                    # devloop.sh's hexadecimal workspace hash.
+                    self.assertRegex(path, r"^(?:handed/|~/\.cache/antt-devloop/\*/)?[a-zA-Z0-9_.-]+$")
+
     def test_the_last_job_adds_up_what_the_machines_of_antts_gate_ran(self):
         folder = CI.parents[1] / ".github/workflows"
         gate, text = ((folder / name).read_text(encoding="utf-8") for name in ("antt.yml", "tests.yml"))
