@@ -4,7 +4,7 @@
 #
 # If the workflow Compiler has published one for the same sources, this downloads it. If not, the newest published one
 # builds it, by stages 2 and 3 of rattle/bootstrap.sh. Here stage 3 is an O3 build, since the tests' large programs wait
-# much longer for a dev build. If that fails this is an error, and nothing takes its place (see `stage3` below).
+# much longer for a dev build. If a command of it fails this is an error, and nothing takes its place (see `stage3` below).
 # A release is always built. There stage 3 is a dev build, and stages 4 and 5 are O3 builds that have to be equal, byte for
 # byte. In each case the last line has the compiler's SHA-256.
 #
@@ -314,13 +314,21 @@ stage() {
   echo "Stage $1"
   optimize "$2" "build/stage$1" "${@:3}"
   link "$2" "build/stage$1" rattle --image "$image"
-  cp "build/stage$1/rattle" build/rattle
+  cp "build/stage$1/rattle" build/rattle.new # beside it, so that a copy that breaks off never has the compiler's name
+  mv build/rattle.new build/rattle
 }
 
-# How stage 3 makes the compiler that tests run with. There is no other way to fall back on: a dev build would get the same
-# name as an O3 build, and the job that makes the compiler again would make other bytes. Only a commit that mends just what
+# How stage 3 makes the compiler that tests run with. Here nothing else is tried if a command fails: a dev build would get the
+# same name as an O3 build, and the job that makes the compiler again would make other bytes. Only a commit that mends just what
 # keeps the published compiler from building it at O3 may say `stage3=()` here, which asks for a dev build, and the next one
 # takes that back. This script counts in the name, so a dev build gets its own.
+#
+# - A command can also recover by itself, as in a release. If a crate fails with all specialized copies, the compiler tries it
+#   with fewer, ends well and says so in a note ("a try failed"). If that happened on one machine only, the job that makes the
+#   compiler again would get other bytes, and the run would be red.
+# - The name says what a compiler was made from, and not how. Once the workflow Compiler has published one, its stage 5 has the
+#   name that this stage 3 had before. So all jobs of a run go by the first one's SHA-256. Those that make the compiler again
+#   start from the published one that the first one names, even if the compiler itself has been published meanwhile.
 o3=(-O3 --profile compiler/cli/rattle/profile.txt)
 stage3=("${o3[@]}")
 

@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """How get-compiler builds what the tests run with. Programs of our own stand in for GitHub, for the published compiler and for
-the steps of the bootstrap, so only the script's own decisions are tested here."""
+the steps of the bootstrap. One test runs the bootstrap's own steps, with a compiler that only writes down how it was called.
+
+A commit may ask for a dev build in the script (`stage3=()`). So each test says which of the two settings it is about, and none
+depends on the one that this commit has."""
 
 import hashlib
 import io
@@ -20,7 +23,8 @@ from test_self_test import newer_bash
 ROOT = Path(__file__).resolve().parents[2]
 CI = ROOT / "tools/ci"
 GIT = ["git", "-c", "user.name=test", "-c", "user.email=test", "-c", "commit.gpgsign=false"]
-DEFAULT, SWITCHED = 'stage3=("${o3[@]}")\n', "stage3=()\n"
+OPTIMIZED, DEV = 'stage3=("${o3[@]}")', "stage3=()"
+SETTING = re.compile(r"(?m)^stage3=\(.*\)$")
 O3 = "-O3 --profile compiler/cli/rattle/profile.txt"
 LAST = "rattle-0000000000000001"
 
@@ -55,8 +59,36 @@ optimize() {
     return 1
   fi
 }
-link() { cp "$2/how" "$2/$3"; }
+link() {
+  cp "$2/how" "$2/$3"
+  [ ! -e "$FAKE/link-fails" ]
+}
+cp() {
+  if [[ -e $FAKE/copy-fails && ${*: -1} == build/rattle* ]]; then
+    echo half > "${*: -1}"
+    return 1
+  fi
+  command cp "$@"
+}
 """
+
+# A published compiler that writes down how it was called, for the bootstrap's own steps. They look for the option --unchecked in
+# its file. What the image is made from is empty here.
+RECORDER = """#!/bin/bash
+# It takes --unchecked before anything else.
+echo "$*" >> "$FAKE/calls"
+step=$1
+while [ $# != 0 ]; do
+  case $1 in
+    --output | --codegen-output) case $step in shims | imports) : > "$2" ;; *) echo "$step" > "$2" ;; esac ;;
+  esac
+  shift
+done
+"""
+
+
+def has_gnu_tools():
+    return "GNU" in subprocess.run(["mv", "--version"], capture_output=True, text=True).stdout
 
 
 @unittest.skipUnless(newer_bash() and shutil.which("zstd") and shutil.which("sha256sum"), "GitHub's machines have all three")
@@ -75,7 +107,7 @@ class GetCompiler(unittest.TestCase):
         (self.checkout / "rattle/bootstrap/steps.sh").write_text(STEPS)
         for words in (["init", "--quiet"], ["add", "."], ["commit", "--quiet", "--message", "first"]):
             subprocess.run([*GIT, *words], cwd=self.checkout, check=True)
-        self.publish(LAST, b"the last one")
+        self.setting(OPTIMIZED)
 
     def program(self, name, text):
         (self.folder / name).write_text(text)
@@ -113,13 +145,12 @@ class GetCompiler(unittest.TestCase):
         artifact = {"id": 7, "digest": f"sha256:{digest}", "expired": False, "workflow_run": run}
         (self.folder / "kept" / name).write_text(json.dumps({"artifacts": [artifact]}))
 
-    def switch(self, to):
+    def setting(self, to, last=b"the last one"):
         """The script as a commit sets it. The image beside the published compiler still fits, as its own edit isn't tested here."""
-        script = self.tools / "get-compiler"
-        text = (CI / "get-compiler").read_text(encoding="utf-8")
-        self.assertEqual(text.count(DEFAULT), 1)
-        script.write_text(text.replace(DEFAULT, to), encoding="utf-8")
-        self.publish(LAST, b"the last one")
+        text, count = SETTING.subn(lambda _: to, (CI / "get-compiler").read_text(encoding="utf-8"))
+        self.assertEqual(count, 1)
+        (self.tools / "get-compiler").write_text(text, encoding="utf-8")
+        self.publish(LAST, last)
 
     def run_it(self, *words):
         """The script's result on a new machine: its status, all it said, the compiler if there is one, and its stages."""
@@ -163,15 +194,17 @@ class GetCompiler(unittest.TestCase):
                 self.assertEqual((status, made, stages), (1, None, []), said)
                 self.assertIn("error: no compiler is published", said)
 
-    def test_a_failure_at_o3_is_an_error_and_leaves_no_compiler(self):
-        (self.folder / "o3-fails").touch()
-        for words in (["finished"], ["trial"], [""], ["compare", LAST]):
-            with self.subTest(words=words):
-                status, said, made, stages = self.run_it(*words)
-                # One try and no dev build after it.
-                self.assertEqual((status, made, stages), (1, None, [f"build/last build/stage3 {O3}"]), said)
-                self.assertIn(f"error: {LAST} didn't build {self.name()} at O3", said)
-                self.assertIn("stage3=() in tools/ci/get-compiler", said)
+    def test_a_failure_is_an_error_and_leaves_no_compiler(self):
+        once = [f"build/last build/stage3 {O3}"]  # no dev build after it
+        for what in ("o3-fails", "link-fails", "copy-fails"):
+            (self.folder / what).touch()
+            for words in (["finished"], ["trial"], [""], ["compare", LAST]):
+                with self.subTest(what=what, words=words):
+                    status, said, made, stages = self.run_it(*words)
+                    self.assertEqual((status, made, stages), (1, None, once), said)
+                    self.assertIn(f"error: {LAST} didn't build {self.name()} at O3", said)
+                    self.assertIn("stage3=() in tools/ci/get-compiler", said)
+            (self.folder / what).unlink()
 
     def test_a_failure_leaves_no_compiler_of_an_earlier_run_either(self):
         # `finished` unpacks a kept one first, and only then sees that a compiler built it which is no longer among the last two.
@@ -182,10 +215,10 @@ class GetCompiler(unittest.TestCase):
         status, said, made, _ = self.run_it("finished")
         self.assertEqual((status, made), (1, None), said)
 
-    def test_the_switch_asks_for_a_dev_build_under_another_name(self):
+    def test_a_commit_can_ask_for_a_dev_build_under_another_name(self):
         (self.folder / "o3-fails").touch()
         names = {self.name()}
-        self.switch(SWITCHED)
+        self.setting(DEV)
         names.add(self.name())
         self.assertEqual(len(names), 2)
         for words in (["finished"], ["trial"], [""], ["compare", LAST]):
@@ -194,17 +227,68 @@ class GetCompiler(unittest.TestCase):
                 self.assertEqual((status, made, stages), (0, "", ["build/last build/stage3"]), said)
                 self.assertNotIn("error", said)
 
+    def test_this_commit_has_one_of_the_two_settings(self):
+        self.assertIn(SETTING.findall((CI / "get-compiler").read_text(encoding="utf-8")), ([OPTIMIZED], [DEV]))
+
     def test_neither_kind_takes_a_kept_one_of_the_other(self):
-        for kind, other, made_anew in ((DEFAULT, SWITCHED, O3), (SWITCHED, DEFAULT, "")):
-            self.switch(other)
+        for kind, other, made_anew in ((OPTIMIZED, DEV, O3), (DEV, OPTIMIZED, "")):
+            self.setting(other)
             self.keep(self.name(), "kept")
             for mode in ("finished", "trial"):
                 with self.subTest(kind=kind, mode=mode):
-                    self.switch(other)
+                    self.setting(other)
                     self.assertEqual(self.run_it(mode)[2:], ("kept", []))  # the same kind does take it
-                    self.switch(kind)
+                    self.setting(kind)
                     status, said, made, _ = self.run_it(mode)
                     self.assertEqual((status, made), (0, made_anew), said)
+
+    def test_a_retry_after_the_compiler_was_published(self):
+        """The published one has the same name and other bytes. A job that makes the first one again still gets the first one's."""
+        for kind, how in ((OPTIMIZED, O3), (DEV, "")):
+            with self.subTest(kind=kind):
+                self.setting(kind)
+                first = self.run_it("finished")
+                self.assertEqual((first[0], first[2]), (0, how), first[1])
+                started_from = (self.checkout / "rattle/build/built-with").read_text().strip()
+                self.publish(self.name(), b"stage 5")
+                for words in (["compare", started_from], ["", started_from]):
+                    self.assertEqual(self.run_it(*words)[2:], first[2:])
+                # If the first job itself starts again, it takes the published one and names none that built it. The others follow.
+                for words in (["finished"], [""], ["compare", ""]):
+                    self.assertEqual(self.run_it(*words)[2:], ("stage 5", []))
+                    self.assertFalse((self.checkout / "rattle/build/built-with").exists())
+
+    @unittest.skipUnless(has_gnu_tools(), "the bootstrap's steps need GNU's tools")
+    def test_the_bootstraps_own_steps_pass_the_options_on(self):
+        """Both builds run the same commands with the same inputs, and only the last step of each crate has other options."""
+        crates = {"library/core": [], "compiler/a": [], "compiler/antt": [], "compiler/cli/rattle": ["compiler/a"]}
+        for crate, needs in crates.items():
+            folder = self.checkout / "rattle" / crate
+            (folder / "src").mkdir(parents=True)
+            (folder / "src/lib.rt").touch()
+            (folder / "BUILD.bazel").write_text("".join(f'    deps = ["//{it}"],\n' for it in needs))
+        (self.checkout / "rattle/bazel").mkdir()
+        for name in ("bootstrap/steps.sh", "bootstrap/image.sh", "bazel/rust.bzl"):
+            shutil.copy(ROOT / "rattle" / name, self.checkout / "rattle" / name)
+        with open(self.checkout / "rattle/bootstrap/steps.sh", "a", encoding="utf-8") as steps:
+            steps.write("\ngenerate_sources() { :; }\n")  # it needs AnTT
+        for words in (["add", "."], ["commit", "--quiet", "--message", "the real steps"]):
+            subprocess.run([*GIT, *words], cwd=self.checkout, check=True)
+        calls, found = self.folder / "calls", {}
+        for kind in (OPTIMIZED, DEV):
+            self.setting(kind, RECORDER.encode())
+            calls.unlink(missing_ok=True)
+            status, said, made, _ = self.run_it("finished")
+            self.assertEqual((status, made), (0, "link"), said)
+            found[kind] = sorted(calls.read_text().splitlines())
+        last = [call for call in found[OPTIMIZED] if call.startswith("object ") and "build/stage3/" in call]
+        self.assertEqual(len(last), 3)  # all but compiler/antt, which only the image has
+        for call in last:
+            self.assertEqual(call.count(f" {O3} build/stage3/"), 1, call)
+        self.assertEqual(sorted(call.replace(f" {O3}", "") if call in last else call for call in found[OPTIMIZED]), found[DEV])
+        self.assertFalse([call for call in found[DEV] if "O3" in call or "--profile" in call])
+        for call in found[DEV] + found[OPTIMIZED]:
+            self.assertIn(" --unchecked ", call)
 
 
 class Workflow(unittest.TestCase):
