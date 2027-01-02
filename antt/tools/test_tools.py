@@ -322,9 +322,9 @@ class Shares(unittest.TestCase):
                 mock.patch.dict(run.__globals__, side_by_side=changed),
                 contextlib.redirect_stdout(io.StringIO()),
                 contextlib.redirect_stderr(io.StringIO()) as said,
+                self.assertRaises(SystemExit) as stopped,
             ):
-                with self.assertRaises(SystemExit) as stopped:
-                    run([str(programs), "--account", str(account)])
+                run([str(programs), "--account", str(account)])
             self.assertEqual(stopped.exception.code, 2)
             self.assertIn("original assignment", said.getvalue())
             self.assertFalse(account.exists())

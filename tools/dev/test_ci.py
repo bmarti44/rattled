@@ -3009,7 +3009,9 @@ esac
             listing = work / ".cache/antt-devloop/build/test-programs.json"
             listing.parent.mkdir(parents=True)
 
-            def run(script, good, hashes=json.dumps(sums)):
+            all_hashes = json.dumps(sums)
+
+            def run(script, good, hashes=all_hashes):
                 env = dict(os.environ, HOME=at, RUNNER_TEMP=str(required.parent), SHA256=hashes)
                 done = subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=at, env=env, capture_output=True)
                 self.assertEqual(done.returncode == 0, good, (done.stdout, done.stderr))
