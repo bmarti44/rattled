@@ -9,7 +9,7 @@ use std::env;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use antt_text::hash::Sha256;
 
@@ -190,7 +190,9 @@ fn decode<'a>(mut rest: &'a [u8], key: &str) -> Option<(Accepted, Modules<'a>)> 
     while !rest.is_empty() {
         let name = str::from_utf8(take(&mut rest)?).ok()?;
         let mode = u32::from_le_bytes(take(&mut rest)?.try_into().ok()?);
-        if mode > 0o777 || Path::new(name).components().any(|c| !matches!(c, Component::Normal(_))) {
+        if mode > 0o777 || name.contains('\0')
+            || (!name.is_empty() && name.split('/').any(|part| matches!(part, "" | "." | "..")))
+        {
             return None;
         }
         let data = match take(&mut rest)? {

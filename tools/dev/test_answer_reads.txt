@@ -147,7 +147,8 @@ rattle/compiler/antt-facade/src/interface.rs 23 a7aff9199f83299ff77301296530d570
 rattle/compiler/antt-facade/src/memory.rs 3 66ad9c35d8cfa98b5df1eb25527f9f49ed7d0647efcf162d065fef43bf52ff83
 rattle/compiler/antt-facade/src/packed.rs 1 59fbe609bfe6ac1131a6d8116ca95097f475b759c00c17d051a799f6c4fa0d1b
 rattle/compiler/antt-facade/src/project.rs 9 0f518fd65a8a96cd090f9b938a719ad0325b62a07179ec53cef734e5732d8576
-rattle/compiler/antt-facade/src/project/question.rs 23 0409cd67d3bc2e9752a2f1c771e2aaa47d3699fc07cae55bdf3985a97c3736f2
+rattle/compiler/antt-facade/src/project/question.rs 21 61bc9cf817fa59fe01723085ca01bede872cdefc8e20a45de4c388892e08d512
+rattle/compiler/antt-facade/src/project/question/surroundings.rs 32 d713d431bbed84660c8ed54a6b946d09efeb2b121530627c4d839a0d1891b76a
 rattle/compiler/antt-facade/src/replay/terms.rs 1 95b32d34a336367963b6411a1e6f83bd528a2cf2086445466685f348a2948dfc
 rattle/compiler/antt-facade/src/stacks.rs 14 03f3a41deeafe0d768fc6ff39dae785696b198e410dcee529415ab0f130fd477
 rattle/compiler/antt-facade/src/threads.rs 2 effbc1870e3c46aef79c2c917f3b219f43a0833ae0fde9d0137f91eac677887b

@@ -31,6 +31,8 @@ use crate::check::hashed::Hashed;
 use crate::library::{File, Files, Library, Source};
 use crate::module::{Definition, Module};
 
+mod surroundings;
+
 #[derive(Default)]
 struct Encoder(Sha256);
 
@@ -133,7 +135,7 @@ pub(crate) fn name(project: &Project, own: &Path, threads: usize, limits: &str) 
     let mut encoder = Encoder::default();
     let to = &mut encoder;
     (
-        "question-2",
+        "question-3",
         kernel_id(),
         std::env::consts::OS,
         std::env::consts::ARCH,
@@ -146,22 +148,9 @@ pub(crate) fn name(project: &Project, own: &Path, threads: usize, limits: &str) 
         std::thread::available_parallelism().ok()?.get(),
     )
         .hash(to);
-    // Both the judge and the value allocator also take the smaller of DATA and AS.
-    // Do not let unavailable procfs, or another platform without that evidence, supply.
-    if cfg!(target_os = "linux") {
-        let all = fs::read_to_string("/proc/self/limits").ok()?;
-        for label in ["Max address space", "Max data size", "Max stack size", "Max processes", "Max open files"] {
-            all.lines().find(|line| line.starts_with(label))?;
-        }
-        all.hash(to);
-    } else if !cfg!(test) {
-        return None;
-    }
-    let parent = own.parent()?;
-    if !parent.as_os_str().is_empty() && !parent.metadata().ok()?.is_dir() {
-        return None;
-    }
-    (own.as_os_str().as_encoded_bytes(), tree(own, false).ok()?).hash(to);
+    let original = tree(own, false).ok()?;
+    surroundings::check(own, &original, to)?;
+    (own.as_os_str().as_encoded_bytes(), original).hash(to);
     (
         texts,
         whole,

@@ -28,7 +28,7 @@ pub(crate) fn path(names: &str) -> Path {
 }
 
 /// Its folder has the library in `src`, and each step's cache.
-pub(crate) struct Build(PathBuf);
+pub(crate) struct Build(pub(crate) PathBuf);
 
 impl Build {
     /// Tests run at the same time, so each needs a name of its own.

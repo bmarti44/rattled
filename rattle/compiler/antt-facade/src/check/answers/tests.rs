@@ -100,7 +100,13 @@ fn a_broken_packet_and_an_axiom_both_ask_again_and_no_refusal_is_written() {
     let mut p = b.over("logic", IS_SMALL);
     p.accept_axiom("Prim.Axiom.lem");
     ask(&b, &step, "axiom", "512", p);
-    let expected = name(&b.over("logic", &IS_SMALL.replace("≤ 1", "≤ 0")), &b.place("bad"), 2, "512").unwrap();
+    let expected = name(
+        &b.over("logic", &IS_SMALL.replace("≤ 1", "≤ 0")),
+        &b.place("bad"),
+        2,
+        "512",
+    )
+    .unwrap();
     let refused = ask(
         &b,
         &step,
@@ -124,6 +130,21 @@ fn an_interface_is_bound_to_the_question_and_no_link_can_escape() {
     let bytes = fs::read(old).unwrap();
     assert!(decode(&bytes, &"b".repeat(64)).is_none());
     assert!(decode(&bytes[..12], &key).is_none());
+    for name in [
+        "child//dir",
+        "child/./file",
+        "sub/../peer",
+        "name\0end",
+        "/absolute",
+        "extra/",
+    ] {
+        let mut bad = bytes.clone();
+        for field in [name.as_bytes(), &0o755u32.to_le_bytes(), &[0]] {
+            bad.extend((field.len() as u64).to_le_bytes());
+            bad.extend(field);
+        }
+        assert!(decode(&bad, &key).is_none(), "{name}");
+    }
     let mut answer = decode(&bytes, &key).unwrap().0;
     answer.computed = vec![vec![1, 2], vec![]];
     answer.described = vec!["First".to_string(), "Second".to_string()];
@@ -163,4 +184,45 @@ fn too_long_for_the_original_mount_refuses_even_with_a_short_answer() {
     assert!(!taken.is_accepted());
     assert_eq!(fs::read_to_string(step.join("asked")).unwrap(), "0\n");
     assert!(name(&make(), &b.place("fresh"), 2, "512").is_none());
+}
+
+#[test]
+fn a_restrictive_mask_cannot_hide_a_refusal() {
+    // Change only a child's mask. Preparing a trace and the old answer needs normal permissions.
+    const ROOT: &str = "TEST_RESTRICTIVE_MASK";
+    if let Some(path) = env::var_os(ROOT) {
+        let b = std::mem::ManuallyDrop::new(Build(path.into()));
+        let step = b.place("trace/masked");
+        let answer = ask(&b, &step, "out", "512", b.over("logic", IS_SMALL));
+        let clean = || {
+            if b.place("out").exists() {
+                fs::set_permissions(b.place("out"), fs::Permissions::from_mode(0o700)).unwrap();
+                fs::remove_dir_all(b.place("out")).unwrap();
+            }
+        };
+        clean();
+        let fresh = b.check(b.over("logic", IS_SMALL), "out");
+        clean();
+        assert!(fresh.unwrap_err().contains("Permission denied"));
+        assert!(!answer.is_accepted(), "a stored success hid a fresh refusal");
+        assert_eq!(fs::read_to_string(step.join("asked")).unwrap(), "0\n");
+        assert_eq!(fs::read_to_string(step.join("answers")).unwrap(), "- - 0\n");
+        return;
+    }
+    let b = setup("mask");
+    fill(&b);
+    fs::remove_dir_all(b.place("out")).unwrap();
+    trace(&b, "masked");
+    let status = std::process::Command::new("/bin/sh")
+        .args(["-c", "umask 0777 && exec \"$@\"", "mask"])
+        .arg(env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "check::answers::tests::a_restrictive_mask_cannot_hide_a_refusal",
+        ])
+        .env(ROOT, b.place(""))
+        .status()
+        .unwrap();
+    assert!(status.success());
+    assert_eq!(fs::read_to_string(b.place("trace/masked/asked")).unwrap(), "0\n");
 }
