@@ -1,15 +1,12 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
 name: Diff
 
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
 
 permissions:
+  actions: read
   contents: read
 
 defaults:
@@ -17,36 +14,45 @@ defaults:
     shell: bash
 
 jobs:
-  diff:
+  names:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 200
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
+          fetch-depth: 20
+      - run: bash tools/ci/trial_names/job.sh check
+      - name: Run the tests that the branch adds or changes
+        run: bash tools/ci/trial_names/job.sh tests
+      - name: Get main's compiler and its parts
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
+        run: bash tools/ci/trial_names/job.sh compiler
+      - name: Link one compiler for each form, and one that holds all three
+        run: bash tools/ci/trial_names/job.sh images
+      - name: Let main's compiler make the inputs of the steps
+        run: bash tools/ci/trial_names/job.sh inputs
+      - name: Time old, buffers, names, names, buffers, old
+        if: ${{ !cancelled() && hashFiles('times/prepared') != '' }}
+        run: bash tools/ci/trial_names/job.sh times
+      - name: Compare every file that the three forms of one image leave
+        if: ${{ !cancelled() && hashFiles('times/prepared') != '' }}
+        run: bash tools/ci/trial_names/job.sh same
+      - name: Compare refusals, limits, and a warm cache with a fresh check
+        if: ${{ !cancelled() && hashFiles('times/prepared') != '' }}
+        run: bash tools/ci/trial_names/job.sh words
+      - name: Compare what each form asks the kernel, and its answers
+        if: ${{ !cancelled() && hashFiles('times/prepared') != '' }}
+        run: bash tools/ci/trial_names/job.sh tape
+      - name: Give the files of the first and the last build to both kernels
+        if: ${{ !cancelled() && hashFiles('times/prepared') != '' }}
+        run: bash tools/ci/trial_names/job.sh recheck
+      - name: Keep only measurements, words and hashes
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: difference
-          path: difference
+          name: names
+          path: times
+          retention-days: 7
+          if-no-files-found: error
