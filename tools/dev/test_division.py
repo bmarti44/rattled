@@ -55,8 +55,8 @@ class Gate(unittest.TestCase):
             Path("tools").symlink_to(ROOT / "tools")
             Path("gh").write_text(
                 '#!/bin/sh\ncase "$2" in\n'
-                "*/runs/39/attempts/1/jobs*) echo read >> asked; cat jobs;;\n"
-                "*/runs/39/artifacts\\?name=antt-division\\&per_page=100) cat listing;;\n"
+                "*/runs/39/attempts/1/jobs*) echo read >> asked; test -f jobs && cat jobs;;\n"
+                "*/runs/39/artifacts\\?name=antt-division\\&per_page=100) test -f listing && cat listing;;\n"
                 "*/artifacts/42/zip) cat archive;;\n"
                 "*) exit 1;;\nesac\n"
             )
@@ -69,33 +69,46 @@ class Gate(unittest.TestCase):
                 "GITHUB_OUTPUT": "out",
             }
 
-            def step(name, attempt=1, *, passes=True, **extra):
+            def step(name, attempt=1, *, status=0, **extra):
                 script = textwrap.dedent(gate.split(f"id: {name}\n")[1].split("run: |\n")[1].split("\n\n")[0])
                 Path("out").write_text("")
                 run = dict(env, GITHUB_RUN_ATTEMPT=str(attempt), **extra)
                 done = subprocess.run(["bash", "-eo", "pipefail", "-c", script], env=run, capture_output=True, text=True)
-                self.assertEqual(done.returncode == 0, passes, done.stderr)
+                self.assertEqual(done.returncode, status, done.stderr)
                 return Path("out").read_text().strip()
 
-            def offer():
+            def delayed_offer():
+                # Use the same gh and CLI as the workflow, with a clock we can advance without stalling the suite.
                 Path(pace.FILE).unlink(missing_ok=True)
-                deadline = step("offer")
-                self.assertTrue(deadline.startswith("deadline="))
-                return Path(pace.FILE).read_bytes(), deadline.split("=")[1]
+                with (
+                    mock.patch.dict(os.environ, **env, GITHUB_RUN_ATTEMPT="1"),
+                    mock.patch.object(pace, "time") as clock,
+                    contextlib.redirect_stdout(io.StringIO()) as out,
+                ):
+                    clock.monotonic.side_effect = [100, 100, 105, 110, 115, 120]
+                    pace.main("gate-offer")
+                    self.assertEqual(clock.sleep.call_args_list, [mock.call(5)] * 4)
+                    self.assertEqual(out.getvalue(), "publish=true\n")
+                return Path(pace.FILE).read_bytes()
 
             jobs = []
             for i, model in enumerate(("9V74", "9V45", "7763"), 1):
                 mark = dict(name=pace.MARK + model, completed_at="2027-01-01T00:00:19Z", conclusion="success")
                 jobs.append(dict(id=i, name=f"antt / tests ({i})", started_at="2027-01-01T00:00:00Z", steps=[mark]))
             for fault in ("lag", "failed call"):
+                Path("listing").write_text(json.dumps(dict(total_count=0, artifacts=[])))
                 if fault == "lag":
                     partial = [jobs[0], dict(jobs[1], steps=[]), jobs[2]]
                     Path("jobs").write_text(json.dumps(dict(total_count=3, jobs=partial)))
                 else:
                     Path("jobs").unlink()
-                first, deadline = offer()
+                first = delayed_offer()
+                Path(pace.FILE).unlink()
                 Path("jobs").write_text(json.dumps(dict(total_count=3, jobs=jobs)))
-                second, _ = offer()
+                output = dict(line.split("=") for line in step("offer").splitlines())
+                self.assertEqual(output["publish"], "true")
+                deadline = output["deadline"]
+                second = Path(pace.FILE).read_bytes()
                 self.assertEqual([json.loads(p)["times"] for p in (first, second)], ["fixed", "9V74 9V45 7763"])
                 # Both prepared before either could see a publication. Exercise both orders of CreateArtifact.
                 for winner, loser in ((first, second), (second, first)):
@@ -117,9 +130,20 @@ class Gate(unittest.TestCase):
                     self.assertFalse(Path(pace.FILE).exists())
                     self.assertEqual(step("division", 2, DEADLINE=again), expected)
                     self.assertEqual(Path("asked").read_text(), asked)
-            self.assertEqual(step("division", DEADLINE="1", passes=False), "")
+                    # A partial list after publication must send us straight to the winner.
+                    Path("jobs").write_text(json.dumps(dict(total_count=2, jobs=jobs[:2])))
+                    self.assertRegex(step("offer"), r"^deadline=\d+$")
+                    self.assertFalse(Path(pace.FILE).exists())
+                    self.assertEqual(step("division", DEADLINE=again), expected)
+            self.assertEqual(step("division", DEADLINE="1", status=1), "")
             Path("archive").write_bytes(b"wrong bytes")
-            self.assertEqual(step("division", DEADLINE=again, passes=False), "")
+            self.assertEqual(step("division", DEADLINE=again, status=1), "")
+            # Neither API answers. Even a local fallback proposal cannot start the tests.
+            Path("jobs").unlink()
+            Path("listing").unlink()
+            self.assertEqual(json.loads(delayed_offer())["times"], "fixed")
+            Path("gh").write_text("#!/bin/sh\nexec sleep 10\n")
+            self.assertEqual(step("division", DEADLINE=str(int(time.time()) + 2), status=124), "")
 
 
 class Saved(unittest.TestCase):

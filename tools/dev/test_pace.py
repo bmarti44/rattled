@@ -32,14 +32,9 @@ class Readings(unittest.TestCase):
 
         two = [share(3, "7763"), share(1, "9V74"), job(2, 92)]
         second = share(2, "9V45", "00:00:24")
-        with (
-            mock.patch.dict(os.environ, GITHUB_RUN_ID="123", GITHUB_RUN_ATTEMPT="1"),
-            mock.patch.object(pace.earlier, "listing", return_value=[*two, second]) as asked,
-            contextlib.redirect_stdout(io.StringIO()) as output,
-        ):
-            pace.main("gate")
+        with mock.patch.object(pace.earlier, "listing", return_value=[*two, second]) as asked:
+            self.assertEqual(pace.gate_offer(123), "9V74 9V45 7763")
             asked.assert_called_once_with("runs/123/attempts/1/jobs?per_page=100", "jobs")
-            self.assertEqual(output.getvalue(), "9V74 9V45 7763\n")
         for extra in (
             [],
             [second, second],
@@ -49,6 +44,17 @@ class Readings(unittest.TestCase):
             [share(2, "unknown")],
         ):
             self.assertEqual(pace.roster(two + extra, 3, gate=True), {})
+
+    def test_a_full_reading_or_another_shares_offer_can_arrive_five_seconds_later(self):
+        jobs = [dict(job(i, m), name=f"antt / tests ({i})") for i, m in enumerate(("9V74", "9V45", "7763"), 1)]
+        two = [jobs[0], dict(jobs[1], steps=[]), jobs[2]]
+        for answers, expected in (([two, [], jobs], "9V74 9V45 7763"), ([two, [], two, [{"id": 42}]], None)):
+            with mock.patch.object(pace, "time") as clock, mock.patch.object(pace.earlier, "listing", side_effect=answers) as api:
+                clock.monotonic.side_effect = [100, 100]
+                self.assertEqual(pace.gate_offer(39), expected)
+                clock.sleep.assert_called_once_with(5)
+                order = ["jobs", "artifacts", "jobs", "artifacts"]
+                self.assertEqual([call.args[1] for call in api.call_args_list], order[: len(answers)])
 
     def test_the_gate_can_lose_an_offer_but_must_take_the_published_division_before_testing(self):
         gate = (ROOT / ".github/workflows/antt.yml").read_text().split("\n  tests:\n")[1]
@@ -64,7 +70,9 @@ class Readings(unittest.TestCase):
             self.assertNotIn("continue-on-error:", step)
             self.assertNotIn("if:", step)
         self.assertEqual(gate.count("github.token"), 2)
-        self.assertIn("if: ${{ github.run_attempt == 1 }}", upload)
+        self.assertIn('echo "deadline=$((EPOCHSECONDS + 90))"', offer)
+        self.assertIn('timeout -k 1s 25s python3 -B tools/ci/pace.py gate-offer >> "$GITHUB_OUTPUT"', offer)
+        self.assertIn("if: ${{ github.run_attempt == 1 && steps.offer.outputs.publish == 'true' }}", upload)
         self.assertIn("continue-on-error: true", upload)
         self.assertIn("timeout-minutes: 1", upload)
         self.assertIn("uses: actions/upload-artifact@", upload)

@@ -5,7 +5,8 @@ relative times and starts, including how long machines were still queued. A retr
 saved none, all keep the original division, and otherwise a missing one is an error. A later view of the job list can never change
 the division. No label or test result comes from the artifact.
 
-AnTT's three shares have no such job beside them. In attempt one each offers a division after download.
+AnTT's three shares have no such job beside them. In attempt one each can offer a complete reading
+after download. Give the last reading time to appear before offering the original division.
 All three, even the winner, take the one published artifact before testing. Retries only read.
 """
 
@@ -148,9 +149,13 @@ def ended_without(run):
     return not any(step["name"] == KEEP and step["conclusion"] == "success" for step in jobs[0].get("steps") or ())
 
 
+def divisions(run, plan):
+    return earlier.listing(f"runs/{run}/artifacts?name={plan}&per_page=100", "artifacts")
+
+
 def record(run, plan):
     """What attempt one decided, or None if GitHub doesn't list it yet."""
-    items = earlier.listing(f"runs/{run}/artifacts?name={plan}&per_page=100", "artifacts")
+    items = divisions(run, plan)
     if not items:
         return None
     if len(items) != 1:
@@ -168,6 +173,24 @@ def record(run, plan):
     if decision["run"] != run or decision["attempt"] != 1 or decision["commit"] != os.environ["GITHUB_SHA"]:
         raise ValueError("test division belongs to another run, attempt or commit")
     return decision
+
+
+def gate_offer(run):
+    # The first to download can also be the first to ask before GitHub lists all three steps.
+    # Bound the wait from this download, including the calls, even if the list keeps changing.
+    end = time.monotonic() + 20
+    while True:
+        with contextlib.suppress(subprocess.CalledProcessError, ValueError, KeyError, TypeError):
+            jobs = earlier.listing(f"runs/{run}/attempts/1/jobs?per_page=100", "jobs")
+            if machines := roster(jobs, 3, gate=True):
+                return " ".join(machines[k] for k in (1, 2, 3))
+        with contextlib.suppress(subprocess.CalledProcessError):
+            if divisions(run, GATE):
+                return None  # Skip our upload. Only gate_decision can accept the artifact.
+        left = end - time.monotonic()
+        if left <= 0:
+            return "fixed"
+        time.sleep(min(5, left))
 
 
 def gate_decision(run):
@@ -202,14 +225,12 @@ def main(arg, role=None):
         return
     run = int(os.environ["GITHUB_RUN_ID"])
     if arg == "gate-offer" and os.environ["GITHUB_RUN_ATTEMPT"] == "1":
-        return store(run, role)
+        if proposal := gate_offer(run):
+            store(run, proposal)
+            print("publish=true")
+        return
     if arg == "gate-take":
         print(f"machines={gate_decision(run)}")
-        return
-    if arg == "gate":
-        jobs = earlier.listing(f"runs/{run}/attempts/1/jobs?per_page=100", "jobs")
-        machines = roster(jobs, 3, gate=True)
-        print(" ".join(machines[k] for k in (1, 2, 3)) if machines else "fixed")
         return
     parts = int(arg)
     if role == "fixed" and os.environ["GITHUB_RUN_ATTEMPT"] == "1":

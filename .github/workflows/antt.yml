@@ -270,15 +270,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          echo "deadline=$((EPOCHSECONDS + 60))" >> "$GITHUB_OUTPUT"
+          echo "deadline=$((EPOCHSECONDS + 90))" >> "$GITHUB_OUTPUT"
           if [[ $GITHUB_RUN_ATTEMPT == 1 ]]; then
-            machines=$(timeout -k 1s 4s python3 -B tools/ci/pace.py gate) || machines=fixed
-            python3 -B tools/ci/pace.py gate-offer "$machines"
+            # A stalled proposal can still take a peer's decision. It cannot publish one.
+            timeout -k 1s 25s python3 -B tools/ci/pace.py gate-offer >> "$GITHUB_OUTPUT" || [[ $? == 124 ]]
           fi
 
       # Only the offer may lose. A conflict doesn't mean the winner has finished uploading.
       - name: Keep the first division for all three shares and retries
-        if: ${{ github.run_attempt == 1 }}
+        if: ${{ github.run_attempt == 1 && steps.offer.outputs.publish == 'true' }}
         continue-on-error: true
         timeout-minutes: 1
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
