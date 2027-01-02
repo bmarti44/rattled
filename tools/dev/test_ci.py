@@ -3718,10 +3718,14 @@ esac
         self.assertEqual((status, asked), (1, asks[:2]))
         self.assertRegex(said, r"(?s)\nWRONG: 3 cases can't run, .*: no permission\n.*\n== the end, failed: 1\n$")
         with concurrent.futures.ThreadPoolExecutor(8) as pool:
-            for fault, (status, said, _) in zip(faults, pool.map(lambda fault: ended("all", fault=fault), faults)):
+            for fault, (status, said, asked) in zip(faults, pool.map(lambda fault: ended("all", fault=fault), faults)):
                 with self.subTest(fault=fault):
-                    # One bad disk doesn't keep it from trying the others.
+                    # One bad disk doesn't keep it from trying the others. Without that disk nothing runs on it.
                     self.assertEqual((status, re.findall("^a disk of (.*)$", said, re.MULTILINE)), (1, [*sizes]), said)
+                    which, size = fault.split(":")[0].split()
+                    left_out = {"unshare": ("mount ", "full_first ", "kept "), "mount": ("full_first ", "kept ")}.get(which, ())
+                    lost = [it for it in asks if it.startswith(left_out) and re.search(rf"[ =]{size}\b", it)]
+                    self.assertEqual(asked, [it for it in asks if it not in lost], said)
                     self.assertTrue(said.endswith("\n== the end, failed: 1\n"), said)
                     words = ["it is otherwise than"] if fault.startswith("kept") else ["the first run with it is otherwise than"]
                     if "took=" in fault:
