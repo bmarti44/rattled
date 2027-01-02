@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project to include the incoming records in every question.
 
 //! What each check read and wrote, by which the last check links a build.
 //!
@@ -24,8 +25,8 @@ fn lines_of(bytes: &[u8]) -> impl Iterator<Item = &[u8]> {
     lines.take_while(|line| line.starts_with(b"{"))
 }
 
-#[derive(Default)]
-pub(crate) struct Records(BTreeSet<Vec<u8>>);
+#[derive(Default, Hash)]
+pub(crate) struct Records(pub(crate) BTreeSet<Vec<u8>>);
 
 impl Records {
     /// Adds those that the bytes start with, and returns the rest.

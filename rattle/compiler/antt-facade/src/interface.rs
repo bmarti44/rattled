@@ -295,6 +295,10 @@ enum Body {
 }
 
 impl Interface {
+    pub(crate) fn stated_hash(&self) -> [u8; 32] {
+        self.head.hash
+    }
+
     pub(crate) fn parts(&self) -> impl Iterator<Item = (String, Part<'_>)> {
         let places = self.head.places.iter();
         places.map(|(module, at)| (module.clone(), Part::PassedOn(self, at.clone())))

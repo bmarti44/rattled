@@ -5,6 +5,9 @@
 
 //! A project: the libraries of one check, each of which may import those added before it.
 
+#[allow(dead_code)]
+pub(crate) mod question;
+
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::fmt;

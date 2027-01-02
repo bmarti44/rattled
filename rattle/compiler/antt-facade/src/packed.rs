@@ -20,7 +20,7 @@ use crate::term::Snippet;
 use crate::term::Term;
 
 /// A copy has the same nodes.
-#[derive(Clone, Default)]
+#[derive(Clone, Default, Hash)]
 pub(crate) struct Packed {
     /// The term's nodes, each without its children, and as a rule once.
     nodes: Box<[Arc<Term>]>,
@@ -29,7 +29,7 @@ pub(crate) struct Packed {
 }
 
 /// In the narrowest type that fits.
-#[derive(Clone)]
+#[derive(Clone, Hash)]
 enum Order {
     Narrow(Box<[u8]>),
     Middle(Box<[u16]>),

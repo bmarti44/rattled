@@ -24,7 +24,7 @@ pub(crate) fn can_be_listed(name: &str) -> bool {
 }
 
 /// By antt's name for the layered module.
-#[derive(Default)]
+#[derive(Default, Hash)]
 pub(crate) struct Homes(BTreeMap<String, Listed>);
 
 /// One module's items. A check looks few of them up, so they stay as text.
@@ -210,5 +210,12 @@ mod tests {
         assert!(b.starts.get().is_none());
         assert_eq!(b.count(), 0);
         assert_eq!(homes.encode(|_| true), text);
+    }
+}
+
+impl std::hash::Hash for Listed {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        let Listed { modules, lines, starts: _, table } = self;
+        (modules, lines, table).hash(state);
     }
 }

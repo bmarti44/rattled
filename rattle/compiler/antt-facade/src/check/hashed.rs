@@ -20,7 +20,7 @@ use antt_elab::session::ProjectModules;
 use antt_text::show::Mounts;
 
 /// A library's files, one after another.
-#[derive(PartialEq)]
+#[derive(PartialEq, Hash)]
 pub(crate) struct Texts {
     all: String,
     modules: BTreeMap<String, Range<usize>>,
@@ -56,7 +56,7 @@ impl Texts {
 pub(crate) struct Hashed {
     pub(crate) libraries: BTreeMap<String, Arc<Texts>>,
     /// The first module whose file has changed. antt may go on without one, so this fails the check.
-    changed: Arc<OnceLock<String>>,
+    pub(crate) changed: Arc<OnceLock<String>>,
 }
 
 impl Hashed {

@@ -44,7 +44,7 @@ pub(crate) struct Library {
     /// The libraries that are set apart, and which it may name.
     pub(crate) sees: BTreeSet<String>,
     /// By module, those that antt has asked for. The library no longer changes by then.
-    identities: Mutex<BTreeMap<String, String>>,
+    pub(crate) identities: Mutex<BTreeMap<String, String>>,
 }
 
 pub(crate) enum Source {
@@ -246,7 +246,7 @@ fn no_syntax(bracket: &Bracket<'_>) -> Refusal {
 }
 
 /// The files of a library, by what follows the library's name in their modules' names.
-pub struct Files(BTreeMap<String, Vec<File>>);
+pub struct Files(pub(crate) BTreeMap<String, Vec<File>>);
 
 pub(crate) struct File {
     pub(crate) text: String,

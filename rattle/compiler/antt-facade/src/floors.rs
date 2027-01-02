@@ -40,6 +40,7 @@ pub(crate) struct Floors(Map<Vec<String>, Map<String, Floor>>);
 type Map<K, V> = HashMap<K, V, FixedState>;
 
 /// An author's item `f` in the first library has the type `f` + suffix in the second.
+#[derive(Hash)]
 pub(crate) struct TypedBy {
     pub(crate) written: Path,
     pub(crate) generated: Path,
@@ -295,5 +296,13 @@ mod tests {
         assert_eq!(Floors::decode("").unwrap().encode(), "");
         assert!(Floors::decode("none 0 a X\n0 1 7").is_none());
         assert!(Floors::decode("none 0 a X\n1 1 7 x _ a X").is_none());
+    }
+}
+
+impl std::hash::Hash for Floors {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        use std::collections::BTreeMap;
+        let sorted = self.0.iter().map(|(names, items)| (names, BTreeMap::from_iter(items)));
+        BTreeMap::from_iter(sorted).hash(state);
     }
 }

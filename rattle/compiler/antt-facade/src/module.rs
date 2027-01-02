@@ -233,7 +233,7 @@ pub struct Module {
     pub(crate) folders: BTreeSet<Path>,
     /// Those that are generated in the same project, and have few items.
     pub(crate) small: BTreeSet<Path>,
-    signature: Signature,
+    pub(crate) signature: Signature,
     /// Each module that this one mentions, with antt's own name for it.
     pub(crate) imports: BTreeMap<Path, String>,
     /// The modules whose items are in scope in snippets.
@@ -646,7 +646,7 @@ impl Fingerprint {
 pub(crate) struct Bytes(Vec<u8>);
 
 /// The SHA-256 of some bytes, and how many they are.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, Hash)]
 pub(crate) struct Sum {
     digest: [u8; 32],
     length: usize,
