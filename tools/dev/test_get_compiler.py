@@ -76,7 +76,7 @@ cp() {
 # its file. What the image is made from is empty here.
 RECORDER = """#!/bin/bash
 # It takes --unchecked before anything else.
-echo "$*" >> "$FAKE/calls"
+printf '%s\\n' "$@" > "$(mktemp "$FAKE/calls/XXXXXXXX")" # a file for each call, since several run at once
 step=$1
 while [ $# != 0 ]; do
   case $1 in
@@ -251,8 +251,12 @@ class GetCompiler(unittest.TestCase):
                 self.assertEqual((first[0], first[2]), (0, how), first[1])
                 started_from = (self.checkout / "rattle/build/built-with").read_text().strip()
                 self.publish(self.name(), b"stage 5")
+                self.assertEqual(started_from, LAST)
                 for words in (["compare", started_from], ["", started_from]):
-                    self.assertEqual(self.run_it(*words)[2:], first[2:])
+                    again = self.run_it(*words)
+                    self.assertEqual((again[0], *again[2:]), (0, *first[2:]), again[1])
+                    self.assertEqual((self.checkout / "rattle/build/built-with").read_text(), f"{LAST}\n")
+                    self.assertEqual((self.checkout / "rattle/build/last").read_bytes(), b"the last one")
                 # If the first job itself starts again, it takes the published one and names none that built it. The others follow.
                 for words in (["finished"], [""], ["compare", ""]):
                     self.assertEqual(self.run_it(*words)[2:], ("stage 5", []))
@@ -277,18 +281,25 @@ class GetCompiler(unittest.TestCase):
         calls, found = self.folder / "calls", {}
         for kind in (OPTIMIZED, DEV):
             self.setting(kind, RECORDER.encode())
-            calls.unlink(missing_ok=True)
+            shutil.rmtree(calls, ignore_errors=True)
+            calls.mkdir()
             status, said, made, _ = self.run_it("finished")
             self.assertEqual((status, made), (0, "link"), said)
-            found[kind] = sorted(calls.read_text().splitlines())
-        last = [call for call in found[OPTIMIZED] if call.startswith("object ") and "build/stage3/" in call]
-        self.assertEqual(len(last), 3)  # all but compiler/antt, which only the image has
-        for call in last:
-            self.assertEqual(call.count(f" {O3} build/stage3/"), 1, call)
-        self.assertEqual(sorted(call.replace(f" {O3}", "") if call in last else call for call in found[OPTIMIZED]), found[DEV])
-        self.assertFalse([call for call in found[DEV] if "O3" in call or "--profile" in call])
-        for call in found[DEV] + found[OPTIMIZED]:
-            self.assertIn(" --unchecked ", call)
+            found[kind] = sorted(call.read_text().splitlines() for call in calls.iterdir())
+        last, o3 = 0, O3.split()
+        for call in found[OPTIMIZED]:
+            if call[0] == "object" and any(it.startswith("build/stage3/") for it in call):
+                last += 1
+                # Each word is an argument of its own, right before the crate's bodies.
+                place = call.index(o3[0])
+                self.assertEqual(call[place : place + len(o3)], o3)
+                self.assertRegex(call[place + len(o3)], r"^build/stage3/\w+\.bodies$")
+                del call[place : place + len(o3)]
+        self.assertEqual(last, 3)  # all crates but compiler/antt, which only the image has
+        self.assertEqual(sorted(found[OPTIMIZED]), found[DEV])
+        for call in found[DEV]:
+            self.assertIn("--unchecked", call)
+            self.assertFalse([it for it in call if "-O3" in it or "--profile" in it], call)
 
 
 class Workflow(unittest.TestCase):
