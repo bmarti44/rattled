@@ -2712,8 +2712,12 @@ esac
             (disks, "", False, None),  # a machine of our own
             (f"{disks} {other}", "", False, None),
             (f"{disks} {other}", "yes", False, other),
-            (f"--nocache_test_results {other} {disks}", "yes", False, other),
+            (f"--norun_validations {other} {disks}", "yes", False, other),
             (f"{disks} -{other}", "yes", False, f"-{other}"),
+            (f"{disks} --target_pattern_file=more", "yes", False, "--target_pattern_file=more"),  # which names others
+            (f"--config=more {disks}", "yes", False, "--config=more"),
+            (f"--norun_validations=more {disks}", "yes", False, "--norun_validations=more"),
+            (f"{disks} --target_pattern_file=more", "", False, None),
             (other, "yes", False, None),
             (f"--test_env=NOTE=kept_in_full_test {other}", "yes", False, None),
             (f"--test_env=NOTE={disks} {other}", "yes", False, None),
