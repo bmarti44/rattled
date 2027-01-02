@@ -1,52 +1,35 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# By the Rattled project.
+# SPDX-License-Identifier: Apache-2.0
 name: Diff
-
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
-
 permissions:
   contents: read
-
 defaults:
   run:
     shell: bash
-
 jobs:
-  diff:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
+  arm:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 12
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
-
-      - name: Get their compilers
-        env:
-          GH_TOKEN: ${{ github.token }}
+          fetch-depth: 16
+      - name: Compare SHA2 with portable SHA and interleave two independent inputs
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
-
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
-
-      - name: Keep the difference
+          set -euo pipefail
+          [[ $(uname -sm) == 'Linux aarch64' ]]
+          mkdir numbers "$RUNNER_TEMP/arm"
+          lscpu > numbers/cpu
+          (cd antt && rustup toolchain install && cargo test --locked -p antt-bytes -p antt-appendvec --lib)
+          bash trial/hash.sh "$RUNNER_TEMP/arm" "$PWD/numbers" 51d203163d "$(git rev-parse HEAD^)"
+      - name: Save the ARM measurements
+        if: always() # also when the job's time is over
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: difference
-          path: difference
+          name: twenty-digests-arm
+          path: numbers
+          retention-days: 7
+          if-no-files-found: error
