@@ -1,6 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a module read behind given arguments is known as such.
+// Changed by the Rattled project. Track modules read behind given arguments, shorten spelling searches and remember the parameter count.
 
 //! What a module exports, and what a file has asked of other modules' tables.
 
@@ -359,6 +359,8 @@ impl Eq for Exports {}
 /// What is made of a table when it is first asked for. A copy begins without it, since its rows or its file may change, and no comparison looks at it.
 #[derive(Default)]
 struct OnceAsked {
+    /// [`Exports::parameter_count`] for a table without late rows.
+    parameters: std::sync::OnceLock<u32>,
     /// [`ModuleExports::other_files`]
     other_files: std::sync::OnceLock<Box<[FileId]>>,
     /// [`ModuleExports::declared_apart`]
@@ -568,11 +570,30 @@ impl Exports {
         self.3.iter_mut().for_each(|it| it.all = Default::default());
     }
 
+    /// Passing a name through a module asks this even when the module takes no terms.
+    /// Cloning the table, inserting a row or attaching a shelf resets `OnceAsked`.
+    fn parameter_count(&self) -> u32 {
+        let count = || self.named(PARAMETERS).len() as u32;
+        // A late row can become visible. Each miss must still tell the session to try again.
+        if self.3.is_some() {
+            return count();
+        }
+        *self.1.parameters.get_or_init(count)
+    }
+
     /// Every export of that spelling: several when constructors share it.
     pub fn named(&self, spelling: &str) -> &[Import] {
         let from = self.0.partition_point(|i| i.spelling.as_str() < spelling);
         let rest = &self.0[from..];
-        let found = &rest[..rest.partition_point(|i| i.spelling == spelling)];
+        // Only shared spellings need a search for the far end of the run.
+        let count = if rest.first().is_none_or(|i| i.spelling != spelling) {
+            0
+        } else if rest.get(1).is_none_or(|i| i.spelling != spelling) {
+            1
+        } else {
+            2 + rest[2..].partition_point(|i| i.spelling == spelling)
+        };
+        let found = &rest[..count];
         if let Some(late) = self.3.as_ref().filter(|_| found.is_empty())
             && let Some((_, it)) = late.spelled(spelling)
         {
@@ -1084,7 +1105,7 @@ impl ModuleExports {
 
     /// [`Self::takes`], and 1 if the module takes terms too, else 0.
     pub(crate) fn takes_in_all(&self) -> (u32, u32) {
-        (self.takes, self.names.named(PARAMETERS).len() as u32)
+        (self.takes, self.names.parameter_count())
     }
 
     /// Whether it was taken with nothing for its terms, so that a line may still apply it.
@@ -1826,4 +1847,66 @@ pub(crate) fn with_reasons_in_words(available: &Available) -> LoadedModules {
         (name.clone(), had.as_ref().map(Arc::clone).map_err(in_words))
     };
     available.sorted().map(one).collect()
+}
+
+#[test]
+fn a_spelling_finds_exactly_its_rows_in_insertion_order() {
+    let row = |s: &str, i| Import::lent_as(s.into(), GlobalId(i), None);
+    let mut table = Exports::new(Vec::new());
+    assert!(table.named("m").is_empty());
+    let mut put_in = Vec::new();
+    for (name, i) in ["m", "z", "a", "m", "a", "n", "z", "z"]
+        .into_iter()
+        .zip(0..)
+    {
+        table.insert(row(name, i));
+        put_in.push((name, i));
+        for spelling in ["", "a", "b", "m", "n", "o", "z", "zz"] {
+            // (from what was put in, not from how the table lies)
+            let those = put_in.iter().filter(|it| it.0 == spelling);
+            let expected = Vec::from_iter(those.map(|&(name, i)| row(name, i)));
+            assert_eq!(table.named(spelling), expected, "`{spelling}` after {i}");
+        }
+    }
+}
+
+#[test]
+fn the_parameter_count_follows_insertions_and_late_rows() {
+    let row = || Import::lent_as(PARAMETERS.into(), GlobalId(1), None);
+    let kept = |it: &Exports| it.1.parameters.get().copied();
+    let mut names = Exports::default();
+    assert_eq!((kept(&names), names.parameter_count()), (None, 0));
+    assert_eq!(kept(&names), Some(0), "no other question searches again");
+    let mut copy = names.clone();
+    assert_eq!(kept(&copy), None, "a copy may get other rows");
+    for count in 1..3 {
+        names.insert(row());
+        assert_eq!(kept(&names), None, "what was kept is no longer so");
+        assert_eq!(
+            (names.parameter_count(), kept(&names)),
+            (count, Some(count))
+        );
+    }
+    assert_eq!(copy.parameter_count(), 0);
+
+    let missed = Arc::new(AtomicBool::new(false));
+    let late = Unseen {
+        of: ("M".into(), 1, FileId(1)),
+        home: 1,
+        row: row(),
+        found: Default::default(),
+    };
+    assert_eq!(kept(&copy), Some(0), "from before there were late rows");
+    copy.and_later(vec![late], &missed);
+    for _ in 0..2 {
+        assert_eq!(copy.parameter_count(), 0);
+        assert!(missed.swap(false, Ordering::Relaxed));
+    }
+    let (rows, at) = copy
+        .waits(Some(PARAMETERS))
+        .expect("awaiting the parameter row");
+    rows.is_found(at.unwrap(), GlobalId(2), false);
+    assert_eq!(copy.parameter_count(), 1);
+    assert!(!missed.load(Ordering::Relaxed));
+    assert_eq!(names.parameter_count(), 2);
 }

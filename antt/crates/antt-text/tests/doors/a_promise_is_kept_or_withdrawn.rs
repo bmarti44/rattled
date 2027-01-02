@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project. Race two publications with overlapping names, and a reader with what is published and withdrawn.
 
 //! A promise: definitions that stand by their statements while other threads check their bodies (`Globals::promise`).
 
@@ -402,6 +403,117 @@ fn two_hands_may_hold_one_name_until_one_publishes_it() {
     assert!(g.lookup("where.0").is_none() && !g.name_taken("where.0"));
     assert!(one.end_group(true) && !other.end_group(true));
     assert_eq!(other.lookup("where.0"), g.lookup("where.0"));
+}
+
+#[test]
+fn racing_promises_report_the_first_conflict_and_keep_one_whole_group() {
+    let (mut g, two, _) = session();
+    let ty = sort(g.terms(), two, &[], &[]);
+    let a = point(g.terms(), two, 0, &[]);
+    let mut hands = [g.hand(), g.hand()];
+    let private = ["A.left", "B.right"];
+    for (hand, own) in hands.iter_mut().zip(private) {
+        hand.begin_group();
+        for name in ["Shared.z", own, "Shared.a"] {
+            hand.add_definition(name, &[], ty, a).expect("still free");
+        }
+    }
+    let start = std::sync::Barrier::new(2);
+    let results = std::thread::scope(|s| {
+        let threads = hands.map(|mut hand| {
+            let start = &start;
+            s.spawn(move || {
+                start.wait();
+                hand.promise().map_err(|e| (e.kind, e.words()))
+            })
+        });
+        threads.map(|thread| thread.join().unwrap())
+    });
+    let winner = usize::from(results[1].is_ok());
+    assert!(results[winner].is_ok());
+    let (kind, why) = results[1 - winner].as_ref().expect_err("one loser");
+    assert_eq!(*kind, ErrorKind::DuplicateDefinition);
+    assert_eq!(
+        why,
+        "the name `Shared.a` is already taken, by what another hand has admitted"
+    );
+    assert!(g.name_taken("Shared.a") && g.name_taken("Shared.z") && g.name_heads_an_item("Shared"));
+    assert!(g.name_taken(private[winner]));
+    assert!(!g.name_taken(private[1 - winner]));
+    drop(results);
+    for name in ["Shared.a", "Shared.z", "A.left", "B.right"] {
+        assert!(!g.name_taken(name));
+    }
+    for head in ["Shared", "A", "B"] {
+        assert!(!g.name_heads_an_item(head));
+    }
+}
+
+/// A promise's names lie on several shelves, and it holds them all while it is published or withdrawn. So whoever finds one finds the others, and
+/// whoever misses one that was there misses them all.
+#[test]
+fn a_reader_beside_sees_a_promise_come_and_go_as_a_whole() {
+    use std::sync::Barrier;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    const ROUNDS: usize = 300;
+    let (mut g, two, _) = session();
+    let (ty, a) = (
+        sort(g.terms(), two, &[], &[]),
+        point(g.terms(), two, 0, &[]),
+    );
+    let heads = Vec::from_iter((0..24).map(|k| format!("Head{k}")));
+    let names = Vec::from_iter(heads.iter().map(|it| format!("{it}.x")));
+    let (mut hand, reader) = (g.hand(), g.hand());
+    let (turn, over) = (Barrier::new(2), AtomicBool::new(false));
+
+    // (neither thread panics between two turns, or the other would wait for ever)
+    let read = |reader: Globals| {
+        let all = |there| {
+            let by_name = names.iter().all(|it| reader.name_taken(it) == there);
+            by_name && (heads.iter()).all(|it| reader.name_heads_an_item(it) == there)
+        };
+        let mut torn = Vec::new();
+        for round in 0..ROUNDS {
+            let first = &names[round % names.len()];
+            for there in [true, false] {
+                turn.wait();
+                while reader.name_taken(first) != there && !over.load(Ordering::Acquire) {
+                    std::hint::spin_loop();
+                }
+                if !all(there) {
+                    torn.push((round, there));
+                }
+                turn.wait();
+            }
+        }
+        torn
+    };
+    let (torn, refused) = std::thread::scope(|s| {
+        let reading = s.spawn(move || read(reader));
+        let mut refused = 0;
+        for _ in 0..ROUNDS {
+            hand.begin_group();
+            for name in &names {
+                refused += usize::from(hand.add_definition(name, &[], ty, a).is_err());
+            }
+            over.store(false, Ordering::Release);
+            turn.wait();
+            let promise = hand.promise();
+            over.store(true, Ordering::Release);
+            turn.wait();
+
+            refused += usize::from(promise.is_err());
+            over.store(false, Ordering::Release);
+            turn.wait();
+            drop(promise);
+            over.store(true, Ordering::Release);
+            turn.wait();
+        }
+        (reading.join().expect("it only looks"), refused)
+    });
+    assert_eq!(refused, 0, "its names are free again after each round");
+    assert!(torn.is_empty(), "only some were there, or gone: {torn:?}");
 }
 
 /// The name was free when the load's item was checked, and another hand has published it since.

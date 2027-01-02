@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project. Check shared spellings and their module heads.
 
 //! What the doors keep to themselves, with a stand-in behind them that says yes to everything.
 
@@ -332,4 +333,34 @@ fn an_item_refused_by_its_doors_walk_leaves_its_block_closed() {
         assert_eq!(a.0 as usize, next + 1, "one_shot = {one_shot}");
         assert!(g.def(a).expect("admitted").block.start > later.index());
     }
+}
+
+#[test]
+fn a_shelf_counts_a_shared_spelling_once_until_its_last_owner_leaves() {
+    let mut names = Names::default();
+    let one = |n| {
+        Named::Cons(vec![ConRef {
+            data: DataId(n),
+            con: 0,
+        }])
+    };
+    let def = Named::Def(DefId(1));
+    names.insert("M".into(), def.clone()).unwrap();
+    assert!(names.heads.is_empty());
+    names.insert("M.N.x".into(), one(1)).unwrap();
+    names.insert("M.N.x".into(), one(2)).unwrap();
+    names.insert("M.y".into(), def.clone()).unwrap();
+    assert!(names.insert("M.N.x".into(), def.clone()).is_err());
+    assert_eq!(names.heads["M"], 2);
+    assert!(!names.heads.contains_key("M.N"));
+    names.forget("M.N.x", one(1), ItemRef::Data(DataId(1)));
+    assert_eq!(names.entries["M.N.x"], one(2));
+    names.forget("M.y", def.clone(), ItemRef::Def(DefId(1)));
+    assert_eq!(names.heads["M"], 1);
+    names.forget("M.N.x", one(2), ItemRef::Data(DataId(2)));
+    assert!(names.heads.is_empty());
+    assert_eq!(names.entries["M"], def);
+    names.insert("A".into(), def.clone()).unwrap();
+    let ordered = BTreeMap::from([("A", def.clone()), ("M", def)]);
+    assert_eq!(format!("{names:?}"), format!("{ordered:?}"));
 }

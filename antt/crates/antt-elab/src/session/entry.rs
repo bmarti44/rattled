@@ -1,7 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a host can ask for plain names of variables, a field of `ModuleExports` is new, and a host can
-// give a group away, which then isn't copied.
+// give a group away, which then isn't copied. Tests can ask about the kernel alone.
 
 //! The session's entry below the parser: a module is opened with its import lines, its declaration
 //! groups are submitted one at a time, and it is finished into the report `antt check` prints.
@@ -1440,6 +1440,12 @@ impl<'t> Entry<'t> {
         self.elaboration_from_records().is_empty()
             && self.elaboration_from_cache().is_empty()
             && super::kernel::is_clean(&super::trust_but_for_idle_axioms(&self.admit.globals))
+    }
+
+    /// A fixture driver still compares this when it loads Prim.Derive, which makes is_clean short-circuit.
+    #[cfg(test)]
+    pub(crate) fn kernel_is_clean(&self) -> bool {
+        super::kernel::is_clean(&super::trust_but_for_idle_axioms(&self.admit.globals))
     }
 
     /// (tests) What the session's options fix for every group key.

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project. Let the surface builder reserve its node storage.
 
 //! Abstract syntax (spec §3.2): a declaration's terms after scope checking and fixity
 //! resolution. Names are resolved — a variable is its binder's id, a global is an entry of the
@@ -324,6 +325,10 @@ impl ByPlugin {
 }
 
 impl Ast {
+    pub(crate) fn reserve_nodes(&mut self, additional: usize) {
+        let _ = self.nodes.try_reserve(additional);
+    }
+
     pub fn push(&mut self, span: Span, tm: Tm) -> TmRef {
         self.nodes.push((span, tm));
         TmRef(self.nodes.len() as u32 - 1)

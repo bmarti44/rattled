@@ -1,6 +1,7 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
-// Changed by the Rattled project: a fit that the type may yet name is not passed over.
+// Changed by the Rattled project: a fit that the type may yet name is not passed over. A look-up asks each distinct
+// question once.
 
 //! The look-up of an instance argument (s4 §4.11a).
 
@@ -1036,14 +1037,15 @@ impl El<'_, '_> {
     ) -> Res<Answer> {
         self.m.deeper();
         let (whole, sight, ring) = (goal.whole, self.looked.sight, led.1.map(|it| it.1));
-        // (what fits where each name was tried fits where fewer are)
-        let of_all = (self
-            .looked
-            .answers
-            .get(&(whole, sight, None, ring, found.clone())))
-        .filter(|it| matches!(it, Answer::Fits(_)));
-        let question = (whole, sight, led.0, ring, found);
-        if let Some(known) = of_all.or(self.looked.answers.get(&question)) {
+        let mut question = (whole, sight, None, ring, found);
+        if let Some(shape) = led.0 {
+            // What fits where each name was tried fits where fewer are.
+            if let Some(known @ Answer::Fits(_)) = self.looked.answers.get(&question) {
+                return Ok(known.clone());
+            }
+            question.2 = Some(shape);
+        }
+        if let Some(known) = self.looked.answers.get(&question) {
             return Ok(known.clone());
         }
         self.looked.spoken.push(speaks.map(Rc::new));

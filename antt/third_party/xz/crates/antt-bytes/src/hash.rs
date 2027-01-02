@@ -5,6 +5,7 @@
 // Authors:    Wei Dai
 //             Lasse Collin
 // Modified by Anthropic, 2026-12-15
+// Changed by the Rattled project to pad the final block in place.
 
 //! SHA-256 (FIPS 180-4), with no third-party code, for the verdict-cache content hashes of
 //! `antt_text::digest`.
@@ -118,27 +119,19 @@ impl Sha256 {
     pub fn finish(mut self) -> Digest {
         let bit_len = self.len.wrapping_mul(8);
         // padding: 0x80, zeros to 56 mod 64, then the 64-bit big-endian bit length
-        let mut pad = [0u8; 72];
-        pad[0] = 0x80;
-        let pad_len = if self.buf_len < 56 {
-            56 - self.buf_len
-        } else {
-            120 - self.buf_len
-        };
-        self.update_no_len(&pad[..pad_len]);
-        self.update_no_len(&bit_len.to_be_bytes());
+        self.buf[self.buf_len] = 0x80;
+        self.buf[self.buf_len + 1..].fill(0);
+        if self.buf_len >= 56 {
+            self.compress_all(&[self.buf]);
+            self.buf = [0; 64];
+        }
+        self.buf[56..].copy_from_slice(&bit_len.to_be_bytes());
+        self.compress_all(&[self.buf]);
         let mut out = [0u8; 32];
         for (i, w) in self.h.iter().enumerate() {
             out[4 * i..4 * i + 4].copy_from_slice(&w.to_be_bytes());
         }
         Digest(out)
-    }
-
-    /// `update` without counting the bytes toward the message length (for the padding).
-    fn update_no_len(&mut self, data: &[u8]) {
-        let len = self.len;
-        self.update(data);
-        self.len = len;
     }
 
     /// FIPS 180-4, 6.2.2, unrolled for speed: the eight working variables change their roles and are not moved, and only the newest sixteen words of the
@@ -320,6 +313,51 @@ mod tests {
             s.update(&msg[..cut]);
             s.update(&msg[cut..]);
             assert_eq!(s.finish(), one, "split at {cut}");
+        }
+    }
+
+    /// The length in the last block has 64 bits. Hashing so long a message takes seconds, so this begins with the state
+    /// after 2^29 bytes `a`, whose bits are 2^32, and after 2^32 bytes. The digests are those of Python's hashlib for the
+    /// whole messages. The states are from Apple's CommonCrypto.
+    #[test]
+    fn the_length_is_counted_beyond_32_bits() {
+        let long = [
+            (
+                1 << 29,
+                [
+                    0x1d40d59c, 0xff640ad6, 0x8b6d2288, 0x47528850, 0x5d293d02, 0xf598b448,
+                    0x9de8234a, 0xc6c0b5e7,
+                ],
+                [
+                    "b9045a713caed5dff3d3b783e98d1ce5778d8bc331ee4119d707072312af06a7",
+                    "e7aa73988a76df25dfff4e830ace9d954907232dae24c251d7504de9d1ed8b48",
+                    "2bab90a5c1d799ada094ca0b22bb670a7aa621f0ead692f3fe937d6bd1c80d72",
+                ],
+            ),
+            (
+                1 << 32,
+                [
+                    0xf15f5934, 0x14948a7e, 0x788016d0, 0x8a025ec3, 0x60ad142e, 0xfbd249c7,
+                    0x6f83b166, 0xbb31a490,
+                ],
+                [
+                    "70894e7706a54c8a00f46e0ee4fe61b7254b2c5963ccd892aa09b45ed02f8e6a",
+                    "b1ac1177f5c1cb9c987c9b2ea998ff19a493134fa487b1b6220abcd8343ea27d",
+                    "f6154f155f20908b00f7d14aeecc39a46fcad5f9fc2a178330f37ff38f824082",
+                ],
+            ),
+        ];
+        for (len, h, digests) in long {
+            // (after the last of these the length needs a block of its own)
+            for (rest, want) in [&b""[..], b"abc", &[b'a'; 60]].into_iter().zip(digests) {
+                let mut s = Sha256 {
+                    h,
+                    len,
+                    ..Sha256::new()
+                };
+                s.update(rest);
+                assert_eq!(hex(s.finish()), want, "{len} bytes and {}", rest.len());
+            }
         }
     }
 

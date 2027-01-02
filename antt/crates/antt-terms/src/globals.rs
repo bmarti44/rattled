@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Changed by the Rattled project. Index published names separately from the ordered names of a hand.
 
 //! `Globals` — a session's state and its doors (`docs/kernel/interface.md`).
 //!
@@ -24,8 +25,8 @@ use crate::trust::{Admission, TrustedAdmission};
 use crate::value::Store;
 use crate::value::{SessionId, SessionToken};
 use std::cell::Cell;
-use std::collections::btree_map::Entry;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::hash_map::Entry;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::hash::BuildHasher;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -333,7 +334,59 @@ pub(crate) enum Named {
     Cons(Vec<ConRef>),
 }
 
-type Names = BTreeMap<Arc<str>, Named>;
+/// Keys for exact lookups are complete spellings. No decision depends on hash order.
+/// The display asks about the first component of a dotted name, so count distinct
+/// keys under it on the same shelf. A shared constructor still occupies one key.
+#[derive(Default)]
+struct Names {
+    entries: HashMap<Arc<str>, Named>,
+    heads: HashMap<Box<str>, usize>,
+}
+
+// Keep even a debug dump in the old spelling order and omit the redundant index.
+impl std::fmt::Debug for Names {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let sorted: BTreeMap<_, _> = self.entries.iter().collect();
+        std::fmt::Debug::fmt(&sorted, f)
+    }
+}
+
+impl Names {
+    fn insert(&mut self, name: Arc<str>, new: Named) -> Result<(), Error> {
+        match self.entries.entry(name) {
+            Entry::Occupied(mut old) => match (old.get_mut(), new) {
+                (Named::Cons(all), Named::Cons(more)) => all.extend(more),
+                _ => return Err(duplicate_error(old.key(), "what another hand has admitted")),
+            },
+            Entry::Vacant(free) => {
+                if let Some((head, _)) = free.key().split_once('.') {
+                    if let Some(n) = self.heads.get_mut(head) {
+                        *n += 1;
+                    } else {
+                        self.heads.insert(head.into(), 1);
+                    }
+                }
+                free.insert(new);
+            }
+        }
+        Ok(())
+    }
+
+    fn forget(&mut self, name: &str, its: Named, item: ItemRef) {
+        if let Some(old) = self.entries.get_mut(name)
+            && release(old, its, item)
+        {
+            self.entries.remove(name);
+            if let Some((head, _)) = name.split_once('.') {
+                let n = self.heads.get_mut(head).expect("a dotted name has a head");
+                *n -= 1;
+                if *n == 0 {
+                    self.heads.remove(head);
+                }
+            }
+        }
+    }
+}
 
 /// Items that lead to no withheld definition. They never will: only a withheld one's mentions change.
 type Closed = BTreeSet<ItemRef>;
@@ -407,13 +460,15 @@ impl Drop for Naming<'_> {
     }
 }
 
-/// Frees `name`, if `item` has it in `names`.
-fn forget(names: &mut Names, (name, its): (&str, Named), item: ItemRef) {
-    match names.get_mut(name) {
-        Some(it) if *it == its => _ = names.remove(name),
-        Some(Named::Cons(all)) => all.retain(|c| ItemRef::Data(c.data) != item),
-        _ => {}
+/// Whether to remove the key too, after freeing this item's name.
+fn release(old: &mut Named, its: Named, item: ItemRef) -> bool {
+    if *old == its {
+        return true;
     }
+    if let Named::Cons(all) = old {
+        all.retain(|c| ItemRef::Data(c.data) != item);
+    }
+    false
 }
 
 /// What one hand has admitted and not yet published, or what a [`Promise`] has published. What it holds when it is dropped nobody sees again.
@@ -426,7 +481,7 @@ pub(crate) struct Held {
     order: Vec<ItemRef>,
     /// The names of the definitions that its doors checked. They are claimed as they are published, so two hands may hold one
     /// in passing. All other names are claimed as their items are admitted.
-    passing: Names,
+    passing: BTreeMap<Arc<str>, Named>,
     /// promised definitions, with the bodies that it has checked ([`Globals::keep`])
     pub(crate) kept: Vec<(u32, Def)>,
     /// Of a promise: how many bodies have been kept for it, and whether one has had a second. Then it is not installed, so an id names one body.
@@ -441,7 +496,7 @@ impl Held {
             tables: Arc::clone(tables),
             mark: tables.new_mark(),
             order: Vec::new(),
-            passing: Names::new(),
+            passing: BTreeMap::new(),
             kept: Vec::new(),
             bodies: (0, false),
             apart: false,
@@ -449,7 +504,7 @@ impl Held {
     }
 
     pub(crate) fn named(&self, name: &str) -> Option<Named> {
-        let claimed = || self.tables.named(name).get(name).cloned();
+        let claimed = || self.tables.named(name).entries.get(name).cloned();
         match self.passing.get(name) {
             None => claimed(),
             Some(Named::Cons(own)) if let Some(Named::Cons(all)) = claimed() => {
@@ -473,7 +528,13 @@ impl Held {
             // (the rows of a promise stay for the hands that have read them)
             let (mark, order) = (t.mark(item).expect("written"), Ordering::Relaxed);
             _ = mark.compare_exchange(self.mark, NOBODY, order, order);
-            t.names_of(item, |x, its| forget(&mut self.passing, (x, its), item));
+            t.names_of(item, |x, its| {
+                if let Some(old) = self.passing.get_mut(x)
+                    && release(old, its, item)
+                {
+                    self.passing.remove(x);
+                }
+            });
             t.forget(&mut named, item);
         }
     }
@@ -485,11 +546,12 @@ impl Held {
         // (all its names, so that whoever has found one finds the others)
         let shelves = t.shelves_of(&self.order) | t.shelves_of(promised);
         let mut named = t.naming(shelves, !promised.is_empty());
-        if let Some(taken) = (self.passing.keys()).find(|x| named.shelf(x).contains_key(*x)) {
+        if let Some(taken) = (self.passing.keys()).find(|x| named.shelf(x).entries.contains_key(*x))
+        {
             return Err(duplicate_error(taken, "what another hand has admitted"));
         }
         for (x, it) in std::mem::take(&mut self.passing) {
-            named.shelf(&x).insert(x, it);
+            named.shelf(&x).insert(x, it)?;
         }
         let mark = |it: &ItemRef| t.mark(*it).expect("written").store(to, Ordering::Release);
         let (mut promised, mut kept) = (promised.iter().peekable(), self.kept.drain(..));
@@ -589,7 +651,7 @@ const POISONED: &str = "a panic left this session's tables half changed, so it a
 
 impl Tables {
     /// The names among which `name` would be.
-    pub(crate) fn named(&self, name: &str) -> RwLockReadGuard<'_, Names> {
+    fn named(&self, name: &str) -> RwLockReadGuard<'_, Names> {
         self.named.read(Shelves::of(name))
     }
 
@@ -651,12 +713,10 @@ impl Tables {
     /// All of `item`'s names, or none if another hand has come first.
     fn claim(&self, item: ItemRef) -> Result<(), Error> {
         let (mut named, mut taken) = (self.naming(self.shelves_of(&[item]), false), None);
-        self.names_of(item, |x, new| match named.shelf(x).entry(x.clone()) {
-            Entry::Vacant(free) => _ = free.insert(new),
-            Entry::Occupied(old) => match (old.into_mut(), new) {
-                (Named::Cons(all), Named::Cons(new)) => all.extend(new),
-                _ => taken = Some(duplicate_error(x, "what another hand has admitted")),
-            },
+        self.names_of(item, |x, new| {
+            if let Err(error) = named.shelf(x).insert(x.clone(), new) {
+                taken = Some(error);
+            }
         });
         taken
             .inspect(|_| self.forget(&mut named, item))
@@ -665,7 +725,7 @@ impl Tables {
 
     /// Frees the names that `item` has in `named`.
     fn forget(&self, named: &mut Naming<'_>, item: ItemRef) {
-        self.names_of(item, |x, its| forget(named.shelf(x), (x, its), item));
+        self.names_of(item, |x, its| named.shelf(x).forget(x, its, item));
     }
 }
 
@@ -2240,13 +2300,15 @@ impl Globals {
             std::ops::Bound::Included(&*head),
             std::ops::Bound::Unbounded,
         );
-        let some_under = |names: &Names| {
-            (names.range::<str, _>(from).next()).is_some_and(|(n, _)| n.starts_with(&head))
-        };
         let shelves = &self.own.tables.named;
         !(name.is_empty() || name.contains('.'))
-            && (some_under(&self.own.passing)
-                || (0..SHELVES).any(|at| some_under(&shelves.read(at))))
+            && (self
+                .own
+                .passing
+                .range::<str, _>(from)
+                .next()
+                .is_some_and(|(n, _)| n.starts_with(&head))
+                || (0..SHELVES).any(|at| shelves.read(at).heads.contains_key(name)))
     }
 
     /// A name a CONSTRUCTOR may not take: a definition's, a sort's or a record's. (Another
