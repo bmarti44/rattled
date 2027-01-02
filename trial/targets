@@ -1,0 +1,4 @@
+//library/alloc:alloc
+//library/heap:heap
+//compiler/cli/header:file_header
+//compiler/cli/source-hash:compiler_source
