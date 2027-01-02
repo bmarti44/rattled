@@ -1,3 +1,4 @@
+<!-- Changed by the Rattled project: a row for the remembered front of a list, and what it needs of the letter D. -->
 # Debug-only checks
 
 Every line in the sources of AnTT's crates (what is read is below) that mentions `debug_assert!`, `debug_assert_eq!`, `debug_assert_ne!` or `debug_assertions`, and why it may stay as it is.
