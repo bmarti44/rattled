@@ -2998,7 +2998,8 @@ esac
             ["if: ${{ steps.gate.outputs.needed && !inputs.machine }}"],
         )
         tools = root / "antt/tools/par-tests"
-        pieces = runpy.run_path(str(tools / "histories.py"))["PIECES"]
+        histories = runpy.run_path(str(tools / "histories.py"))
+        pieces = histories["PIECES"]
         ignored = {s for s in (tools / "landing-skip-tests.txt").read_text().splitlines() if s and s[0] not in "#["}
         sums = [c * 64 for c in "abc"]
         with tempfile.TemporaryDirectory() as at:
@@ -3053,8 +3054,15 @@ esac
                 path.write_text(json.dumps(record))
                 files.append(path)
 
+            records = [json.loads(p.read_text()) for p in files]
+            plan = histories["division"]("9V74 9V45 7763", records)
+            for path, record in zip(files, records):
+                path.write_text(json.dumps(dict(record, division=plan)))
             run(check, True)
             a, b, _ = (json.loads(p.read_text()) for p in files)
+            for machines in ("fixed", "9V45 9V74 7763"):
+                files[0].write_text(json.dumps(dict(a, division=histories["division"](machines, records))))
+                run(check, False)
             files[0].write_text(json.dumps(dict(a, sha256=sums[1])))
             run(check, False)
             for fields in (["histories"], ["ran", "histories"]):

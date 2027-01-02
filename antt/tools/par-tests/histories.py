@@ -8,6 +8,7 @@ case is a test named by the executable. For the large oracles also check the pre
 (including its replacement and worker), chain or file against the sources of this checkout.
 """
 
+import hashlib
 import json
 import re
 import subprocess
@@ -191,9 +192,19 @@ def check_share(expected, account):
         raise ValueError(f"history logs differ from the completed tests of share {account['share']}")
 
 
+def division(machines, plans):
+    """Commit to every share before starting any test. The last job has each actual assignment separately."""
+    given = [p["here"] for p in sorted(plans, key=lambda p: p["share"])]
+    digest = hashlib.sha256(json.dumps([machines, given], sort_keys=True).encode()).hexdigest()
+    return {"machines": machines, "sha256": digest}
+
+
 def check(expected, parts, accounts):
     if parts < 1 or sorted(a["share"] for a in accounts) != [[i + 1, parts] for i in range(parts)]:
         raise ValueError(f"expected one account for each of {parts} shares")
+    plan = division(accounts[0]["division"]["machines"], accounts)
+    if any(a["division"] != plan for a in accounts):
+        raise ValueError("the shares disagree about the machines or the original division")
     sums = expected["sha256"]
     if not isinstance(sums, list) or len(sums) != parts:
         raise ValueError("missing or extra archive digest")

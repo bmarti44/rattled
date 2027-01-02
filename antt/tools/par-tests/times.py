@@ -9,6 +9,7 @@ devloop.sh starts FILE anew, and it and par_tests.py add a line for each thing t
     step     BEGAN  LANE  TITLE             a step, or a cargo command in it, began (seconds since 1970)
     end      BEGAN  LANE  USER  SYSTEM      the lane ended, with the processor seconds of all that it ran and waited for
     unit     BEGAN  SECONDS  WHAT           cargo compiled a crate or linked a program, so many seconds after the build began
+    division PLAN   HERE                    the machines and digest of all assignments, then this share's assignment, before tests
     program  SECONDS  PROCESSOR  NAME       a test program ran: seconds by the clock, and of all processors
     test     SECONDS  PROGRAM  NAME         a single test ran, beside others, so it may have waited for a processor
 

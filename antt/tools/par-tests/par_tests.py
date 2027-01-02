@@ -685,6 +685,10 @@ def run(argv):
         stop("the tests were not divided well: " + "; ".join(wrong))
     if not ordered:
         stop("there is no program for this share")
+    if "--attest" in options:
+        plan = histories.division("fixed", plans)
+        print("Division before the first test:", plan, flush=True)
+        note(times, "division", json.dumps(plan), json.dumps(plans[part - 1]["here"]))
     began, failed, took, again, passed = time.monotonic(), [], {}, [], []
 
     def tell(p, status, said, ran):
@@ -757,6 +761,7 @@ def run(argv):
         if starts.account(everything, completed, wanted, part, parts) != told:
             stop("the completed starts differ from this share's original assignment")
         if "--attest" in options:
+            told["division"] = plan
             told.update(histories.evidence(completed, options["--attest"]))
         pathlib.Path(options["--account"]).write_text(json.dumps(told))
 

@@ -371,6 +371,7 @@ class Shares(unittest.TestCase):
         last = dict(share=[2, 2], sha256=expected["sha256"][1], ran=[["program", ["b"]]], histories={"b": [[0, 1], [1, 1], [0, 2]]})
         first["here"] = {"": ["empty"], "split": ["a"]}
         last["here"] = {"": [], "split": ["b"]}
+        first["division"] = last["division"] = tool["division"]("fixed", [first, last])
         check(expected, 2, [last, first])
         sums = tool["digests"](json.dumps(["1" * 64, "2" * 64]))
         separate = [dict(last, sha256=sums[1]), first]
@@ -385,6 +386,11 @@ class Shares(unittest.TestCase):
             [],
             [first],
             [last, last],
+            [first, dict(last, division=tool["division"]("7763 9V74", [first, last]))],
+            [
+                dict(first, here=last["here"], ran=last["ran"], histories=last["histories"]),
+                dict(last, here=first["here"], ran=first["ran"], histories={}),
+            ],
             [first, dict(last, sha256="2" * 64)],
             [first, dict(last, ran=[])],
             [first, dict(last, ran=[["program", ["a"]]])],
