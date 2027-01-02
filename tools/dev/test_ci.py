@@ -129,6 +129,25 @@ class Scripts(unittest.TestCase):
                 if [ "$case" = slow ]; then sleep 0.2; fi
                 touch build/started
                 case $case in
+                    killed)
+                        # Kill just the builder's leader, leaving its child alive in the same group.
+                        python3 -c '
+            import os, signal, time
+            from pathlib import Path
+            leader = os.getppid()
+            if leader <= 1 or leader != os.getpgrp():
+                raise RuntimeError("expected a separate builder group")
+            def end(*_):
+                Path("build/child-ended").touch()
+                raise SystemExit
+            signal.signal(signal.SIGTERM, end)
+            Path("build/child").write_text(str(os.getpid()))
+            print("Compiling antt-facade ", flush=True)
+            os.kill(leader, signal.SIGKILL)
+            time.sleep(8)
+            Path("build/timeout").touch()
+            '
+                        return 41;;
                     broken|interrupt|terminate) hold image;;
                     overlap)
                         echo 'Compiling antt-facade '
@@ -156,6 +175,7 @@ class Scripts(unittest.TestCase):
             "partial",
             "failed",
             "stopped",
+            "killed",
             "broken",
             "installing",
             "interrupt",
@@ -181,7 +201,13 @@ class Scripts(unittest.TestCase):
                     capture_output=True,
                     timeout=15,
                 )
-                expected = {"broken": 31, "unavailable": 35, "interrupt": 130, "terminate": 143, "installing": 143}.get(case, 0)
+                expected = {
+                    "broken": 31, "unavailable": 35, "interrupt": 130, "terminate": 143, "installing": 143, "killed": 1
+                }.get(case, 0)
+                if case == "killed":
+                    self.assertTrue((build / "child-ended").exists(), done.stderr)
+                    with self.assertRaises(ProcessLookupError):
+                        os.kill(int((build / "child").read_text()), 0)
                 self.assertEqual(done.returncode, expected, done.stderr)
                 self.assertFalse(list(build.glob("compare.*")))
                 self.assertFalse((build / "timeout").exists())

@@ -249,6 +249,18 @@ compare_job() {
   if [ "$interrupted" ]; then exit "$interrupted"; fi
 }
 
+# A killed leader can leave Cargo or rustc writing into the build. Before forgetting
+# its group (even for a fallback), fail with the PID still in the EXIT trap's hands.
+join_comparison() {
+  local status=0
+  wait "$1" || status=$?
+  if kill -0 -- "-$1" 2>/dev/null; then
+    echo "error: a compiler job left children running" >&2
+    exit 1
+  fi
+  return "$status"
+}
+
 stop_comparison() {
   trap '' INT TERM
   trap - EXIT
@@ -284,10 +296,10 @@ if { [ "$mode" = compare ] && [ -s build/kept/antt ] && ! same build/wide; } ||
   trap stop_comparison EXIT
   # A separate job keeps errexit in the steps even though we inspect the result of wait.
   if [ "$mode" = compare ]; then compare_job checking begin_comparison; fi
-  if [ "$mode" = finished ] || wait "$checking"; then
+  if [ "$mode" = finished ] || join_comparison "$checking"; then
     # Install the toolchain once, before either job can use it.
     compare_job checking prepare_antt
-    wait "$checking"
+    join_comparison "$checking"
     checking=
     toolchain_ready=yes
     began=$SECONDS
@@ -299,10 +311,10 @@ if { [ "$mode" = compare ] && [ -s build/kept/antt ] && ! same build/wide; } ||
       sleep 1
     done
     compare_job checking check_sources
-    wait "$checking"
+    join_comparison "$checking"
     checking=
     fresh_antt=yes
-    if wait "$building" && same_generated; then
+    if join_comparison "$building" && same_generated; then
       install -D "$early/target/$musl/release/image" "$image"
       require_same_image
       if [ "$mode" = finished ]; then keep_image; fi
