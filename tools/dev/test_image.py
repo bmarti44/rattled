@@ -202,7 +202,8 @@ class Image(unittest.TestCase):
                     before = [key(folder, kind) for kind in KINDS]
                     Path(folder, *links).write_text("two")  # into the file where it leads
                     commit(folder)
-                    for one, kind in zip(before, KINDS, strict=True):
+                    self.assertEqual(len(before), len(KINDS))  # zip(strict=True) needs Python 3.10
+                    for one, kind in zip(before, KINDS):
                         self.assertNotEqual(key(folder, kind), one, kind)
 
     def test_another_recipe_changes_the_wide_hash_alone(self):
@@ -331,6 +332,30 @@ class Image(unittest.TestCase):
         shutil.copy(ROOT / "rattle/bootstrap/image.sh", rattle / "bootstrap")
         script = f"export CARGO_TARGET_DIR=$PWD/build/cargo; source bootstrap/image.sh; {script}"
         return subprocess.run(["bash", "-euo", "pipefail", "-c", script], cwd=rattle, capture_output=True, text=True)
+
+    def test_only_the_x86_release_image_gets_v3_and_four_elaborator_units(self):
+        # Observe the arguments of env, even on a Mac where its -C may be missing.
+        script = r"""
+        mkdir -p build/stage2
+        touch build/stage2/{antt.shims,rattle.imports}
+        require_listed_sources() { :; }
+        env() {
+          for word; do
+            case $word in RUSTFLAGS=*|--config|*codegen-units*) echo "$word" ;; esac
+          done
+        }
+        build_image
+        build_image release
+        build_image quick
+        musl=aarch64-unknown-linux-musl
+        build_image
+        echo "$RUSTFLAGS"
+        """
+        with tempfile.TemporaryDirectory() as folder:
+            done = self.layout(folder, "antt/Cargo.lock Cargo.lock\n", script)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        release = ["RUSTFLAGS=-Cx -Ctarget-cpu=x86-64-v3", "--config", "profile.release.package.antt-elab.codegen-units=4"]
+        self.assertEqual(done.stdout.splitlines(), release * 2 + ["RUSTFLAGS=-Cx", "RUSTFLAGS=-Cx", "-Cx"])
 
     def test_the_workspace_has_what_the_list_names_and_nothing_else(self):
         listed = "# x\nantt/a/src\nantt/Cargo.lock  Cargo.lock\nantt/a/src/deep  facade/src\nantt/absent -\n"

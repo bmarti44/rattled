@@ -59,6 +59,12 @@ require_listed_sources() {
 # same and is slow.
 build_image() {
   local barrier=()
+  # Rattled's x86-64 compiler already needs v3. Split only the elaborator and keep build_antt's flags unchanged.
+  local RUSTFLAGS=$RUSTFLAGS units=()
+  if [[ $musl == x86_64-unknown-linux-musl && ${1:-release} == release ]]; then
+    RUSTFLAGS+=" -Ctarget-cpu=x86-64-v3"
+    units=(--config profile.release.package.antt-elab.codegen-units=4)
+  fi
   lay_out_image
   if [ "${2:-}" ]; then
     # In an empty target directory the binary has to be built. Its wrapper takes these files once stage 2 is done.
@@ -70,7 +76,7 @@ build_image() {
   env -i -C ../antt PATH="$PATH" HOME="$HOME" ${CARGO_HOME:+"CARGO_HOME=$CARGO_HOME"} ${RUSTUP_HOME:+"RUSTUP_HOME=$RUSTUP_HOME"} \
     RUSTFLAGS="$RUSTFLAGS" RUSTC_WRAPPER="$RUSTC_WRAPPER" "${barrier[@]}" \
     cargo rustc --profile "${1:-release}" ${JOBS:+--jobs "$JOBS"} --offline --target $musl --target-dir "$CARGO_TARGET_DIR" \
-    --manifest-path "$PWD/$workspace/Cargo.toml" --bin image -- -Lnative=. -Clink-arg=--build-id=sha1
+    "${units[@]}" --manifest-path "$PWD/$workspace/Cargo.toml" --bin image -- -Lnative=. -Clink-arg=--build-id=sha1
   require_same_crates $workspace/Cargo.lock
   require_listed_sources "$CARGO_TARGET_DIR/$musl/${1:-release}/image.d"
 }

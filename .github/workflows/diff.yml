@@ -1,13 +1,9 @@
-# Says which functions' MIR differs between main's compiler and the commit's own. ./dev diff starts it.
-
+# By the Rattled project. Only for trial/twenty-image-control.
+# SPDX-License-Identifier: Apache-2.0
 name: Diff
 
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: The Bazel target whose MIR to compare, with all below it
-        default: //library/std
 
 permissions:
   contents: read
@@ -17,36 +13,102 @@ defaults:
     shell: bash
 
 jobs:
-  diff:
+  controls:
+    name: Image ${{ matrix.arm }}
+    strategy:
+      fail-fast: false
+      matrix:
+        arm: [A, C]
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 98
+    env:
+      ARM: ${{ matrix.arm }}
     steps:
-      - name: Get the commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Get main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: main
-          path: main
+      - name: Install the pinned toolchain and fetch locked dependencies
+        id: prepare
+        run: bash tools/image-control/run.sh prepare
 
-      - name: Get their compilers
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Check the image recipe and its input keys
+        working-directory: tools/dev
         run: |
-          tools/ci/get-compiler main
-          tools/ci/get-compiler .
+          python3 -B -m unittest -v test_image 2>&1 | tee ../../results/prepare/image-tests.log
+          grep -q '^test_only_the_x86_release_image_gets_v3_and_four_elaborator_units .* ok$' ../../results/prepare/image-tests.log
+          grep -Eq '^Ran [1-9][0-9]* tests' ../../results/prepare/image-tests.log
 
-      - name: Compare
-        env:
-          TARGET: ${{ inputs.target }}
-        run: tools/ci/diff.py main "$TARGET"
+      # Preserve failing exit codes. Neither a failing diagnostic nor a failing sibling
+      # stops the remaining checks. Each completed stage has an independent checkpoint.
+      - name: Run the gate profile, refusals and both kernels
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        timeout-minutes: 29
+        run: bash tools/image-control/run.sh gate
 
-      - name: Keep the difference
+      - name: Keep gate results
+        if: ${{ always() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: difference
-          path: difference
+          name: image-${{ matrix.arm }}-gate
+          path: |
+            results/prepare
+            results/gate
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Reproduce the original three failures in the release build with dual checking
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        timeout-minutes: 42
+        run: bash tools/image-control/run.sh original
+
+      - name: Keep original results
+        if: ${{ always() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: image-${{ matrix.arm }}-original
+          path: results/original
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Complete the original release tests and check finished modules with both kernels
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        timeout-minutes: 34
+        run: bash tools/image-control/run.sh rest
+
+      - name: Keep rest results
+        if: ${{ always() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: image-${{ matrix.arm }}-rest
+          path: results/rest
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Isolate dual checking in the gate profile
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        timeout-minutes: 21
+        run: bash tools/image-control/run.sh dual
+
+      - name: Keep dual results
+        if: ${{ always() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: image-${{ matrix.arm }}-dual
+          path: results/dual
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Run additional refusal, judge and release tests from devloop
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        timeout-minutes: 21
+        run: bash tools/image-control/run.sh audits
+
+      - name: Keep audits results
+        if: ${{ always() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: image-${{ matrix.arm }}-audits
+          path: results/audits
+          if-no-files-found: error
+          retention-days: 14
