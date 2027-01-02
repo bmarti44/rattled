@@ -72,10 +72,10 @@ mod tests {
         path
     }
 
-    /// An exported module over a folder whose text is wrong for it until the first attempt has ended. Gives whether each attempt
-    /// failed, the theorem, and what the folder of the check has at last.
-    fn mended_after_a_refusal(leaves_files: bool) -> (Vec<bool>, Vec<u8>, Vec<String>) {
-        let root = std::env::temp_dir().join(format!("antt-facade-{}-mended-{leaves_files}", std::process::id()));
+    /// A module over a folder whose text is wrong for it until the first attempt has ended. If it has more than one definition, it
+    /// is exported. Gives whether each attempt failed, the theorem, and what the folder of the check has at last.
+    fn mended_after_a_refusal(count: u32, leaves_files: bool) -> (Vec<bool>, Vec<u8>, Vec<String>) {
+        let root = std::env::temp_dir().join(format!("antt-facade-{}-mended-{count}-{leaves_files}", std::process::id()));
         _ = std::fs::remove_dir_all(&root);
         let (below, cache) = (root.join("below"), root.join("cache"));
         std::fs::create_dir_all(&below).unwrap();
@@ -83,14 +83,15 @@ mod tests {
         std::fs::write(&file, "pub zero : Type 1\nzero = Type 0\n").unwrap();
 
         let (mut project, mut module) = (Project::default(), Module::default());
-        // Enough of them for layers in several columns. If more than one has an error, the whole module is checked again.
-        for index in 0..512 {
+        for index in 0..count {
             let natural = Term::global(path("Prim.Native.Nat"), "ℕ");
             module.define(&format!("n{index}"), natural, Term::global(path("Base"), "zero"), false, index);
         }
         project.add_folder("Base", below.to_str().unwrap());
         project.add_module(&path("Own"), module);
-        project.export(&path("Own"));
+        if count > 1 {
+            project.export(&path("Own"));
+        }
         if !leaves_files {
             project.leave_no_files();
         }
@@ -104,19 +105,25 @@ mod tests {
             })
         });
         assert!(report.is_accepted(), "{:?}", report.error(0));
-        let names = cache.read_dir().unwrap().map(|it| it.unwrap().file_name().into_string().unwrap()).collect();
+        let all = crate::check::left::in_cache(&cache).unwrap().into_iter();
+        let names = all.map(|(it, _)| it.strip_prefix(&cache).unwrap().to_str().unwrap().to_string()).collect();
         std::fs::remove_dir_all(root).unwrap();
         (attempts.iter().collect(), report.interface().to_vec(), names)
     }
 
-    /// What a second attempt accepts is checked once more, with files or without, and the theorem is the same.
+    /// What a second attempt accepts is checked once more, with files or without, and the theorem is the same. If there are files,
+    /// that check has a new folder for them.
     #[test]
-    fn a_second_attempt_leaves_no_files_either() {
-        let (with, theorem, names) = mended_after_a_refusal(true);
-        assert!(!theorem.is_empty() && names.contains(&"run-0".to_string()), "{names:?}");
-        let (without, same, names) = mended_after_a_refusal(false);
-        assert_eq!((&with[..], &without[..]), (&[true, false, false][..], &[true, false, false][..]));
-        assert!(theorem == same, "the theorems differ");
-        assert_eq!(names, [MARK]);
+    fn what_a_second_attempt_accepts_is_checked_in_a_new_folder() {
+        // One definition is refused with few mounts, and has its second attempt with all. The others are enough for layers in
+        // several columns. If more than one of them has an error, the whole module is checked again.
+        for count in [1, 512] {
+            let (with, theorem, names) = mended_after_a_refusal(count, true);
+            assert!(["run-0/Base.oantt", "run-0/Own.oantt"].iter().all(|it| names.contains(&it.to_string())), "{names:?}");
+            let (without, same, names) = mended_after_a_refusal(count, false);
+            assert_eq!((&with[..], &without[..]), (&[true, false, false][..], &[true, false, false][..]), "{count}");
+            assert!(theorem == same && theorem.is_empty() == (count == 1), "{count}");
+            assert_eq!(names, [MARK]);
+        }
     }
 }

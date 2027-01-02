@@ -1,7 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 // Changed by the Rattled project: a cache can be emptied, though a link to one is refused even after a fault, and so is one with
-// a file of somebody's own. A private module's pieces are set apart.
+// a file of somebody's own. A private module's pieces are set apart. What a second attempt accepts is tested in
+// src/check/no_files.rs, since no pipe may lie in a cache for it to wait at.
 
 //! What an edit leaves alone in antt's cache.
 
@@ -97,42 +98,6 @@ fn a_new_library_can_refuse_an_unchanged_snippet() {
     assert!(check_before(&[], &cache).is_accepted());
     let report = check_before(&[&["later", "n"]], &cache);
     assert!(report.error(0).message().contains("begins a library's path"));
-}
-
-/// Checks a module over a file that is mended meanwhile. Returns whether antt checked the first text, which fails.
-fn check_while_mending(cache: &std::path::Path) -> bool {
-    let (folder, pipe) = (cache.with_extension("folder"), cache.join("Base.Gate.oantt"));
-    let file = folder.join("Lib.antt");
-    std::fs::create_dir_all(&folder).unwrap();
-    std::fs::create_dir_all(cache).unwrap();
-    std::fs::write(&file, "pub mod Gate\nfrom Base.Gate use gate\n").unwrap();
-    std::fs::write(folder.join("Gate.antt"), "pub gate : Type 1\ngate = Type 0\n").unwrap();
-
-    // Only that text names `Gate`, so antt has read it when it waits at this pipe. The file is mended then.
-    assert!(std::process::Command::new("mkfifo").arg(&pipe).status().unwrap().success());
-    std::thread::spawn(move || {
-        let _open = std::fs::OpenOptions::new().write(true).open(&pipe).unwrap();
-        let mended = file.with_extension("new");
-        std::fs::write(&mended, "from Prim.Native.Nat use ℕ\npub zero : ℕ\nzero = 0\n").unwrap();
-        std::fs::rename(mended, file).unwrap();
-        std::fs::remove_file(pipe).unwrap();
-    });
-
-    let (mut project, mut module) = (Project::default(), Module::default());
-    let natural = Term::global(path(&["Prim", "Native", "Nat"]), "ℕ");
-    module.define("it", natural, Term::global(path(&["Base"]), "zero"), false, 0);
-    project.add_folder("Base", folder.to_str().unwrap());
-    project.add_module(&path(&["Own"]), module);
-    assert!(antt_facade::check(project, cache.to_str().unwrap(), 4).is_accepted());
-    cache.join("Base.Gate.oantt").is_file()
-}
-
-#[test]
-fn what_a_second_attempt_accepts_is_checked_in_a_new_folder() {
-    // Rarely, antt only reads ahead in the first text, and checks the mended one. That takes just one attempt.
-    let mut caches = (0..20).map(|it| cache(&format!("second-attempt-{it}")));
-    let cache = caches.find(|it| check_while_mending(it)).expect("some first attempt fails");
-    assert!(cache.join("run-0/Base.oantt").exists() && cache.join("run-0/Own.oantt").exists());
 }
 
 #[test]

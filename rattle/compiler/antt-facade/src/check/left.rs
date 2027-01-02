@@ -4,7 +4,7 @@
 //! What checks leave in a cache, which is the one thing that may be removed there.
 //!
 //! No file says who made it, so each is known by its place and the form of its name, as antt's `Cache` and this crate give them.
-//! Whatever else lies there is somebody's own, such as a source beside an output. antt replaces the folder `carried` whole, and
+//! Whatever else lies there is somebody's own, such as a source beside an output, and so is anything but a file or a folder. antt replaces the folder `carried` whole, and
 //! a check that begins again wants an empty cache, so no check uses a folder that has more than these.
 
 use std::fs::File;
@@ -15,6 +15,8 @@ use std::io::Write;
 use std::path::Path;
 use std::path::PathBuf;
 use std::time::UNIX_EPOCH;
+
+use antt_elab::session::Cache;
 
 #[derive(Clone, Copy)]
 enum Place {
@@ -29,18 +31,12 @@ enum Place {
     Long(&'static [&'static str]),
 }
 
-/// Besides the modules. All but the first two are this crate's or the compiler's, and a step may begin over the logic step's.
-/// The mark of a fault isn't among them, since no check may begin over it, nor remove it.
-const IN_CACHE: [&str; 8] = [
-    "judged",
-    "judged-with-holes",
-    "begun",
-    "filed-modules",
-    "libraries",
-    "link-records",
-    super::no_files::MARK,
-    ".rattled-files",
-];
+/// Besides the modules: antt's two and this crate's, which have a temporary name until they are whole.
+const RENAMED: [&str; 4] = ["judged", "judged-with-holes", "filed-modules", "link-records"];
+
+/// This crate's others and the compiler's, which never have such a name. A step may begin over the logic step's folder. The mark
+/// of a fault is in neither list, since no check may begin over it, nor remove it.
+const NAMED: [&str; 4] = ["begun", "libraries", ".rattled-files", super::no_files::MARK];
 
 impl Place {
     fn endings(self) -> &'static [&'static str] {
@@ -71,17 +67,19 @@ impl Place {
     }
 
     fn has_file(self, name: &str) -> bool {
+        // The logic step writes its two files here, and has its own form for what it has yet to rename.
+        if matches!(self, Place::Cache) && (NAMED.contains(&name) || matches!(before_partial(name), Some("begun" | "libraries"))) {
+            return true;
+        }
         // A process that was killed can leave what it had yet to rename.
         let name = before_numbers(name).and_then(|it| it.strip_suffix(".tmp")).unwrap_or(name);
         let mut stems = self.endings().iter().filter_map(|it| name.strip_suffix(it));
         match self {
-            Place::Cache if IN_CACHE.contains(&name) => true,
-            // The logic step writes its two files here, and names each as one that it has yet to rename.
-            Place::Cache if matches!(before_partial(name), Some("begun" | "libraries")) => true,
+            Place::Cache if RENAMED.contains(&name) => true,
             Place::Records if name == "built-in" => true,
             Place::Carried if name == "sum" => true,
             Place::Long(_) => stems.any(|it| it.len() == 64 && is_hex(it)),
-            _ => stems.any(|it| !it.is_empty()),
+            _ => stems.any(|it| (1..=Cache::LONGEST_NAME_SPELLED).contains(&it.len())),
         }
     }
 }
@@ -122,7 +120,7 @@ pub(super) fn in_cache(cache: &Path) -> Result<Vec<(PathBuf, bool)>> {
             let (path, kind, name) = (entry.path(), entry.file_type()?, entry.file_name());
             let name = name.to_str().unwrap_or_default();
             let inside = if kind.is_dir() { place.folder(name) } else { None };
-            if inside.is_none() && (kind.is_dir() || kind.is_symlink() || !place.has_file(name)) {
+            if inside.is_none() && !(kind.is_file() && place.has_file(name)) {
                 return Err(Error::other(format!("no check left {} there", path.display())));
             }
             open.extend(inside.map(|it| (path.clone(), it)));
@@ -184,7 +182,6 @@ mod tests {
     use crate::check::report_of;
     use antt_elab::report::Caught;
     use antt_elab::report::CaughtDuring;
-    use antt_elab::session::Cache;
     use antt_elab::session::FileBelow;
 
     fn found(cache: &Path, file: &Path) -> Result<Vec<(PathBuf, bool)>> {
@@ -200,7 +197,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("antt-facade-{}-places", std::process::id()));
         let cache = Cache { dir: dir.clone(), threads: 0 };
         let mut files = vec![cache.judged_path(), cache.judged_with_holes_path(), dir.join("records/built-in")];
-        for name in ["Own", "Rattle-app-crate.proofs.Inner'.α?", &"Long.".repeat(60)] {
+        // The last two are just short enough and just too long to be spelled out.
+        for name in ["Own", "Rattle-app-crate.proofs.Inner'.α?", &"Long.".repeat(60), &"é".repeat(64), &"L".repeat(129)] {
             files.extend([cache.path_of(name), cache.records_path_of(name)]);
             let below = [FileBelow::Checked(name), FileBelow::Records(name), FileBelow::Part(name), FileBelow::Rests(name)];
             files.extend(below.map(|it| it.place_in(&dir)));
@@ -223,8 +221,9 @@ mod tests {
         for folder in ["carried.old.4711.18a3f", "carried.new.4711.18a3f/carried"] {
             assert!(found(&dir, &dir.join(folder).join("Own.rests")).is_ok());
         }
-        // From a logic step that was killed.
-        for file in ["begun.0.partial", "libraries.12.partial"] {
+        // From the logic step, also one that was killed, and from this crate.
+        let marks = ["begun", "libraries", "begun.0.partial", "libraries.12.partial", "no-module-files", ".rattled-files"];
+        for file in marks.into_iter().chain(["link-records", "filed-modules", "filed-modules.tmp.4711.18a3f"]) {
             assert!(found(&dir, &dir.join(file)).is_ok());
         }
         std::fs::remove_dir_all(dir).unwrap();
@@ -235,7 +234,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("antt-facade-{}-put", std::process::id()));
         _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir(&dir).unwrap();
-        let (notes, file) = (dir.join("notes"), dir.join("fault"));
+        let (notes, file) = (dir.join("notes"), dir.join("link-records"));
         std::fs::write(&notes, "mine").unwrap();
         let links: [fn(&Path, &Path) -> Result<()>; 2] =
             [|from, to| std::fs::hard_link(from, to), |from, to| std::os::unix::fs::symlink(from, to)];
@@ -330,6 +329,21 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    /// antt would wait for ever for what such a file has.
+    #[test]
+    fn a_pipe_is_nothing_that_a_check_leaves() {
+        let dir = std::env::temp_dir().join(format!("antt-facade-{}-pipe", std::process::id()));
+        _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir(&dir).unwrap();
+        for name in ["Own.oantt", "judged", "begun"] {
+            let pipe = dir.join(name);
+            assert!(std::process::Command::new("mkfifo").arg(&pipe).status().unwrap().success());
+            assert!(in_cache(&dir).is_err() && remove_from(&dir).is_err() && pipe.symlink_metadata().is_ok(), "{name}");
+            std::fs::remove_file(pipe).unwrap();
+        }
+        std::fs::remove_dir(dir).unwrap();
+    }
+
     #[test]
     fn what_is_somebodys_own_stays() {
         let dir = std::env::temp_dir().join(format!("antt-facade-{}-own", std::process::id()));
@@ -338,9 +352,23 @@ mod tests {
             "carried/source.rt", "carried/judged", "records/Own.oantt", "records/sum", "long/Own.oantt", "long/long/Own.oantt",
             "begun.partial", "begun.x.partial", "notes.0.partial", "Own.oantt.0.partial", "carried/begun.0.partial",
             "run-/Own.oantt", "run-0/source.rt", "src/Own.oantt", "carried.old.x.1/Own.oantt", "without-holes/notes",
-            "run-0/fault", "fault.tmp.4711.18a3f",
+            "run-0/fault", "fault.tmp.4711.18a3f", "begun.tmp.4711.18a3f", "libraries.tmp.4711.18a3f",
+            "no-module-files.tmp.4711.18a3f", ".rattled-files.tmp.4711.18a3f",
+            // A Mac takes such a folder for antt's own, and antt would replace it.
+            "Carried/Own.oantt", "Carried.old.4711.18a3f/Own.oantt", "Records/Own.decls.oantt", "Without-Holes/Own.oantt",
+            "Run-0/Own.oantt", "Long/Own.oantt", "JUDGED", "Begun", "Own.OANTT", "Own.oantt.tmp.4711.18A3F", "carried/SUM",
         ];
-        for name in others {
+        // antt puts a module with such a name into `long`, under a name made from that.
+        let long = ["", "records/", "without-holes/", "carried/"].map(|it| {
+            let ending = if it == "records/" { ".decls.oantt" } else { ".oantt" };
+            format!("{it}{}{ending}", "L".repeat(129))
+        });
+        let wide = format!("{}.oantt.tmp.4711.18a3f", "é".repeat(65));
+        let digest = format!("long/{}.oantt", "0A".repeat(32));
+        let all = Vec::from_iter(others.into_iter().chain(long.iter().map(String::as_str)).chain([&*wide, &*digest]));
+        let taken = Vec::from_iter(all.iter().filter(|it| found(&dir, &dir.join(it)).is_ok()));
+        assert!(taken.is_empty(), "{taken:?}");
+        for name in all {
             let file = dir.join(name);
             let error = found(&dir, &file).expect_err(name).to_string();
             assert!(error.contains(dir.to_str().unwrap()), "{error}");
