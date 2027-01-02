@@ -16,7 +16,7 @@ use antt_facade::Term;
 const COUNT: u32 = 256;
 const FILE: u32 = 1000;
 const MARK: &str = "no-module-files";
-const REFUSED: &str = "has no module files, since its step ran with `--no-module-files`";
+const REFUSED: &str = "has no module files, since its step ran with `--no-module-files`; run that step without it, and with another output";
 
 fn path(name: &str) -> Path {
     let mut path = Path::default();
@@ -124,6 +124,8 @@ fn it_refuses_the_same_in_the_same_words() {
 fn no_later_check_takes_its_cache() {
     let first = cache("first");
     assert!(check(project(None, TEXT, &["User"]), false, &first).is_accepted());
+    let note = std::fs::read_to_string(first.join(MARK)).unwrap();
+    assert!(note.ends_with("run the step without that option, and with another output.\n"), "{note}");
 
     // With another's file in it, it still says that it has none.
     let other = cache("other");

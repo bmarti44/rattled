@@ -160,6 +160,33 @@ wait "$session" || { edit='the end of its input'; wrong "it failed"; }
 exec {hear}<&-
 [ -e "$result" ] || { edit='the end of its input'; wrong "the last result is gone"; }
 
+# An answer that can't be written takes its theorem away again, but not a file that has come in its place. The answer waits in a
+# full pipe meanwhile.
+mkfifo "$work/full"
+for came in '' 'another writer'; do
+  edit="an answer that nobody hears, ${came:-nothing} in the theorem's place"
+  rm -rf "$work/session" && mkdir "$work/session"
+  exec {full}<>"$work/full"
+  dd if=/dev/zero of="$work/full" bs=1 oflag=nonblock 2> /dev/null || true
+  (trap '' PIPE && exec "$RATTLE" "${theorem[@]}" --incremental --holds-library --output "$result" \
+    < /dev/null > "$work/full" 2> "$work/session.errors" {full}>&-) &
+  session=$!
+  until [ -s "$result" ]; do
+    kill -0 "$session"
+    sleep 0.1
+  done
+  if [ -n "$came" ]; then
+    printf '%s' "$came" > "$work/newer"
+    mv "$work/newer" "$result"
+  fi
+  exec {full}>&-
+  if wait "$session"; then wrong 'the step passed'; fi
+  grep -qF "can't use a standard stream" "$work/session.errors" || wrong "it doesn't say why"
+  left=$([ ! -e "$result" ] || cat "$result")
+  [ "$left" = "$came" ] || wrong 'the wrong file is gone'
+done
+rm "$work/full"
+
 # A new proof that gives the wrong place has to be made again in the same copy. The next copy takes
 # the files of the successful attempt and has to do the same, even if only a line has moved.
 cat > "$app" <<'END'

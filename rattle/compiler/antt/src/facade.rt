@@ -590,6 +590,11 @@ unsafe extern "Rust" {
         total_if { ⊤ }
         panics_only_if { AnttMayPanic };
 
+    #[rust_name = "Stepped::file"]
+    pub safe fn file(stepped: &Stepped) -> &str
+        total_if { ⊤ }
+        panics_only_if { AnttMayPanic };
+
     pub type Names;
 
     pub safe fn build() -> Names

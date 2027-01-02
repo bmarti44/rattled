@@ -84,11 +84,13 @@ pub struct Stepped {
     has_run: bool,
     is_ok: bool,
     said: String,
+    /// See [`Stepped::file`]. A copy has none.
+    file: String,
 }
 
 impl Stepped {
     fn not_run(why: impl ToString) -> Stepped {
-        Stepped { has_run: false, is_ok: false, said: why.to_string() }
+        Stepped { has_run: false, is_ok: false, said: why.to_string(), file: String::new() }
     }
 
     /// If not, [`Stepped::said`] is why.
@@ -102,6 +104,12 @@ impl Stepped {
 
     pub fn said(&self) -> &str {
         &self.said
+    }
+
+    /// The file that got the output's name, if one did: its device, inode and size, and the seconds and nanoseconds of its last
+    /// change. Something else can have that name by now, so its maker knows it only by these.
+    pub fn file(&self) -> &str {
+        &self.file
     }
 }
 
@@ -118,7 +126,7 @@ fn record(last: &mut Option<Stepped>, step: Stepped) {
 
 /// For a step, as the last thing that it does. All that it writes is written and closed by then.
 pub fn tell(is_ok: bool, said: &str) {
-    record(&mut lock(&LAST), Stepped { has_run: true, is_ok, said: said.to_string() });
+    record(&mut lock(&LAST), Stepped { has_run: true, is_ok, said: said.to_string(), file: String::new() });
 }
 
 pub fn last() -> Stepped {
@@ -448,7 +456,7 @@ impl Steps {
         said: Option<Said>,
         folder: &std::path::Path,
     ) -> Result<(Stepped, Option<ToLoad>), String> {
-        let Some(said) = said else {
+        let Some(mut said) = said else {
             return Err("the copy of the process that ran this step broke off".to_string());
         };
         // A changed input can itself make the checker refuse the job. Name it in either case.
@@ -458,7 +466,7 @@ impl Steps {
         }
         if said.stepped.is_ok {
             let cannot = |why| format!("can't put the step's result in its place: {why}");
-            self.folders.put_in_place(folder).map_err(cannot)?;
+            said.stepped.file = self.folders.put_in_place(folder).map_err(cannot)?;
         }
         FROM_HELD.fetch_add(usize::from(said.was_from_held), Ordering::Relaxed);
         Ok((said.stepped, said.came))
@@ -705,7 +713,7 @@ impl Said {
         let (modules, opened) = (take_all(from)?, take_all(from)?);
         let items = take_all(from)?.into_iter().zip(take_all(from)?).collect();
         let came = ToLoad { modules, opened, items, bodies: take_all(from)? };
-        let stepped = Stepped { has_run, is_ok, said };
+        let stepped = Stepped { has_run, is_ok, said, file: String::new() };
         rest.is_empty().then_some(Said { stepped, was_from_held, came: has_come.then_some(came) })
     }
 }
@@ -912,7 +920,7 @@ mod tests {
     #[test]
     fn losing_the_checker_cannot_give_an_answer() {
         for is_ok in [false, true] {
-            let answer = Stepped { has_run: true, is_ok, said: "proof".to_string() };
+            let answer = Stepped { has_run: true, is_ok, said: "proof".to_string(), file: String::new() };
             let mut last = None;
             record(&mut last, answer.clone());
             assert!(last.as_ref().unwrap().has_run());
@@ -926,7 +934,8 @@ mod tests {
 
     /// What [`Outcome::send`] writes, and then what [`Said::read`] makes of it after `harm`.
     fn read_after(harm: impl FnOnce(&mut Vec<u8>)) -> Option<Said> {
-        let stepped = Stepped { has_run: true, is_ok: true, said: "how it ended".to_string() };
+        let stepped =
+            Stepped { has_run: true, is_ok: true, said: "how it ended".to_string(), file: String::new() };
         let said = Said { stepped, was_from_held: true, came: None };
         let mut bytes = said.into_bytes();
         harm(&mut bytes);

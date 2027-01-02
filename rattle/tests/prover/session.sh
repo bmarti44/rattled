@@ -44,7 +44,8 @@ interrupted() {
     [ "$answer" = "$line" ] || failed=1
   done
   no_theorem 'interrupted retry'
-  echo "error: can't empty $work/session/app.theorem.cache to check again; remove it" > "$work/errors"
+  echo "error: can't empty $work/session/app.theorem.cache to check again. It may be a link or have files of yours. If so, give\
+ another output" > "$work/errors"
   tail -c "+$((heard + 1))" "$work/session.errors" | diff - "$work/errors" || failed=1
   heard=$(stat -c %s "$work/session.errors")
 }
